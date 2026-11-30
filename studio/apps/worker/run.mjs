@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
-import { revision } from '../../packages/contracts/revision.mjs'
+import { revision, uuid } from '../../packages/contracts/revision.mjs'
 
 function configuration(env) {
   const root = resolve(env.STUDIO_REPO_ROOT ?? process.cwd())
@@ -38,14 +38,26 @@ function api(config) {
 }
 
 function processResult(command, args, options, output) {
+  const { signal, ...childOptions } = options
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, options)
+    signal.throwIfAborted()
+    const grouped = process.platform !== 'win32'
+    const child = spawn(command, args, { ...childOptions, detached: grouped })
+    const stop = () => {
+      if (!child.pid) return
+      try {
+        if (grouped) process.kill(-child.pid, 'SIGTERM')
+        else child.kill()
+      } catch (error) { if (error.code !== 'ESRCH') console.warn('Render shutdown:', error.code) }
+    }
+    signal.addEventListener('abort', stop, { once: true })
     child.stdout.pipe(output, { end: false })
     child.stderr.pipe(output, { end: false })
-    child.on('error', reject)
-    child.on('exit', (code, signal) => {
-      if (code === 0) resolve()
-      else reject(new Error('Движок завершился с ошибкой ' + (code ?? signal) + '. Журнал на Mac содержит подробности.'))
+    child.on('error', error => { signal.removeEventListener('abort', stop); reject(error) })
+    child.on('close', (code, exitSignal) => {
+      signal.removeEventListener('abort', stop)
+      if (code === 0 && !signal.aborted) resolve()
+      else reject(new Error('Движок завершился с ошибкой ' + (code ?? exitSignal) + '. Журнал на Mac содержит подробности.'))
     })
   })
 }
@@ -92,8 +104,9 @@ async function publishDrive(config, job, file, size, signal) {
 async function renderJob(config, request, job) {
   const data = revision(job.revision)
   if (data.engineReleaseId !== config.engine || !['preview', 'final'].includes(job.profile)) throw new Error('Несовместимая версия движка.')
-  const target = path => job.id + '/' + path
-  const info = { attemptId: job.attemptId }
+  const jobId = uuid(job.id)
+  const target = path => jobId + '/' + path
+  const info = { attemptId: uuid(job.attemptId) }
   const aborter = new AbortController()
   let stage = 'preparing'
   let healthyAt = Date.now()
