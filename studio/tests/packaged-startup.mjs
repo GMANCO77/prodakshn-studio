@@ -1,26 +1,92 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { dispatch } from '../apps/web/server/dispatch.mjs'
+import { StudioError } from '../packages/contracts/revision.mjs'
 
-async function showsSetup(url) {
+const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
+const userId = '791ef3fa-e37d-4b22-a206-b645c7560c70'
+const revisionId = '5d415031-dffc-4a62-9dde-7d3c849c9113'
+const projects = []
+const revisions = new Map()
+const operations = []
+let failNextState = false
+let observedStateFailure = false
+
+const store = {
+  async login(email, password) {
+    if (email !== 'desktop@example.com' || password !== 'synthetic-password') {
+      throw new StudioError(401, 'Проверь почту и пароль.')
+    }
+    return { accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh' }
+  },
+  async user(token) {
+    if (token !== 'synthetic-access') throw new StudioError(401, 'Войди в студию.')
+    return { id: userId }
+  },
+  async rpc(name, params) {
+    assert.equal(params.actor, userId)
+    switch (name) {
+      case 'studio_state':
+        if (failNextState) {
+          failNextState = false
+          observedStateFailure = true
+          throw new StudioError(503, 'Служебный сбой связи.')
+        }
+        return { displayName: 'Тестовый монтажёр', projects, revisions: [...revisions.values()],
+          jobs: [], artifacts: [], comments: [], workers: [] }
+      case 'studio_create_project':
+        projects.push({ id: projectId, title: params.title })
+        return { id: projectId }
+      case 'studio_save_revision':
+        assert.equal(params.body.cut.segments[0].end, 1.25)
+        assert.equal(params.enqueue_preview, true)
+        operations.push(params.op)
+        if (operations.length === 1) failNextState = true
+        revisions.set(params.op, { id: revisionId, project_id: projectId, author_name: 'Тестовый монтажёр',
+          created_at: new Date().toISOString() })
+        return { revisionId }
+      default:
+        throw new Error('Unexpected RPC: ' + name)
+    }
+  }
+}
+
+async function evaluate(url, expression) {
   const socket = new WebSocket(url)
-  const timeout = AbortSignal.timeout(2500)
+  const timeout = AbortSignal.timeout(3000)
   try {
     await once(socket, 'open', { signal: timeout })
     const reply = once(socket, 'message', { signal: timeout })
-    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: {
-      expression: 'document.body?.innerText.includes("Адрес студии") === true',
-      returnByValue: true
-    } }))
+    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
     const [message] = await reply
-    return JSON.parse(message.data).result?.result?.value === true
+    const result = JSON.parse(message.data)
+    if (result.error || result.result?.exceptionDetails) {
+      throw new Error(result.error?.message ?? result.result.exceptionDetails.exception?.description)
+    }
+    return result.result?.result?.value
   } finally {
     socket.close()
   }
+}
+
+async function until(description, check) {
+  const deadline = Date.now() + 30_000
+  while (Date.now() < deadline) {
+    if (spawnError) throw spawnError
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error('Packaged app exited: ' + (child.exitCode ?? child.signalCode))
+    }
+    const value = await check()
+    if (value) return value
+    await delay(200)
+  }
+  throw new Error('Timed out: ' + description)
 }
 
 const out = resolve('apps/desktop/out')
@@ -31,38 +97,100 @@ const binary = join(out, directories[0].name, process.platform === 'win32'
   ? 'prodakshn-studio.exe'
   : 'Продакшн Студио.app/Contents/MacOS/prodakshn-studio')
 const profile = await mkdtemp(join(tmpdir(), 'studio-startup-'))
+const repo = join(profile, 'repository')
+const settingsPath = join(profile, 'studio-settings.json')
+await mkdir(join(repo, 'tools'), { recursive: true })
+await writeFile(join(repo, 'tools', 'render_cut.py'), '')
+await writeFile(settingsPath, JSON.stringify({ repo }))
+
+const api = createServer(async (req, res) => {
+  try {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const request = new Request('http://127.0.0.1' + req.url, {
+      method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined
+    })
+    const response = await dispatch(request, store)
+    res.writeHead(response.status, Object.fromEntries(response.headers))
+    res.end(await response.text())
+  } catch (error) {
+    console.error(error)
+    res.writeHead(500).end()
+  }
+})
+api.listen(0, '127.0.0.1')
+await once(api, 'listening')
+const origin = 'http://127.0.0.1:' + api.address().port
 const child = spawn(binary, [
   '--user-data-dir=' + profile, '--remote-debugging-port=0', '--enable-logging=stderr'
 ], { stdio: ['ignore', 'ignore', 'pipe'] })
 let errors = ''
 let spawnError
-child.stderr.setEncoding('utf8').on('data', data => { errors = (errors + data).slice(-12_000) })
+child.stderr.setEncoding('utf8').on('data', text => { errors = (errors + text).slice(-12_000) })
 child.once('error', error => { spawnError = error })
+let endpoint
+const action = (fn, arg) => evaluate(endpoint, '(' + fn.toString() + ')(' + JSON.stringify(arg) + ')')
+const hasText = text => until(text, () => action(value => document.body?.innerText.includes(value), text))
+const submit = fields => action(fields => {
+  const first = document.querySelector('[name="' + Object.keys(fields)[0] + '"]')
+  for (const [key, value] of Object.entries(fields)) first.form.elements.namedItem(key).value = value
+  first.form.requestSubmit()
+}, fields)
+const click = text => until(text, () => action(value => {
+  const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === value && !item.disabled)
+  if (!button) return false
+  button.click()
+  return true
+}, text))
 try {
-  const deadline = Date.now() + 25_000
-  while (Date.now() < deadline) {
-    if (spawnError) throw spawnError
-    if (child.exitCode !== null || child.signalCode !== null) {
-      throw new Error('Packaged app exited before showing its window: ' + (child.exitCode ?? child.signalCode))
-    }
+  endpoint = await until('web content ready', async () => {
     const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(errors)?.[1]
-    if (port) {
-      const targets = await fetch('http://127.0.0.1:' + port + '/json/list', {
-        signal: AbortSignal.timeout(2500)
-      }).then(response => response.json()).catch(() => [])
-      const window = targets.find(target => target.type === 'page' && target.url.endsWith('/ui/index.html'))
-      if (window?.webSocketDebuggerUrl && await showsSetup(window.webSocketDebuggerUrl).catch(() => false)) {
-        console.log('Packaged Продакшн Студио opened its setup screen.')
-        break
-      }
-    }
-    await delay(200)
-  }
-  assert.ok(Date.now() < deadline, 'Packaged app did not show its setup screen')
+    if (!port) return
+    const targets = await fetch('http://127.0.0.1:' + port + '/json/list', {
+      signal: AbortSignal.timeout(2500)
+    }).then(response => response.json()).catch(() => [])
+    return targets.find(target => target.type === 'page' && target.url.endsWith('/ui/index.html'))?.webSocketDebuggerUrl
+  })
+  await hasText('Адрес студии')
+  assert.equal(await action(() => Boolean(document.querySelector('[role="alert"]'))), false,
+    'Getting the desktop configuration must succeed')
+  await submit({ address: origin })
+  await hasText('Войти в студию')
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { repo, server: origin })
+  await submit({ email: 'desktop@example.com', password: 'wrong' })
+  await hasText('Проверь почту и пароль.')
+  await submit({ email: 'desktop@example.com', password: 'synthetic-password' })
+  await hasText('Тестовый монтажёр')
+  await click('Новый проект')
+  await submit({ title: 'Служебная сборка' })
+  await hasText('Служебная сборка')
+  await click('Сохранить версию и собрать')
+  await hasText('Сначала добавь исходник или открой сохранённую версию.')
+
+  const folder = join(repo, 'studio', '.work', projectId)
+  const manifest = join(folder, 'studio-revision.json')
+  await writeFile(manifest, JSON.stringify({
+    schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: 'a'.repeat(40),
+    compositionId: 'studio-demo', sourceAssetId: userId,
+    assets: [{ id: userId, path: 'Исходники/служебный.mp4', sha256: 'b'.repeat(64), size: 120 }],
+    cut: { segments: [{ start: 0, end: 2 }] }, captions: [], inserts: [], audioCues: []
+  }))
+  const earlier = new Date(Date.now() - 60_000)
+  await utimes(manifest, earlier, earlier)
+  await writeFile(join(folder, 'cut.json'), JSON.stringify({ segments: [{ start: 0, end: 1.25 }] }))
+  await click('Сохранить версию и собрать')
+  await until('simulated API interruption after saving', () => observedStateFailure)
+  await click('Сохранить версию и собрать')
+  await hasText('Версия сохранена. Сборка в очереди.')
+  assert.equal(operations.length, 2)
+  assert.equal(operations[0], operations[1], 'A retry of the same draft must reuse its operation ID')
+  assert.equal(revisions.size, 1)
+  console.log('Packaged client passed setup, login and draft retry checks.')
 } catch (error) {
   console.error(errors)
   throw error
 } finally {
+  api.close()
   if (child.pid && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, 'exit', { signal: AbortSignal.timeout(5000) })
     child.kill()

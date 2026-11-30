@@ -135,8 +135,8 @@ export function Studio() {
   async function openClaude() {
     if (selected) {
       const value = await http('revisions/' + selected.id)
-      await bridge.openClaude({ projectId: project.id, parentId: selected.id, draft: value.revision })
-    } else await bridge.openClaude({ projectId: project.id, parentId: null })
+      if (await bridge.openClaude({ projectId: project.id, parentId: selected.id, draft: value.revision }) === false) return
+    } else if (await bridge.openClaude({ projectId: project.id, parentId: null }) === false) return
     setMessage('Проект открыт. После правки сохрани версию в студии.')
   }
   async function saveVersion(fromFile) {
@@ -148,10 +148,13 @@ export function Studio() {
     const value = await http('projects/' + project.id + '/revisions', { method: 'POST', body: {
       revision: next, operationId: operationRef.current.id, enqueuePreview: true
     } })
-    operationRef.current = null
-    setData(await http('state'))
     select(project.id, value.revisionId)
-    setMessage('Версия сохранена. Сборка в очереди.')
+    try {
+      setData(await http('state'))
+      setMessage('Версия сохранена. Сборка в очереди.')
+    } catch {
+      setMessage('Версия сохранена. Список обновится после восстановления связи.')
+    }
   }
   async function build(profile) {
     await http('revisions/' + selected.id + '/render', { method: 'POST', body: { profile } })

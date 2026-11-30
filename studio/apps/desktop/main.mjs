@@ -1,8 +1,8 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
-import { execFile, spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
@@ -24,9 +24,21 @@ function server(value) {
       !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))) throw new Error('Укажи HTTPS-адрес студии.')
   return url.origin
 }
-async function remember() {
-  await mkdir(dirname(stateFile()), { recursive: true })
-  await writeFile(stateFile(), JSON.stringify(settings, null, 2), 'utf8')
+async function writeAtomically(file, text) {
+  const temporary = join(dirname(file), '.' + randomUUID() + '.tmp')
+  try {
+    await writeFile(temporary, text, { flag: 'wx', encoding: 'utf8' })
+    await rename(temporary, file)
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {})
+  }
+}
+async function remember(change) {
+  const next = { ...settings, ...change }
+  const file = stateFile()
+  await mkdir(dirname(file), { recursive: true })
+  await writeAtomically(file, JSON.stringify(next, null, 2))
+  settings = next
 }
 async function pickFolder(message) {
   const chosen = await dialog.showOpenDialog(window, { title: message, properties: ['openDirectory'] })
@@ -34,13 +46,21 @@ async function pickFolder(message) {
   return realpath(chosen.filePaths[0])
 }
 async function repo() {
-  if (settings.repo) return settings.repo
+  if (settings.repo && await stat(join(settings.repo, 'tools', 'render_cut.py')).then(file => file.isFile(), () => false)) {
+    return settings.repo
+  }
   const directory = await pickFolder('Выбери локальную копию prodakshn-studio')
-  const top = (await run('git', ['rev-parse', '--show-toplevel'], { cwd: directory })).stdout.trim()
-  await stat(join(top, 'tools', 'render_cut.py'))
-  settings.repo = await realpath(top)
-  await remember()
-  return settings.repo
+  let root
+  try {
+    const top = (await run('git', ['rev-parse', '--show-toplevel'], { cwd: directory })).stdout.trim()
+    root = await realpath(top)
+    if (!(await stat(join(root, 'tools', 'render_cut.py'))).isFile()) throw new Error()
+  } catch (error) {
+    if (error.code === 'ENOENT' && error.path === 'git') throw new Error('Установи Git и перезапусти студию.')
+    throw new Error('Выбери папку репозитория prodakshn-studio, скачанного через Git.')
+  }
+  await remember({ repo: root })
+  return root
 }
 async function draftFolder(projectId) {
   const id = uuid(projectId)
@@ -77,15 +97,15 @@ async function writeObject(directory, name, value) {
     throw error
   })
   if (!inside(directory, current)) throw new Error('Рабочий файл выходит за пределы проекта.')
-  const text = JSON.stringify(value, null, 2)
+  const text = JSON.stringify(value, null, 2) + '\n'
   if (Buffer.byteLength(text) > 256000) throw new Error('Монтажная карта слишком велика.')
-  await writeFile(path, text + '\n', 'utf8')
+  await writeAtomically(path, text)
 }
 async function chooseSource(projectId) {
   const directory = await draftFolder(projectId)
-  if (!settings.media) {
-    settings.media = await pickFolder('Выбери общую папку медиа из Google Drive')
-    await remember()
+  if (!settings.media || !await stat(settings.media).then(path => path.isDirectory(), () => false)) {
+    const media = await pickFolder('Выбери общую папку медиа из Google Drive')
+    await remember({ media })
   }
   const chosen = await dialog.showOpenDialog(window, { title: 'Выбери исходник из общей папки', defaultPath: settings.media,
     properties: ['openFile'], filters: [{ name: 'Видео', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv'] }] })
@@ -101,7 +121,7 @@ async function chooseSource(projectId) {
     compositionId: 'studio-demo', sourceAssetId: assetId,
     assets: [{ id: assetId, path: relative(settings.media, path).split(sep).join('/'), sha256: hash.digest('hex'), size }],
     cut: { segments: [{ start: 0, end: 1 }] }, captions: [], inserts: [], audioCues: [] }
-  const existing = await readObject(directory, 'studio-revision.json', true)
+  const existing = await readDraft(directory)
   if (existing) {
     const answer = await dialog.showMessageBox(window, { type: 'question', message: 'Заменить исходник локального черновика?',
       buttons: ['Отмена', 'Заменить'], defaultId: 0, cancelId: 0 })
@@ -113,16 +133,17 @@ async function chooseSource(projectId) {
   return draft
 }
 async function startClaude(directory) {
-  const launch = process.platform === 'win32'
-    ? ['cmd.exe', ['/d', '/c', 'start', 'Продакшн Студио', 'powershell.exe', '-NoExit', '-Command', 'claude']]
-    : ['/usr/bin/osascript', ['-e', 'on run argv', '-e', 'tell application "Terminal"',
-      '-e', 'activate', '-e', 'do script ("cd " & quoted form of (item 1 of argv) & " && claude")',
-      '-e', 'end tell', '-e', 'end run', directory]]
-  await new Promise((accept, reject) => {
-    const child = spawn(launch[0], launch[1], { cwd: directory, detached: true, stdio: 'ignore' })
-    child.once('error', reject)
-    child.once('spawn', () => { child.unref(); accept() })
-  })
+  if (process.platform === 'win32') {
+    await run('where.exe', ['claude'], { cwd: directory, windowsHide: true }).catch(() => {
+      throw new Error('Claude Code не найден. Установи его и перезапусти студию.')
+    })
+    const args = ['/d', '/c', 'start', 'Продакшн Студио', 'powershell.exe', '-NoExit', '-Command', 'claude']
+    await run('cmd.exe', args, { cwd: directory, windowsHide: true })
+    return
+  }
+  await run('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'tell application "Terminal"',
+    '-e', 'activate', '-e', 'do script ("cd " & quoted form of (item 1 of argv) & " && claude")',
+    '-e', 'end tell', '-e', 'end run', directory])
 }
 function bind(name, method) {
   ipcMain.handle('studio:' + name, async (event, ...args) => {
@@ -131,7 +152,11 @@ function bind(name, method) {
   })
 }
 bind('get-server', () => settings.server ?? '')
-bind('set-server', async value => { settings.server = server(value); await remember(); return settings.server })
+bind('set-server', async value => {
+  const address = server(value)
+  await remember({ server: address })
+  return address
+})
 bind('add-source', chooseSource)
 bind('request', async (path, options) => {
   if (!settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||
@@ -148,9 +173,9 @@ bind('request', async (path, options) => {
   })
   return { status: response.status, ok: response.ok, data: await response.json().catch(() => ({})) }
 })
-bind('load-draft', async projectId => {
-  const directory = await draftFolder(projectId)
-  const document = await readObject(directory, 'studio-revision.json')
+async function readDraft(directory) {
+  const document = await readObject(directory, 'studio-revision.json', true)
+  if (!document) return null
   const cut = await readObject(directory, 'cut.json', true)
   if (cut && JSON.stringify(cut) !== JSON.stringify(document.cut)) {
     const manifestPath = join(directory, 'studio-revision.json')
@@ -159,29 +184,35 @@ bind('load-draft', async projectId => {
     if (legacy.mtimeMs > manifest.mtimeMs) document.cut = { ...document.cut, ...cut }
   }
   return document
+}
+bind('load-draft', async projectId => {
+  const draft = await readDraft(await draftFolder(projectId))
+  if (!draft) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
+  return draft
 })
 bind('open-claude', async value => {
   const directory = await draftFolder(value.projectId)
-  const exists = await readObject(directory, 'studio-revision.json', true)
-  if (!exists) {
-    if (!value.draft) throw new Error('Сначала добавь исходник.')
-    await writeObject(directory, 'studio-revision.json', { ...value.draft, parentRevisionId: uuid(value.parentId) })
+  const existing = await readDraft(directory)
+  if (!existing && !value.draft) throw new Error('Сначала добавь исходник.')
+  if (value.draft && existing?.parentRevisionId !== value.parentId) {
+    const parentRevisionId = uuid(value.parentId)
+    if (existing) {
+      const choice = await dialog.showMessageBox(window, {
+        type: 'question', title: 'Открыть другую версию?', message: 'Загрузить выбранную версию поверх местного черновика?',
+        detail: 'Текущая рабочая копия сохранится рядом в отдельном файле.', buttons: ['Отмена', 'Открыть выбранную'],
+        defaultId: 0, cancelId: 0
+      })
+      if (choice.response !== 1) return false
+      await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', existing)
+    }
+    await writeObject(directory, 'studio-revision.json', { ...value.draft, parentRevisionId })
     await writeObject(directory, 'cut.json', value.draft.cut)
-  } else if (value.draft && exists.parentRevisionId !== value.parentId &&
-    (await dialog.showMessageBox(window, {
-      type: 'question', title: 'Открыть другую версию?', message: 'Загрузить выбранную версию поверх местного черновика?',
-      detail: 'Текущая рабочая копия сохранится рядом в отдельном файле.', buttons: ['Отмена', 'Открыть выбранную'],
-      defaultId: 0, cancelId: 0
-    })).response === 1) {
-    const cut = await readObject(directory, 'cut.json', true)
-    await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', { ...exists, cut: cut ?? exists.cut })
-    await writeObject(directory, 'studio-revision.json', { ...value.draft, parentRevisionId: uuid(value.parentId) })
-    if (cut) await writeObject(directory, 'cut.json', value.draft.cut)
   }
   const instructions = join(directory, 'CLAUDE.md')
   await writeFile(instructions, '# Работа с версией ролика\n\nМеняй studio-revision.json в этой папке. Границы cut заданы в секундах исходника, события в startMs и endMs. Сохраняй идентификаторы проекта и медиа. После изменений отправь пользователя к кнопке «Сохранить версию и собрать».\n',
     { flag: 'wx', encoding: 'utf8' }).catch(error => { if (error.code !== 'EEXIST') throw error })
   await startClaude(directory)
+  return true
 })
 
 app.on('web-contents-created', (_event, contents) => {
@@ -228,7 +259,10 @@ function handleWindowsInstaller() {
 if (!handleWindowsInstaller()) {
   // Electron emits ready only after the entry module finishes loading.
   app.whenReady().then(async () => {
-    try { settings = JSON.parse(await readFile(stateFile(), 'utf8')) } catch {}
+    try {
+      const saved = JSON.parse(await readFile(stateFile(), 'utf8'))
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) settings = saved
+    } catch {}
     show()
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) show() })
   }).catch(error => {
