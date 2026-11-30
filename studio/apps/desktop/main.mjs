@@ -46,8 +46,9 @@ async function pickFolder(message) {
   return realpath(chosen.filePaths[0])
 }
 async function repo() {
-  if (settings.repo && await stat(join(settings.repo, 'tools', 'render_cut.py')).then(file => file.isFile(), () => false)) {
-    return settings.repo
+  const saved = typeof settings.repo === 'string' ? await realpath(settings.repo).catch(() => null) : null
+  if (saved && await stat(join(saved, 'tools', 'render_cut.py')).then(file => file.isFile(), () => false)) {
+    return saved
   }
   const directory = await pickFolder('Выбери локальную копию prodakshn-studio')
   let root
@@ -103,15 +104,16 @@ async function writeObject(directory, name, value) {
 }
 async function chooseSource(projectId) {
   const directory = await draftFolder(projectId)
-  if (!settings.media || !await stat(settings.media).then(path => path.isDirectory(), () => false)) {
-    const media = await pickFolder('Выбери общую папку медиа из Google Drive')
+  let media = typeof settings.media === 'string' ? await realpath(settings.media).catch(() => null) : null
+  if (!media || !await stat(media).then(path => path.isDirectory(), () => false)) {
+    media = await pickFolder('Выбери общую папку медиа из Google Drive')
     await remember({ media })
   }
-  const chosen = await dialog.showOpenDialog(window, { title: 'Выбери исходник из общей папки', defaultPath: settings.media,
+  const chosen = await dialog.showOpenDialog(window, { title: 'Выбери исходник из общей папки', defaultPath: media,
     properties: ['openFile'], filters: [{ name: 'Видео', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv'] }] })
   if (chosen.canceled) throw new Error('Выбор файла отменён.')
   const path = await realpath(chosen.filePaths[0])
-  if (!inside(settings.media, path)) throw new Error('Исходник должен быть внутри общей папки медиа.')
+  if (!inside(media, path)) throw new Error('Исходник должен быть внутри общей папки медиа.')
   const size = (await stat(path)).size
   const hash = createHash('sha256')
   for await (const buffer of createReadStream(path)) hash.update(buffer)
@@ -119,7 +121,7 @@ async function chooseSource(projectId) {
   const engine = (await run('git', ['rev-parse', 'HEAD'], { cwd: await repo() })).stdout.trim()
   const draft = { schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: engine,
     compositionId: 'studio-demo', sourceAssetId: assetId,
-    assets: [{ id: assetId, path: relative(settings.media, path).split(sep).join('/'), sha256: hash.digest('hex'), size }],
+    assets: [{ id: assetId, path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size }],
     cut: { segments: [{ start: 0, end: 1 }] }, captions: [], inserts: [], audioCues: [] }
   const existing = await readDraft(directory)
   if (existing) {
