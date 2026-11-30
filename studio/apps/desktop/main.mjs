@@ -3,7 +3,7 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 
@@ -184,8 +184,6 @@ bind('open-claude', async value => {
   await startClaude(directory)
 })
 
-await app.whenReady()
-try { settings = JSON.parse(await readFile(stateFile(), 'utf8')) } catch {}
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event, url) => {
     if (url.split('#')[0] !== page) event.preventDefault()
@@ -206,6 +204,36 @@ function show() {
     webPreferences: { preload: join(bundled, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
   window.loadFile(join(bundled, 'ui', 'index.html')).catch(error => dialog.showErrorBox('Продакшн Студио', error.message))
 }
-show()
-app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) show() })
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+function handleWindowsInstaller() {
+  if (process.platform !== 'win32') return false
+  const event = process.argv[1]
+  if (event === '--squirrel-obsolete') {
+    app.quit()
+    return true
+  }
+  const commands = {
+    '--squirrel-install': '--createShortcut',
+    '--squirrel-updated': '--createShortcut',
+    '--squirrel-uninstall': '--removeShortcut'
+  }
+  if (!Object.hasOwn(commands, event)) return false
+  const update = join(dirname(process.execPath), '..', 'Update.exe')
+  const executable = basename(process.execPath)
+  run(update, [commands[event] + '=' + executable], { windowsHide: true })
+    .catch(error => console.error('Windows shortcut update failed:', error.message))
+    .finally(() => app.quit())
+  return true
+}
+
+if (!handleWindowsInstaller()) {
+  // Electron emits ready only after the entry module finishes loading.
+  app.whenReady().then(async () => {
+    try { settings = JSON.parse(await readFile(stateFile(), 'utf8')) } catch {}
+    show()
+    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) show() })
+  }).catch(error => {
+    dialog.showErrorBox('Продакшн Студио', error.message)
+    app.exit(1)
+  })
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+}
