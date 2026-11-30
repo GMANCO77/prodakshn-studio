@@ -84,6 +84,7 @@
 .monitor-empty p { max-width: 36ch; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .monitor-empty p[role="alert"] { color: var(--warn); }
 .screen > .notice { margin: 0 14px 14px; }
+.queue-hint { margin: 0 14px 14px; color: var(--muted); line-height: 1.45; }
 
 .project-dialog {
   width: min(calc(100% - 32px), 510px);

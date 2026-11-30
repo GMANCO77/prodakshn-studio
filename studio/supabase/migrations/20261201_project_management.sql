@@ -50,6 +50,9 @@ begin
       end if;
       update public.studio_projects set title = btrim(new_title) where id = proj returning * into target;
     when 'trash' then
+      -- An in-flight heartbeat can renew even a lease that now looks expired.
+      perform 1 from public.studio_jobs j join public.studio_revisions r on r.id = j.revision_id
+      where r.project_id = proj and j.state = 'running' for update of j;
       if exists (
         select 1 from public.studio_jobs j join public.studio_revisions r on r.id = j.revision_id
         where r.project_id = proj and j.state = 'running' and j.lease_until > now()

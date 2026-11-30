@@ -321,6 +321,7 @@ export function Studio() {
                 artifact && <button title={finalJob?.error ?? undefined} disabled={busy || ['queued', 'running'].includes(finalJob?.state)}
                   onClick={() => run(() => build('final'))}>{finalJob?.state === 'failed' ? 'Повторить экспорт' :
                     finalJob ? stages[finalJob.phase ?? finalJob.state] : 'Экспортировать финал'}</button>}</div></div>
+            {finalJob?.state === 'queued' && <p className="queue-hint">{queuedHint}</p>}
             {finalJob?.error && <p className="notice error">{finalJob.error}</p>}
           </section>
           <aside className="editor-side">

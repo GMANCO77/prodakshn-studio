@@ -204,7 +204,7 @@ try {
   await click('Настройки проекта')
   await click('Удалить проект…')
   await click('Отмена')
-  assert.equal(await action(() => Boolean(document.querySelector('dialog[open]'))), false)
+  await until('deletion confirmation dismissed', () => action(() => !document.querySelector('dialog[open]')))
   assert.equal(projects[0].archived_at, undefined)
   await click('Настройки проекта')
   await click('Удалить проект…')
