@@ -1,0 +1,211 @@
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { execFile, spawn } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+
+const run = promisify(execFile)
+const bundled = dirname(fileURLToPath(import.meta.url))
+const page = pathToFileURL(join(bundled, 'ui', 'index.html')).href
+const stateFile = () => join(app.getPath('userData'), 'studio-settings.json')
+let window
+let settings = {}
+
+function uuid(value) {
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) throw new Error('Неизвестный проект.')
+  return value.toLowerCase()
+}
+function server(value) {
+  const url = new URL(value)
+  if (url.username || url.password || (url.protocol !== 'https:' &&
+      !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))) throw new Error('Укажи HTTPS-адрес студии.')
+  return url.origin
+}
+async function remember() {
+  await mkdir(dirname(stateFile()), { recursive: true })
+  await writeFile(stateFile(), JSON.stringify(settings, null, 2), 'utf8')
+}
+async function pickFolder(message) {
+  const chosen = await dialog.showOpenDialog(window, { title: message, properties: ['openDirectory'] })
+  if (chosen.canceled) throw new Error('Выбор папки отменён.')
+  return realpath(chosen.filePaths[0])
+}
+async function repo() {
+  if (settings.repo) return settings.repo
+  const directory = await pickFolder('Выбери локальную копию prodakshn-studio')
+  const top = (await run('git', ['rev-parse', '--show-toplevel'], { cwd: directory })).stdout.trim()
+  await stat(join(top, 'tools', 'render_cut.py'))
+  settings.repo = await realpath(top)
+  await remember()
+  return settings.repo
+}
+async function draftFolder(projectId) {
+  const id = uuid(projectId)
+  const root = await repo()
+  const work = join(root, 'studio', '.work')
+  await mkdir(work, { recursive: true })
+  const actual = await realpath(work)
+  if (!inside(root, actual)) throw new Error('Рабочая папка выходит за пределы prodakshn-studio.')
+  const directory = join(actual, id)
+  await mkdir(directory, { recursive: true })
+  const verified = await realpath(directory)
+  if (!inside(actual, verified)) throw new Error('Неверная рабочая папка проекта.')
+  return verified
+}
+function inside(root, item) {
+  const path = relative(root, item)
+  return path.length > 0 && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)
+}
+async function readObject(directory, name, optional = false) {
+  const path = join(directory, name)
+  try {
+    const file = await realpath(path)
+    if (!inside(directory, file) || (await stat(file)).size > 256000) throw new Error('Монтажная карта недоступна или слишком велика.')
+    return JSON.parse(await readFile(file, 'utf8'))
+  } catch (error) {
+    if (optional && error.code === 'ENOENT') return null
+    throw error
+  }
+}
+async function writeObject(directory, name, value) {
+  const path = join(directory, name)
+  const current = await realpath(path).catch(error => {
+    if (error.code === 'ENOENT') return path
+    throw error
+  })
+  if (!inside(directory, current)) throw new Error('Рабочий файл выходит за пределы проекта.')
+  const text = JSON.stringify(value, null, 2)
+  if (Buffer.byteLength(text) > 256000) throw new Error('Монтажная карта слишком велика.')
+  await writeFile(path, text + '\n', 'utf8')
+}
+async function chooseSource(projectId) {
+  const directory = await draftFolder(projectId)
+  if (!settings.media) {
+    settings.media = await pickFolder('Выбери общую папку медиа из Google Drive')
+    await remember()
+  }
+  const chosen = await dialog.showOpenDialog(window, { title: 'Выбери исходник из общей папки', defaultPath: settings.media,
+    properties: ['openFile'], filters: [{ name: 'Видео', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv'] }] })
+  if (chosen.canceled) throw new Error('Выбор файла отменён.')
+  const path = await realpath(chosen.filePaths[0])
+  if (!inside(settings.media, path)) throw new Error('Исходник должен быть внутри общей папки медиа.')
+  const size = (await stat(path)).size
+  const hash = createHash('sha256')
+  for await (const buffer of createReadStream(path)) hash.update(buffer)
+  const assetId = randomUUID()
+  const engine = (await run('git', ['rev-parse', 'HEAD'], { cwd: await repo() })).stdout.trim()
+  const draft = { schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: engine,
+    compositionId: 'studio-demo', sourceAssetId: assetId,
+    assets: [{ id: assetId, path: relative(settings.media, path).split(sep).join('/'), sha256: hash.digest('hex'), size }],
+    cut: { segments: [{ start: 0, end: 1 }] }, captions: [], inserts: [], audioCues: [] }
+  const existing = await readObject(directory, 'studio-revision.json', true)
+  if (existing) {
+    const answer = await dialog.showMessageBox(window, { type: 'question', message: 'Заменить исходник локального черновика?',
+      buttons: ['Отмена', 'Заменить'], defaultId: 0, cancelId: 0 })
+    if (answer.response !== 1) throw new Error('Выбор исходника отменён.')
+    await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', existing)
+  }
+  await writeObject(directory, 'studio-revision.json', draft)
+  await writeObject(directory, 'cut.json', draft.cut)
+  return draft
+}
+async function startClaude(directory) {
+  const launch = process.platform === 'win32'
+    ? ['cmd.exe', ['/d', '/c', 'start', 'Продакшн Студио', 'powershell.exe', '-NoExit', '-Command', 'claude']]
+    : ['/usr/bin/osascript', ['-e', 'on run argv', '-e', 'tell application "Terminal"',
+      '-e', 'activate', '-e', 'do script ("cd " & quoted form of (item 1 of argv) & " && claude")',
+      '-e', 'end tell', '-e', 'end run', directory]]
+  await new Promise((accept, reject) => {
+    const child = spawn(launch[0], launch[1], { cwd: directory, detached: true, stdio: 'ignore' })
+    child.once('error', reject)
+    child.once('spawn', () => { child.unref(); accept() })
+  })
+}
+function bind(name, method) {
+  ipcMain.handle('studio:' + name, async (event, ...args) => {
+    if (event.senderFrame?.url.split('#')[0] !== page || event.sender !== window?.webContents) throw new Error('Недопустимый запрос.')
+    return method(...args)
+  })
+}
+bind('get-server', () => settings.server ?? '')
+bind('set-server', async value => { settings.server = server(value); await remember(); return settings.server })
+bind('add-source', chooseSource)
+bind('request', async (path, options) => {
+  if (!settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||
+      !['GET', 'POST'].includes(options?.method) ||
+      (options.body != null && (typeof options.body !== 'string' || Buffer.byteLength(options.body) > 256000))) {
+    throw new Error('Недопустимый запрос к студии.')
+  }
+  const headers = { 'content-type': 'application/json' }
+  if (typeof options.authorization === 'string' && /^Bearer [A-Za-z0-9_.-]{1,4096}$/.test(options.authorization)) {
+    headers.authorization = options.authorization
+  }
+  const response = await fetch(settings.server + '/api/v1/' + path, {
+    method: options.method, body: options.body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
+  })
+  return { status: response.status, ok: response.ok, data: await response.json().catch(() => ({})) }
+})
+bind('load-draft', async projectId => {
+  const directory = await draftFolder(projectId)
+  const document = await readObject(directory, 'studio-revision.json')
+  const cut = await readObject(directory, 'cut.json', true)
+  if (cut && JSON.stringify(cut) !== JSON.stringify(document.cut)) {
+    const manifestPath = join(directory, 'studio-revision.json')
+    const legacyPath = join(directory, 'cut.json')
+    const [manifest, legacy] = await Promise.all([stat(manifestPath), stat(legacyPath)])
+    if (legacy.mtimeMs > manifest.mtimeMs) document.cut = { ...document.cut, ...cut }
+  }
+  return document
+})
+bind('open-claude', async value => {
+  const directory = await draftFolder(value.projectId)
+  const exists = await readObject(directory, 'studio-revision.json', true)
+  if (!exists) {
+    if (!value.draft) throw new Error('Сначала добавь исходник.')
+    await writeObject(directory, 'studio-revision.json', { ...value.draft, parentRevisionId: uuid(value.parentId) })
+    await writeObject(directory, 'cut.json', value.draft.cut)
+  } else if (value.draft && exists.parentRevisionId !== value.parentId &&
+    (await dialog.showMessageBox(window, {
+      type: 'question', title: 'Открыть другую версию?', message: 'Загрузить выбранную версию поверх местного черновика?',
+      detail: 'Текущая рабочая копия сохранится рядом в отдельном файле.', buttons: ['Отмена', 'Открыть выбранную'],
+      defaultId: 0, cancelId: 0
+    })).response === 1) {
+    const cut = await readObject(directory, 'cut.json', true)
+    await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', { ...exists, cut: cut ?? exists.cut })
+    await writeObject(directory, 'studio-revision.json', { ...value.draft, parentRevisionId: uuid(value.parentId) })
+    if (cut) await writeObject(directory, 'cut.json', value.draft.cut)
+  }
+  const instructions = join(directory, 'CLAUDE.md')
+  await writeFile(instructions, '# Работа с версией ролика\n\nМеняй studio-revision.json в этой папке. Границы cut заданы в секундах исходника, события в startMs и endMs. Сохраняй идентификаторы проекта и медиа. После изменений отправь пользователя к кнопке «Сохранить версию и собрать».\n',
+    { flag: 'wx', encoding: 'utf8' }).catch(error => { if (error.code !== 'EEXIST') throw error })
+  await startClaude(directory)
+})
+
+await app.whenReady()
+try { settings = JSON.parse(await readFile(stateFile(), 'utf8')) } catch {}
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-navigate', (event, url) => {
+    if (url.split('#')[0] !== page) event.preventDefault()
+  })
+  contents.setWindowOpenHandler(({ url }) => {
+    try {
+      const link = new URL(url)
+      if (link.protocol === 'https:' && ['drive.google.com', 'library.example.invalid'].includes(link.hostname)) {
+        shell.openExternal(link.toString()).catch(() => {})
+      }
+    } catch {}
+    return { action: 'deny' }
+  })
+})
+function show() {
+  window = new BrowserWindow({ width: 1320, height: 850, minWidth: 740, minHeight: 600,
+    backgroundColor: '#121312', autoHideMenuBar: true,
+    webPreferences: { preload: join(bundled, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
+  window.loadFile(join(bundled, 'ui', 'index.html')).catch(error => dialog.showErrorBox('Продакшн Студио', error.message))
+}
+show()
+app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) show() })
+app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

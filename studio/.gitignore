@@ -1,0 +1,6 @@
+/node_modules/
+/apps/web/dist/
+/apps/desktop/ui/
+/apps/desktop/out/
+/.work/
+/.env*

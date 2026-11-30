@@ -1,0 +1,32 @@
+do $$
+declare
+  m1 uuid := gen_random_uuid(); m2 uuid := gen_random_uuid(); outsider uuid := gen_random_uuid();
+  workspace uuid; project uuid; worker uuid; rev uuid; job uuid; op uuid := gen_random_uuid();
+  body jsonb; saved jsonb; first jsonb; retry jsonb; artifact uuid;
+begin
+  insert into auth.users values (m1), (m2), (outsider);
+  insert into public.studio_workspaces(name) values ('Studio test') returning id into workspace;
+  insert into public.studio_members values (workspace, m1, 'Автор'), (workspace, m2, 'Редактор');
+  insert into public.studio_workers(workspace_id,name,token_hash) values (workspace,'Mac',repeat('0',64)) returning id into worker;
+  project := (public.studio_create_project(m1, 'Synthetic fixture')->>'id')::uuid;
+  body := jsonb_build_object('projectId', project, 'engineReleaseId', repeat('a',40));
+  saved := public.studio_save_revision(m1, op, body, true);
+  rev := (saved->>'revisionId')::uuid;
+  job := (saved->>'jobId')::uuid;
+  if saved is distinct from public.studio_save_revision(m1, op, body, true) then raise exception 'Idempotency failed'; end if;
+  if public.studio_revision_body(outsider, rev) is not null then raise exception 'Outsider read'; end if;
+  if public.studio_claim(worker, repeat('b',40)) is not null then raise exception 'Wrong release'; end if;
+  first := public.studio_claim(worker, repeat('a',40));
+  if first is null then raise exception 'Missing job'; end if;
+  if public.studio_claim(worker, repeat('a',40)) is not null then raise exception 'Double claim'; end if;
+  update public.studio_jobs set lease_until = now() - interval '1 second' where id = job;
+  retry := public.studio_claim(worker, repeat('a',40));
+  if retry is null or retry->>'attemptId' = first->>'attemptId' then raise exception 'Missing retry'; end if;
+  if public.studio_complete(worker, job, (first->>'attemptId')::uuid, 100, 2000, repeat('f',64)) is not null
+    then raise exception 'Expired attempt finished'; end if;
+  artifact := (public.studio_complete(worker, job, (retry->>'attemptId')::uuid, 100, 2000, repeat('f',64))->>'artifactId')::uuid;
+  if public.studio_play_key(m2, artifact) is null or public.studio_play_key(outsider, artifact) is not null then raise exception 'Artifact access'; end if;
+  perform public.studio_comment(m2, rev, 800, 'Служебная проверка');
+  if jsonb_array_length(public.studio_state(m1)->'comments') <> 1 then raise exception 'Comment sync'; end if;
+  if has_function_privilege('anon','public.studio_claim(uuid,text)','execute') then raise exception 'Public worker scope'; end if;
+end $$;

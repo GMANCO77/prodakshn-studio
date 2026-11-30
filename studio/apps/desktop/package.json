@@ -1,0 +1,23 @@
+{
+  "name": "@studio/desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Продакшн Студио desktop",
+  "type": "module",
+  "main": "main.mjs",
+  "author": "Продакшн Студио",
+  "scripts": {
+    "start": "electron-forge start",
+    "make": "electron-forge make"
+  },
+  "config": {
+    "forge": "./forge.config.cjs"
+  },
+  "devDependencies": {
+    "electron": "^42.0.0",
+    "@electron-forge/cli": "^7.8.1",
+    "@electron-forge/maker-dmg": "^7.8.1",
+    "@electron-forge/maker-zip": "^7.8.1",
+    "@electron-forge/maker-squirrel": "^7.8.1"
+  }
+}
