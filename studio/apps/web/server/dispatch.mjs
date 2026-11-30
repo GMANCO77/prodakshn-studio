@@ -85,6 +85,16 @@ export async function dispatch(request, store) {
       const data = await bodyOf(request)
       return json(await store.rpc('studio_create_project', { actor, title: label(data.title, 'название проекта', 100) }), 201)
     }
+    const change = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
+    if (change && request.method === 'POST') {
+      const [, projectId, action] = change
+      const params = { actor, proj: uuid(projectId), action }
+      if (action === 'rename') {
+        const data = await bodyOf(request)
+        params.new_title = label(data.title, 'название проекта', 100)
+      }
+      return json(await store.rpc('studio_change_project', params))
+    }
     const save = /^projects\/([^/]+)\/revisions$/.exec(path)
     if (save && request.method === 'POST') {
       const data = await bodyOf(request)

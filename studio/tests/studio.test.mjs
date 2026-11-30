@@ -62,3 +62,32 @@ test('worker routes reject anonymous clients and expired attempts cannot be fina
   })
   assert.equal((await dispatch(request, store)).status, 409)
 })
+
+test('names, archives and restores projects through the authenticated API', async () => {
+  const calls = []
+  const store = {
+    user: async () => ({ id: sourceId }),
+    rpc: async (name, params) => {
+      assert.equal(name, 'studio_change_project')
+      calls.push(params)
+      return { id: params.proj, title: params.new_title ?? 'Studio project' }
+    }
+  }
+  const request = (action, title, authenticated = true) => new Request(
+    'https://studio.example/api/v1/projects/' + projectId + '/' + action,
+    { method: 'POST', headers: authenticated ? { authorization: 'Bearer test' } : {},
+      body: title === undefined ? undefined : JSON.stringify({ title }) }
+  )
+  assert.equal((await dispatch(request('trash', undefined, false), store)).status, 401)
+  assert.equal((await dispatch(request('rename', '   '), store)).status, 400)
+  for (const [action, title] of [['rename', ' Studio project '], ['trash'], ['restore']]) {
+    const response = await dispatch(request(action, title), store)
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { id: projectId, title: 'Studio project' })
+  }
+  assert.deepEqual(calls, [
+    { actor: sourceId, proj: projectId, action: 'rename', new_title: 'Studio project' },
+    { actor: sourceId, proj: projectId, action: 'trash' },
+    { actor: sourceId, proj: projectId, action: 'restore' }
+  ])
+})

@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import { revision } from '../contracts/revision.mjs'
 
 const bridge = globalThis.studioDesktop
-const empty = { projects: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [] }
+const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [] }
 const stages = { queued: 'В очереди', preparing: 'Подготовка', rendering: 'Рендер', uploading: 'Загрузка',
   running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' }
 const icon = (path, size = 20) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
   strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
 const projectIcon = 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9H3z'
+const addIcon = 'M12 5v14M5 12h14'
+const trashIcon = 'M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5'
 const filmIcon = 'M3 5h18v14H3zM7 5v14m10-14v14M3 10h4m-4 4h4m10-4h4m-4 4h4'
 const clock = ms => {
   const s = Math.floor((ms ?? 0) / 1000)
@@ -37,13 +39,21 @@ export function Studio() {
   const [playback, setPlayback] = useState('')
   const [playerTime, setPlayerTime] = useState(0)
   const [notesDraft, setNotesDraft] = useState({})
-  const [newProject, setNewProject] = useState(false)
+  const [projectDialog, setProjectDialog] = useState(null)
+  const [projectError, setProjectError] = useState('')
+  const [sync, setSync] = useState('loading')
+  const stateGeneration = useRef(0)
   const player = useRef(null)
 
   function setLogin(next) {
     sessionRef.current = next
     setSession(next)
-    if (!next) setData(empty)
+    if (!next) {
+      stateGeneration.current++
+      setData(empty)
+      setSync('loading')
+      setProjectDialog(null)
+    }
     try {
       if (next) sessionStorage.setItem('prodakshn-studio-session', JSON.stringify(next))
       else sessionStorage.removeItem('prodakshn-studio-session')
@@ -72,19 +82,31 @@ export function Studio() {
     return value
   }
 
-  async function run(action) {
+  async function run(action, onFailure = setError) {
     setBusy(true)
     setError('')
     setMessage('')
     try { await action() } catch (failure) {
-      setError(failure.message.replace(/^Error invoking remote method '[^']*': Error: /, ''))
+      onFailure(failure.message.replace(/^Error invoking remote method '[^']*': Error: /, ''))
     } finally { setBusy(false) }
+  }
+
+  async function refreshStudio(isCurrent = () => true) {
+    const generation = ++stateGeneration.current
+    const current = () => generation === stateGeneration.current && isCurrent()
+    try {
+      const next = await http('state')
+      if (current()) { setData(next); setSync('ready') }
+    } catch (failure) {
+      if (current()) setSync('offline')
+      throw failure
+    }
   }
 
   useEffect(() => {
     bridge?.getServer().then(value => { setOrigin(value ?? ''); setConfiguration(!value) })
       .catch(failure => { setError(failure.message); setOrigin(''); setConfiguration(true) })
-    const change = () => { setPath(location.hash.slice(2).split('/')); setError(''); setMessage('') }
+    const change = () => setPath(location.hash.slice(2).split('/'))
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
   }, [])
@@ -96,10 +118,7 @@ export function Studio() {
     const check = async () => {
       if (active) return
       active = true
-      try {
-        const next = await http('state')
-        if (valid) setData(next)
-      } catch (failure) { if (valid) setError(failure.message) }
+      try { await refreshStudio(() => valid) } catch {}
       finally { active = false }
     }
     check()
@@ -107,7 +126,9 @@ export function Studio() {
     return () => { valid = false; clearInterval(timer) }
   }, [Boolean(session), origin])
 
-  const project = data.projects.find(item => item.id === path[0]) ?? data.projects[0]
+  const showingTrash = path[0] === 'trash'
+  const trash = data.trash ?? []
+  const project = showingTrash ? null : data.projects.find(item => item.id === path[0]) ?? data.projects[0]
   const versions = data.revisions.filter(item => item.project_id === project?.id)
   const selected = versions.find(item => item.id === path[1]) ?? versions[0]
   const artifact = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'preview')
@@ -118,8 +139,12 @@ export function Studio() {
   const notes = data.comments.filter(item => item.revision_id === selected?.id)
   const note = notesDraft[selected?.id] ?? ''
   const setNote = value => setNotesDraft(current => ({ ...current, [selected.id]: value }))
-  const worker = data.workers?.[0]
-  const available = worker?.lastSeen && Date.now() - Date.parse(worker.lastSeen) < 35000
+  const onlineWorkers = data.workers.filter(worker => Date.now() - Date.parse(worker.lastSeen) < 35000)
+  const worker = onlineWorkers[0]
+  const wrongEngine = worker && selected?.engineReleaseId &&
+    !onlineWorkers.some(item => item.engineReleaseId === selected.engineReleaseId)
+  const queuedHint = !worker ? 'Mac не в сети. Сборка начнётся, когда он подключится.' :
+    wrongEngine ? 'Mac подключён, но версия движка отличается. Проверь, что на обоих компьютерах один коммит.' : 'Задание в очереди.'
 
   useEffect(() => {
     let current = true
@@ -132,6 +157,38 @@ export function Studio() {
   }, [artifact?.id, origin])
 
   function select(projectId, rev) { location.hash = destination(projectId, rev) }
+
+  function showProjectDialog(kind) {
+    setProjectError('')
+    setProjectDialog({ kind, project })
+  }
+
+  async function updateProject(kind, item, title) {
+    if (kind !== 'restore') setProjectError('')
+    await run(async () => {
+      const route = kind === 'create' ? 'projects' : 'projects/' + item.id + '/' + kind
+      const result = await http(route, { method: 'POST', body: title === undefined ? undefined : { title } })
+      stateGeneration.current++
+      setData(current => {
+        const without = entries => entries.filter(entry => entry.id !== result.id)
+        const active = current.projects
+        const archived = without(current.trash ?? [])
+        if (kind === 'trash') return { ...current, projects: without(active), trash: [result, ...archived] }
+        if (kind === 'rename') {
+          return { ...current, projects: active.map(entry => entry.id === result.id ? { ...entry, title: result.title } : entry) }
+        }
+        return { ...current, projects: [{ id: result.id, title: result.title ?? title }, ...without(active)], trash: archived }
+      })
+      setProjectDialog(null)
+      if (kind === 'trash') select('trash')
+      else if (kind !== 'rename') select(result.id)
+      const messages = { create: 'Проект создан.', rename: 'Название обновлено.',
+        trash: 'Проект перемещён в корзину.', restore: 'Проект восстановлен.' }
+      setMessage(messages[kind])
+      await refreshStudio().catch(() => {})
+    }, kind === 'restore' ? setError : setProjectError)
+  }
+
   async function openClaude() {
     if (selected) {
       const value = await http('revisions/' + selected.id)
@@ -150,7 +207,7 @@ export function Studio() {
     } })
     select(project.id, value.revisionId)
     try {
-      setData(await http('state'))
+      await refreshStudio()
       setMessage('Версия сохранена. Сборка в очереди.')
     } catch {
       setMessage('Версия сохранена. Список обновится после восстановления связи.')
@@ -158,8 +215,8 @@ export function Studio() {
   }
   async function build(profile) {
     await http('revisions/' + selected.id + '/render', { method: 'POST', body: { profile } })
-    setData(await http('state'))
     setMessage('Задание отправлено.')
+    await refreshStudio().catch(() => {})
   }
   function titleOf(item) { return 'Версия ' + (versions.length - versions.indexOf(item)) }
 
@@ -192,28 +249,51 @@ export function Studio() {
   return <div className="app-shell">
     <aside className="sidebar">
       <Brand />
-      <div className="section-label"><span>Проекты</span><button aria-label="Новый проект" onClick={() => setNewProject(v => !v)}>+</button></div>
-      {newProject && <form className="project-add" onSubmit={event => {
-        event.preventDefault(); const title = new FormData(event.currentTarget).get('title')
-        run(async () => { const value = await http('projects', { method: 'POST', body: { title } });
-          setData(await http('state')); select(value.id); setNewProject(false) })
-      }}><input name="title" placeholder="Название" maxLength={100} required aria-label="Название проекта" /><button disabled={busy}>Создать</button></form>}
+      <div className="section-label">Проекты</div>
+      <button className="project-create" disabled={busy} onClick={() => showProjectDialog('create')}>
+        {icon(addIcon, 17)}Новый проект
+      </button>
       <nav aria-label="Проекты">{data.projects.map(item => <a key={item.id} href={destination(item.id)}
-        className={item.id === project?.id ? 'active' : ''}>{icon(projectIcon, 17)}<span>{item.title}</span></a>)}</nav>
+        aria-current={item.id === project?.id ? 'page' : undefined}
+        className={item.id === project?.id ? 'active' : ''}>{icon(projectIcon, 17)}<span title={item.title}>{item.title}</span></a>)}</nav>
+      <a className={'trash-link' + (showingTrash ? ' active' : '')} href={destination('trash')}
+        aria-current={showingTrash ? 'page' : undefined}>{icon(trashIcon, 17)}<span>Корзина</span>
+        {trash.length > 0 && <span className="trash-count">{trash.length}</span>}</a>
       <a className="lab" target="_blank" rel="noreferrer" href="https://library.example.invalid">Библиотека Production Lab ↗</a>
       <div className="identity"><span>{data.displayName ?? 'Студия'}</span><button className="text-button" onClick={() => setLogin(null)}>Выйти</button></div>
     </aside>
     <main>
-      <header className="top"><span>Рабочее пространство</span><div className="machine"><i className={available ? 'live' : ''} />
-        {available ? worker.name + ' доступен' : 'Mac не в сети'}</div></header>
+      <header className="top"><span>Рабочее пространство</span><div className="machine">
+        <i className={worker && sync === 'ready' ? 'live' : ''} />
+        {sync === 'offline' ? 'Нет связи со студией' : sync === 'loading' ? 'Подключаемся…' :
+          worker ? worker.name + ' доступен' : 'Mac не в сети'}
+      </div></header>
       {error && <p className="notice error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
-      {!project ? <section className="empty-room">{icon(projectIcon, 40)}<h1>Проекты</h1><p>Создай проект, чтобы сохранить первую версию.</p>
-        <button className="primary" onClick={() => setNewProject(true)}>Новый проект</button></section> : <>
-        <section className="project-top"><div><h1>{project.title}</h1><p>{selected ? titleOf(selected) + ' · ' + selected.author_name : 'Версий пока нет'}</p></div>
+      {sync === 'loading' ? <section className="studio-loading" aria-busy="true">
+        <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
+      </section> : showingTrash ? <section className="trash-view">
+        <h1>Корзина</h1>
+        {trash.length === 0 ? <p>Здесь будут проекты, которые можно восстановить.</p> :
+          <ul>{trash.map(item => <li key={item.id}>
+            <div><strong>{item.title}</strong><span>В корзине с {date(item.archived_at)}</span></div>
+            <button disabled={busy} aria-label={'Восстановить ' + item.title}
+              onClick={() => updateProject('restore', item)}>Восстановить</button>
+          </li>)}</ul>}
+      </section> : !project ? <section className="empty-room">{icon(projectIcon, 40)}
+        <h1>{sync === 'offline' ? 'Проекты недоступны' : 'Здесь будут твои проекты'}</h1>
+        <p>{sync === 'offline' ? 'Проверь подключение к студии и попробуй ещё раз.' :
+          'Сохраняй версии монтажа и согласовывай превью в одном проекте.'}</p>
+        {sync === 'offline' ? <button className="primary" disabled={busy} onClick={() => run(() => refreshStudio())}>Повторить</button> :
+          <button className="primary" onClick={() => showProjectDialog('create')}>Создать проект</button>}
+      </section> : <>
+        <section className="project-top"><div className="project-heading">
+          <div><h1>{project.title}</h1><p>{selected ? titleOf(selected) + ' / ' + selected.author_name : 'Версий пока нет'}</p></div>
+          <button className="project-settings" disabled={busy} onClick={() => showProjectDialog('rename')}>Настройки проекта</button>
+        </div>
           <div className="actions">{bridge ?
             <>{!selected && <button disabled={busy} onClick={() => run(async () => {
-                await bridge.addSource(project.id); setMessage('Исходник добавлен в локальный черновик.')
+                await bridge.addSource(project.id); setMessage('Исходник добавлен. Открой Claude Code для правок или отправь черновик на сборку.')
               })}>Добавить исходник</button>}
               <button disabled={busy} onClick={() => run(openClaude)}>Открыть в Claude Code</button>
               <button className="primary" disabled={busy} onClick={() => run(() => saveVersion())}>Сохранить версию и собрать</button></> :
@@ -227,13 +307,20 @@ export function Studio() {
             <div className="monitor">{playback ?
               <video ref={player} src={playback} controls preload="metadata" playsInline onTimeUpdate={event => setPlayerTime(Math.floor(event.currentTarget.currentTime * 1000))}
                 onError={() => { setError('Превью недоступно. Открой версию повторно или обнови страницу.') }} /> :
-              <div className="monitor-empty">{icon(filmIcon, 34)}<p>{preview?.state === 'queued' && !available ? 'Ожидает Mac' : preview?.error ?? (preview ? stages[preview.phase ?? preview.state] : 'Здесь появится превью')}</p></div>}</div>
+              <div className="monitor-empty">{icon(filmIcon, 34)}
+                <strong>{artifact ? 'Загружаем превью' : preview ? stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
+                {preview?.state === 'queued' ? <p>{queuedHint}</p> :
+                  preview?.error ? <p role="alert">{preview.error}</p> :
+                  !preview && <p>{selected ? 'Нажми «Собрать превью».' : bridge ?
+                    'Добавь исходник, затем сохрани версию для сборки.' : 'Импортируй монтажную карту для сборки.'}</p>}
+              </div>}</div>
             <div className="screen-footer"><span className="time">{clock(playerTime)} <b>/</b> {clock(artifact?.duration_ms)}</span>
               <div className="actions">{selected && <button disabled={busy || ['queued', 'running'].includes(preview?.state) || Boolean(artifact)}
                 onClick={() => run(() => build('preview'))}>{preview?.state === 'failed' ? 'Повторить сборку' : 'Собрать превью'}</button>}
               {final ? <a className="button" href={'https://drive.google.com/file/d/' + final.drive_id + '/view'} target="_blank" rel="noreferrer">Финал в Drive ↗</a> :
                 artifact && <button title={finalJob?.error ?? undefined} disabled={busy || ['queued', 'running'].includes(finalJob?.state)}
-                  onClick={() => run(() => build('final'))}>{finalJob ? stages[finalJob.phase ?? finalJob.state] : 'Экспортировать финал'}</button>}</div></div>
+                  onClick={() => run(() => build('final'))}>{finalJob?.state === 'failed' ? 'Повторить экспорт' :
+                    finalJob ? stages[finalJob.phase ?? finalJob.state] : 'Экспортировать финал'}</button>}</div></div>
             {finalJob?.error && <p className="notice error">{finalJob.error}</p>}
           </section>
           <aside className="editor-side">
@@ -246,7 +333,7 @@ export function Studio() {
               }}>{clock(item.time_ms)}</button><div><b>{item.author_name}</b><p>{item.text}</p></div></article>)}
               {artifact ? <form onSubmit={event => { event.preventDefault(); run(async () => {
                 await http('revisions/' + selected.id + '/comments', { method: 'POST', body: { timeMs: playerTime, text: note } })
-                setNote(''); setData(await http('state'))
+                setNote(''); await refreshStudio().catch(() => {})
               }) }}><label>Комментарий на {clock(playerTime)}<textarea required maxLength={1000} rows={2} value={note}
                 onChange={event => setNote(event.target.value)} placeholder="Что нужно поправить?" /></label>
               <button disabled={busy || !note.trim()}>Добавить</button></form> :
@@ -255,7 +342,50 @@ export function Studio() {
         </div>
       </>}
     </main>
+    {projectDialog && <ProjectDialog key={projectDialog.kind} {...projectDialog} busy={busy} error={projectError}
+      onClose={() => setProjectDialog(null)} onTrash={() => showProjectDialog('trash')}
+      onSubmit={title => updateProject(projectDialog.kind, projectDialog.project, title)} />}
   </div>
+}
+
+function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit }) {
+  const modal = useRef(null)
+  useEffect(() => {
+    const dialog = modal.current
+    const opener = document.activeElement
+    dialog.showModal()
+    dialog.querySelector('[data-dialog-focus]')?.focus()
+    return () => {
+      dialog.close()
+      if (opener?.isConnected) opener.focus()
+    }
+  }, [])
+
+  const removing = kind === 'trash'
+  const creating = kind === 'create'
+  const titles = { create: 'Новый проект', rename: 'Настройки проекта', trash: 'Переместить в корзину?' }
+  return <dialog className="project-dialog" ref={modal} aria-labelledby="project-dialog-title"
+    onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
+    <form onSubmit={event => {
+      event.preventDefault()
+      const title = removing ? undefined : new FormData(event.currentTarget).get('title').trim()
+      if (removing || title) onSubmit(title)
+    }}>
+      <h2 id="project-dialog-title">{titles[kind]}</h2>
+      {removing ? <p>Проект «{project.title}» исчезнет из списка у всех участников.
+        Его можно восстановить вместе с версиями и комментариями.</p> :
+        <label>Название проекта<input name="title" data-dialog-focus defaultValue={creating ? '' : project.title}
+          maxLength={100} required /></label>}
+      {error && <p className="dialog-error" role="alert">{error}</p>}
+      <div className="dialog-actions">
+        {kind === 'rename' && <button className="text-button danger-link" type="button" disabled={busy} onClick={onTrash}>Удалить проект…</button>}
+        <button className="dialog-cancel" type="button" disabled={busy} data-dialog-focus={removing ? '' : undefined} onClick={onClose}>Отмена</button>
+        <button className={removing ? 'danger-button' : 'primary'} type="submit" disabled={busy}>
+          {removing ? 'Переместить в корзину' : creating ? 'Создать' : 'Сохранить название'}
+        </button>
+      </div>
+    </form>
+  </dialog>
 }
 
 function Brand() {

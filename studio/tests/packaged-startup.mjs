@@ -38,11 +38,21 @@ const store = {
           observedStateFailure = true
           throw new StudioError(503, 'Служебный сбой связи.')
         }
-        return { displayName: 'Тестовый монтажёр', projects, revisions: [...revisions.values()],
+        return { displayName: 'Тестовый монтажёр', projects: projects.filter(project => !project.archived_at),
+          trash: projects.filter(project => project.archived_at), revisions: projects.some(project => !project.archived_at) ? [...revisions.values()] : [],
           jobs: [], artifacts: [], comments: [], workers: [] }
       case 'studio_create_project':
         projects.push({ id: projectId, title: params.title })
         return { id: projectId }
+      case 'studio_change_project': {
+        const project = projects.find(project => project.id === params.proj)
+        assert.ok(project)
+        if (params.action === 'rename') project.title = params.new_title
+        else if (params.action === 'trash') project.archived_at = new Date().toISOString()
+        else if (params.action === 'restore') project.archived_at = null
+        else assert.fail('Unknown project action: ' + params.action)
+        return project
+      }
       case 'studio_save_revision':
         assert.equal(params.body.cut.segments[0].end, 1.25)
         assert.equal(params.enqueue_preview, true)
@@ -185,7 +195,33 @@ try {
   assert.equal(operations.length, 2)
   assert.equal(operations[0], operations[1], 'A retry of the same draft must reuse its operation ID')
   assert.equal(revisions.size, 1)
-  console.log('Packaged client passed setup, login and draft retry checks.')
+  await click('Настройки проекта')
+  await submit({ title: 'Проект после переименования' })
+  await hasText('Название обновлено.')
+  await until('renamed project heading', () => action(
+    value => document.querySelector('main h1')?.textContent === value, 'Проект после переименования'
+  ))
+  await click('Настройки проекта')
+  await click('Удалить проект…')
+  await click('Отмена')
+  assert.equal(await action(() => Boolean(document.querySelector('dialog[open]'))), false)
+  assert.equal(projects[0].archived_at, undefined)
+  await click('Настройки проекта')
+  await click('Удалить проект…')
+  await click('Переместить в корзину')
+  await hasText('Проект перемещён в корзину.')
+  await until('archived project is hidden from navigation', () => action(() =>
+    document.querySelector('main h1')?.textContent === 'Корзина' && !document.querySelector('nav a')
+  ))
+  await click('Восстановить')
+  await hasText('Проект восстановлен.')
+  await hasText('Версия 1')
+  await until('restored project heading', () => action(
+    value => document.querySelector('main h1')?.textContent === value, 'Проект после переименования'
+  ))
+  assert.equal(projects[0].archived_at, null)
+  assert.equal(revisions.size, 1)
+  console.log('Packaged client passed setup, login, draft retry and project management checks.')
 } catch (error) {
   console.error(errors)
   throw error
