@@ -151,6 +151,13 @@
 .preset-relations dd a:hover, .preset-relations dd button:hover { text-decoration: underline; }
 .preset-timing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .preset-timing input { font-variant-numeric: tabular-nums; }
+.preset-image-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
+.preset-image-field p { grid-column: 1 / -1; }
+.preset-image-field select {
+  display: block; width: 100%; margin-top: 5px; padding: 10px; border-radius: 6px;
+  background: #121512; border: 1px solid #383d33; color: var(--text); font: inherit;
+}
+@media (max-width: 560px) { .preset-image-field { grid-template-columns: 1fr; } }
 .style-library {
   max-width: 1060px;
   margin-top: 28px;

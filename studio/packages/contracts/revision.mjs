@@ -1,4 +1,5 @@
 import { findPreset } from './presets.mjs'
+import { findTechnique, styles } from './style-techniques.mjs'
 
 export class StudioError extends Error {
   constructor(status, message) {
@@ -63,12 +64,52 @@ export function timelineDurationMs(segments) {
   return Math.round(segments.reduce((sum, { start, end }) => sum + end - start, 0) * 1000)
 }
 
+export const isImagePath = path => typeof path === 'string' && /\.(png|jpe?g|webp)$/i.test(path)
+
+function numeric(value, field, min, max) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) invalid(field)
+  return value
+}
+
+export function techniqueParameters(technique, value, assets) {
+  const input = object(value, 'параметры приёма')
+  if (Object.keys(input).some(key => !technique.fields.some(field => field.key === key))) invalid('параметры приёма')
+  const output = {}
+  for (const { key, type, required, label: name } of technique.fields) {
+    const item = input[key]
+    if (item == null || item === '') {
+      if (required) invalid(name)
+      continue
+    }
+    if (type === 'image') {
+      const id = uuid(item, name)
+      if (!isImagePath(assets.get(id)?.path)) invalid(name)
+      output[key] = id
+    } else if (type === 'point' || type === 'anchor') {
+      const [lon, lat] = array(item, name, 2, 2)
+      output[key] = type === 'anchor' ? [numeric(lon, name, 0, 1), numeric(lat, name, 0, 1)] :
+        [numeric(lon, name, -180, 180), numeric(lat, name, -80, 80)]
+    } else if (type === 'number' || type === 'zoom') {
+      output[key] = type === 'zoom' ? numeric(item, name, 5, 80) : numeric(item, name, -1e9, 1e9)
+    } else if (type === 'series') {
+      const values = array(item, name, 8, 2).map(v => numeric(v, name, 0, 1e9))
+      if (!values.some(v => v > 0)) invalid(name)
+      output[key] = values
+    } else {
+      output[key] = label(item, name, key === 'text' ? 200 : 80)
+      if (type === 'region' && !/^[A-Z]{3}$/.test(output[key])) invalid(name)
+    }
+  }
+  return output
+}
+
 export function revision(value) {
   const data = object(value, 'монтажная карта')
   const fields = ['schemaVersion', 'projectId', 'parentRevisionId', 'engineReleaseId', 'compositionId',
-    'sourceAssetId', 'transcriptAssetId', 'assets', 'cut', 'captions', 'inserts', 'audioCues']
+    'sourceAssetId', 'transcriptAssetId', 'assets', 'cut', 'captions', 'inserts', 'audioCues', 'styleId']
   if (data.schemaVersion !== 1 || Object.keys(data).some(key => !fields.includes(key))) invalid('схема версии')
   if (!['studio-demo', 'studio-vox'].includes(data.compositionId)) invalid('композиция')
+  if (data.styleId !== undefined && !styles.some(style => style.id === data.styleId)) invalid('стиль')
   const assets = array(data.assets, 'медиа', 100, 1).map(item => {
     const asset = object(item, 'медиа')
     return {
@@ -76,7 +117,7 @@ export function revision(value) {
       size: integer(asset.size, 'размер медиа', 1, 100 * 1024 ** 3)
     }
   })
-  const assetIds = new Set(assets.map(asset => asset.id))
+  const assetIds = new Map(assets.map(asset => [asset.id, asset]))
   if (assetIds.size !== assets.length) invalid('повтор медиа')
   const resolveAsset = id => {
     const parsed = uuid(id)
@@ -101,6 +142,7 @@ export function revision(value) {
     schemaVersion: 1,
     projectId: uuid(data.projectId), parentRevisionId: data.parentRevisionId == null ? null : uuid(data.parentRevisionId),
     engineReleaseId: hex(data.engineReleaseId, 40, 'версия движка'), compositionId: data.compositionId,
+    ...(data.styleId === undefined ? {} : { styleId: data.styleId }),
     sourceAssetId: resolveAsset(data.sourceAssetId),
     transcriptAssetId: data.transcriptAssetId == null ? null : resolveAsset(data.transcriptAssetId),
     assets,
@@ -114,10 +156,12 @@ export function revision(value) {
       const event = checkTimeline(timed(value, 'вставка'), 'вставка')
       const assetId = value.assetId == null ? null : resolveAsset(value.assetId)
       if (value.presetId === undefined) return { ...event, assetId }
-      if (!findPreset(value.presetId) || event.anchor !== 'timeline' || event.endMs > durationMs || assetId !== null) {
+      const technique = findTechnique(value.presetId)
+      if ((!findPreset(value.presetId) && !technique) || event.anchor !== 'timeline' || event.endMs > durationMs || assetId !== null) {
         invalid('вставка с пресетом')
       }
-      return { ...event, assetId, presetId: value.presetId }
+      return { ...event, assetId, presetId: value.presetId,
+        ...(technique ? { parameters: techniqueParameters(technique, value.parameters, assetIds) } : {}) }
     }),
     audioCues: array(data.audioCues ?? [], 'звук', 80).map(value => {
       const event = object(value, 'звук')

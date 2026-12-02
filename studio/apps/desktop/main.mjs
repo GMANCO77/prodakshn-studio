@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 
@@ -102,26 +102,31 @@ async function writeObject(directory, name, value) {
   if (Buffer.byteLength(text) > 256000) throw new Error('Монтажная карта слишком велика.')
   await writeAtomically(path, text)
 }
-async function chooseSource(projectId) {
-  const directory = await draftFolder(projectId)
+async function chooseMedia(title, name, extensions, maxSize) {
   let media = typeof settings.media === 'string' ? await realpath(settings.media).catch(() => null) : null
   if (!media || !await stat(media).then(path => path.isDirectory(), () => false)) {
     media = await pickFolder('Выбери общую папку медиа из Google Drive')
     await remember({ media })
   }
-  const chosen = await dialog.showOpenDialog(window, { title: 'Выбери исходник из общей папки', defaultPath: media,
-    properties: ['openFile'], filters: [{ name: 'Видео', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv'] }] })
+  const chosen = await dialog.showOpenDialog(window, { title, defaultPath: media,
+    properties: ['openFile'], filters: [{ name, extensions }] })
   if (chosen.canceled) throw new Error('Выбор файла отменён.')
   const path = await realpath(chosen.filePaths[0])
   if (!inside(media, path)) throw new Error('Исходник должен быть внутри общей папки медиа.')
-  const size = (await stat(path)).size
+  const info = await stat(path)
+  if (!info.isFile() || !extensions.includes(extname(path).slice(1).toLowerCase()) || !info.size || info.size > maxSize) {
+    throw new Error('Файл не подходит по формату или размеру.')
+  }
   const hash = createHash('sha256')
   for await (const buffer of createReadStream(path)) hash.update(buffer)
-  const assetId = randomUUID()
+  return { id: randomUUID(), path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size: info.size }
+}
+async function chooseSource(projectId) {
+  const directory = await draftFolder(projectId)
+  const asset = await chooseMedia('Выбери исходник из общей папки', 'Видео', ['mp4', 'mov', 'm4v', 'webm', 'mkv'], 100 * 1024 ** 3)
   const engine = (await run('git', ['rev-parse', 'HEAD'], { cwd: await repo() })).stdout.trim()
   const draft = { schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: engine,
-    compositionId: 'studio-demo', sourceAssetId: assetId,
-    assets: [{ id: assetId, path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size }],
+    compositionId: 'studio-demo', sourceAssetId: asset.id, assets: [asset],
     cut: { segments: [{ start: 0, end: 1 }] }, captions: [], inserts: [], audioCues: [] }
   const existing = await readDraft(directory)
   if (existing) {
@@ -160,6 +165,7 @@ bind('set-server', async value => {
   return address
 })
 bind('add-source', chooseSource)
+bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {
   if (!settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||
       !['GET', 'POST'].includes(options?.method) ||

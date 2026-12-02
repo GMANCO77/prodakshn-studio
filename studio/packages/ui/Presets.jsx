@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { presets } from '../contracts/presets.mjs'
-import { timelineDurationMs } from '../contracts/revision.mjs'
+import { isImagePath, timelineDurationMs } from '../contracts/revision.mjs'
+import { styles } from '../contracts/style-techniques.mjs'
 import { StyleLibrary } from './StyleLibrary.jsx'
 
 const demoPath = file => import.meta.env.BASE_URL + 'presets/' + file
@@ -23,7 +24,7 @@ function PresetRelations({ preset }) {
   </details>
 }
 
-export function PresetCatalog({ available, sync, project, selected, onApply, readLibrary }) {
+export function PresetCatalog({ available, stylesAvailable, sync, project, selected, onApply, readLibrary }) {
   return <section className="preset-catalog" aria-labelledby="preset-catalog-title">
     <header className="preset-heading">
       <h1 id="preset-catalog-title">Стили и пресеты</h1>
@@ -34,7 +35,17 @@ export function PresetCatalog({ available, sync, project, selected, onApply, rea
       !selected && <p className="preset-hint">{project
         ? 'Сохрани первую версию проекта, чтобы добавить пресет.'
         : 'Создай проект и сохрани первую версию, чтобы добавить пресет.'}</p>}
-    <h2 className="preset-style">VOX</h2>
+    <h2 className="preset-style">Стиль ролика</h2>
+    {!stylesAvailable && sync === 'ready' && <p className="preset-hint">Полные стили и приёмы включатся после обновления сборщика Mac.</p>}
+    <div className="preset-grid">
+      {styles.map(style => <article className="preset-card" key={style.id}><div className="preset-card-body">
+        <h3>{style.title}</h3><p>{style.description}</p>
+        <button type="button" disabled={!stylesAvailable || !selected}
+          onClick={() => onApply({ ...style, wholeVideo: true })}>Применить стиль</button>
+      </div></article>)}
+    </div>
+    <StyleLibrary readLibrary={readLibrary} canApply={Boolean(stylesAvailable && selected)} onApply={onApply} />
+    <h2 className="preset-style">Быстрые вставки VOX</h2>
     <div className="preset-grid">
       {presets.map(preset => <article className="preset-card" key={preset.id}>
         <video id={'example-' + preset.id} src={demoPath(preset.demo)} poster={demoPath(preset.poster)} controls playsInline
@@ -48,13 +59,16 @@ export function PresetCatalog({ available, sync, project, selected, onApply, rea
         </div>
       </article>)}
     </div>
-    <StyleLibrary readLibrary={readLibrary} />
   </section>
 }
 
-export function PresetDialog({ preset, projectTitle, versionTitle, baseId, cursorMs, readRevision, onClose, onSubmit, busy, error }) {
+export function PresetDialog({ preset, projectTitle, versionTitle, baseId, cursorMs, readRevision, pickImage, onClose, onSubmit, busy, error }) {
   const modal = useRef(null)
-  const [duration, setDuration] = useState(null)
+  const [revision, setRevision] = useState(null)
+  const [added, setAdded] = useState([])
+  const [selected, setSelected] = useState({})
+  const [fieldError, setFieldError] = useState('')
+  const [picking, setPicking] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -69,34 +83,89 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
   useEffect(() => {
     let current = true
     readRevision(baseId).then(value => {
-      if (current) setDuration(timelineDurationMs(value.revision.cut.segments))
+      if (current) setRevision(value.revision)
     }).catch(failure => { if (current) setLoadError(failure.message) })
     return () => { current = false }
   }, [baseId, attempt])
 
-  const enoughTime = duration !== null && duration > 0
-  const start = enoughTime && cursorMs < duration ? cursorMs : Math.max(0, duration - preset.durationMs)
-  const end = Math.min(duration, start + preset.durationMs)
+  const duration = revision ? timelineDurationMs(revision.cut.segments) : 0
+  const enoughTime = Boolean(revision && (preset.wholeVideo || duration > 0))
+  const span = preset.durationMs ?? 0
+  const suggestedStart = preset.code === 'T04' ? Math.max(0, cursorMs - Math.round(span / 2)) : cursorMs
+  const start = enoughTime && suggestedStart < duration ? suggestedStart : Math.max(0, duration - span)
+  const end = Math.min(duration, start + span)
+  const images = [...(revision?.assets ?? []), ...added].filter(asset => isImagePath(asset.path))
+
+  async function addImage(key) {
+    setFieldError('')
+    setPicking(true)
+    try {
+      const asset = await pickImage()
+      const existing = images.find(item => item.path === asset.path && item.sha256 === asset.sha256)
+      if (!existing) setAdded(current => [...current, asset])
+      setSelected(current => ({ ...current, [key]: existing?.id ?? asset.id }))
+    } catch (failure) {
+      setFieldError(failure.message.replace(/^Error invoking remote method '[^']*': Error: /, ''))
+    } finally {
+      setPicking(false)
+    }
+  }
+
+  function submit(event) {
+    event.preventDefault()
+    if (!enoughTime || busy || picking) return
+    setFieldError('')
+    if (preset.wholeVideo) { onSubmit({}); return }
+    const fields = new FormData(event.currentTarget)
+    const timing = { startMs: Math.round(Number(fields.get('start')) * 1000), endMs: Math.round(Number(fields.get('end')) * 1000) }
+    if (!preset.fields) { onSubmit({ ...timing, text: fields.get('text').trim() }); return }
+    const parameters = {}
+    for (const field of preset.fields) {
+      const value = String(fields.get(field.key) ?? '').trim()
+      if (!value) {
+        if (!field.required) continue
+        setFieldError('Заполни поле «' + field.label + '».')
+        return
+      }
+      if (['point', 'anchor', 'series', 'number', 'zoom'].includes(field.type)) {
+        const numbers = value.split(/\s+/).map(part => Number(part.replace(',', '.')))
+        if (numbers.some(number => !Number.isFinite(number))) {
+          setFieldError('Проверь числа в поле «' + field.label + '».')
+          return
+        }
+        parameters[field.key] = ['number', 'zoom'].includes(field.type) ? numbers[0] : numbers
+      } else {
+        parameters[field.key] = field.type === 'region' ? value.toUpperCase() : value
+      }
+    }
+    const assets = added.filter(asset => preset.fields.some(field => field.type === 'image' && parameters[field.key] === asset.id))
+    onSubmit({ ...timing, parameters, assets })
+  }
   return <dialog className="project-dialog preset-dialog" ref={modal} aria-labelledby="preset-dialog-title"
-    onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
-    <form onSubmit={event => {
-      event.preventDefault()
-      if (!enoughTime) return
-      const fields = new FormData(event.currentTarget)
-      onSubmit({
-        text: fields.get('text').trim(),
-        startMs: Math.round(Number(fields.get('start')) * 1000),
-        endMs: Math.round(Number(fields.get('end')) * 1000)
-      })
-    }}>
+    onCancel={event => { event.preventDefault(); if (!busy && !picking) onClose() }}>
+    <form onSubmit={submit}>
       <h2 id="preset-dialog-title">{preset.title}</h2>
       <p>{projectTitle} · {versionTitle}</p>
       {loadError ? <><p className="dialog-error" role="alert">{loadError}</p>
         <button type="button" onClick={() => { setLoadError(''); setAttempt(value => value + 1) }}>Повторить загрузку</button></> :
-        duration === null ? <p role="status">Загружаем монтажную карту…</p> :
+        !revision ? <p role="status">Загружаем монтажную карту…</p> :
         !enoughTime ? <p role="alert">На этой версии нет доступного интервала.</p> :
+        preset.wholeVideo ? <p>Стиль будет применён ко всей новой версии ролика.</p> :
         <>
-          <label>Текст вставки<input name="text" required maxLength={200} placeholder={preset.exampleText} disabled={busy} /></label>
+          {!preset.fields && <label>Текст вставки<input name="text" required maxLength={200} placeholder={preset.exampleText} disabled={busy} /></label>}
+          {preset.fields?.map(field => field.type === 'image' ? <div className="preset-image-field" key={field.key}>
+            <label>{field.label}<select name={field.key} required={field.required} disabled={busy || picking}
+              value={selected[field.key] ?? ''} onChange={event => setSelected(current => ({ ...current, [field.key]: event.target.value }))}>
+              <option value="">Выбери файл</option>
+              {images.map(asset => <option key={asset.id} value={asset.id}>{asset.path}</option>)}
+            </select></label>
+            {pickImage && <button type="button" onClick={() => addImage(field.key)} disabled={busy || picking}>Добавить из общей папки</button>}
+            {!pickImage && !images.length && <p>В этой версии пока нет изображений. Добавь файл в настольной студии.</p>}
+          </div> : <label key={field.key}>{field.label}<input name={field.key} required={field.required}
+            type={['number', 'zoom'].includes(field.type) ? 'number' : 'text'} maxLength={field.key === 'text' ? 200 : 100}
+            step="any" disabled={busy || picking} placeholder={field.type === 'point' ? '37.62 55.75' :
+              field.type === 'anchor' ? '0.5 0.5' : field.type === 'series' ? '10 25 40' : undefined} /></label>)}
+          {preset.code === 'T04' && <p>Поставь склейку кадров в середину этого интервала.</p>}
           <div className="preset-timing">
             <label>Начало, сек<input name="start" type="number" step=".001" min="0" max={(duration - 1) / 1000}
               defaultValue={start / 1000} required disabled={busy} /></label>
@@ -105,10 +174,10 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
           </div>
           <p className="preset-guidance">Длительность версии {duration / 1000} сек.</p>
         </>}
-      {error && <p className="dialog-error" role="alert">{error}</p>}
+      {(error || fieldError) && <p className="dialog-error" role="alert">{fieldError || error}</p>}
       <div className="dialog-actions">
-        <button type="button" disabled={busy} onClick={onClose}>Отмена</button>
-        <button className="primary" disabled={busy || !enoughTime}>{busy ? 'Отправляем…' : 'Применить и собрать'}</button>
+        <button type="button" disabled={busy || picking} onClick={onClose}>Отмена</button>
+        <button className="primary" disabled={busy || picking || !enoughTime}>{busy ? 'Отправляем…' : 'Применить и собрать'}</button>
       </div>
     </form>
   </dialog>

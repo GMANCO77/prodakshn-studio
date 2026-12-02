@@ -240,11 +240,11 @@ export function Studio() {
   async function applyPreset(fields) {
     setPresetError('')
     const { baseId, preset, projectId } = presetDialog
-    const request = { baseRevisionId: baseId, presetId: preset.id, ...fields }
+    const request = { baseRevisionId: baseId, ...fields, ...(preset.wholeVideo ? { styleId: preset.id } : { presetId: preset.id }) }
     const snapshot = JSON.stringify(request)
     if (presetOperation.current?.snapshot !== snapshot) presetOperation.current = { snapshot, id: crypto.randomUUID() }
     await run(async () => {
-      if (!fields.text || fields.endMs <= fields.startMs) throw new Error('Введи текст и выбери конец вставки после её начала.')
+      if (!preset.wholeVideo && fields.endMs <= fields.startMs) throw new Error('Выбери конец вставки после её начала.')
       const value = await http('projects/' + projectId + '/presets/apply', {
         method: 'POST', body: { ...request, operationId: presetOperation.current.id }
       })
@@ -252,7 +252,7 @@ export function Studio() {
       setPresetDialog(null)
       select(projectId, value.revisionId)
       await refreshStudio().catch(() => {})
-      setMessage('Версия с пресетом сохранена. Сборка в очереди.')
+      setMessage(preset.wholeVideo ? 'Версия с выбранным стилем сохранена. Сборка в очереди.' : 'Версия с пресетом сохранена. Сборка в очереди.')
     }, failure => setPresetError(failure === 'Этот запрос уже использован для другой версии.'
       ? 'Проверь историю версий: этот запрос уже был обработан до обновления движка.' : failure))
   }
@@ -309,7 +309,7 @@ export function Studio() {
       </div></header>
       {error && <p className="notice error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
-      {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} sync={sync}
+      {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} readLibrary={() => http('styles/library')} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
@@ -387,7 +387,7 @@ export function Studio() {
     {projectDialog && <ProjectDialog key={projectDialog.kind} {...projectDialog} busy={busy} error={projectError}
       onClose={() => setProjectDialog(null)} onTrash={() => showProjectDialog('trash')}
       onSubmit={title => updateProject(projectDialog.kind, projectDialog.project, title)} />}
-    {presetDialog && <PresetDialog {...presetDialog} busy={busy} error={presetError}
+    {presetDialog && <PresetDialog {...presetDialog} busy={busy} error={presetError} pickImage={bridge?.pickStyleImage}
       readRevision={id => http('revisions/' + id)} onClose={() => setPresetDialog(null)} onSubmit={applyPreset} />}
   </div>
 }

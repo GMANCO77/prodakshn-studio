@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
+import { findTechnique } from '../contracts/style-techniques.mjs'
 
 function SourceLink({ href, children }) {
   return <a href={href} target="_blank" rel="noreferrer">{children} ↗</a>
 }
 
-function LibraryContent({ library }) {
+function LibraryContent({ library, canApply, onApply }) {
   const [query, setQuery] = useState('')
   const search = query.trim().toLocaleLowerCase('ru-RU')
   const { vox, demo, cases } = library
@@ -33,12 +34,15 @@ function LibraryContent({ library }) {
     {matches.every(group => !group.entries.length) && <p role="status">Приёмов по этому запросу нет.</p>}
     {matches.map(group => group.entries.length > 0 && <section key={group.title}>
       <h4>{group.title}</h4>
-      <ul className="style-techniques">{group.entries.map(entry => <li key={entry.id}>
-        <div><strong>{entry.title}</strong><span>{entry.id} · {entry.component}</span></div>
-        {entry.adapted && <span>Есть адаптация в Studio</span>}
-        {entry.sourceInDrive && <span>Код в копии на Drive</span>}
-        {entry.frame && <SourceLink href={entry.frame}>Кадр</SourceLink>}
-      </li>)}</ul>
+      <ul className="style-techniques">{group.entries.map(entry => {
+        const technique = findTechnique('vox-' + entry.id.toLowerCase())
+        return <li key={entry.id}>
+          <div><strong>{entry.title}</strong><span>{entry.id} · {entry.component}</span></div>
+          {entry.frame && <SourceLink href={entry.frame}>Кадр</SourceLink>}
+          {technique && <button type="button" disabled={!canApply} aria-label={'Добавить ' + entry.title}
+            onClick={() => onApply(technique)}>Добавить</button>}
+        </li>
+      })}</ul>
     </section>)}
     <p>В той же папке с демо есть кадр до и после обработки исторического фото (`HistoricPhoto`).</p>
     <h3>Demo (1.4)</h3>
@@ -52,7 +56,7 @@ function LibraryContent({ library }) {
   </div>
 }
 
-function LibraryLoader({ readLibrary }) {
+function LibraryLoader({ readLibrary, canApply, onApply }) {
   const [library, setLibrary] = useState(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -62,7 +66,7 @@ function LibraryLoader({ readLibrary }) {
       .catch(() => { if (current) setFailed(true) })
     return () => { current = false }
   }, [attempt])
-  if (library) return <LibraryContent library={library} />
+  if (library) return <LibraryContent library={library} canApply={canApply} onApply={onApply} />
   if (failed) return <div className="style-library-content">
     <p role="status">Библиотека не загрузилась.</p>
     <button type="button" onClick={() => { setFailed(false); setAttempt(value => value + 1) }}>Повторить</button>
@@ -70,10 +74,10 @@ function LibraryLoader({ readLibrary }) {
   return <p className="style-library-content" role="status">Загружаем библиотеку…</p>
 }
 
-export function StyleLibrary({ readLibrary }) {
+export function StyleLibrary({ readLibrary, canApply, onApply }) {
   const [opened, setOpened] = useState(false)
   return <details className="style-library" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
     <summary>Библиотека стилей редактора</summary>
-    {opened && <LibraryLoader readLibrary={readLibrary} />}
+    {opened && <LibraryLoader readLibrary={readLibrary} canApply={canApply} onApply={onApply} />}
   </details>
 }

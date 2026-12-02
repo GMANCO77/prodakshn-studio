@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { revision, mediaPath, StudioError } from '../packages/contracts/revision.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
+import { styleTechniques } from '../packages/contracts/style-techniques.mjs'
 
 const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
 const sourceId = '791ef3fa-e37d-4b22-a206-b645c7560c70'
@@ -22,11 +23,47 @@ test('the style library keeps all original VOX entries behind studio sign-in', a
   assert.equal(response.headers.get('cache-control'), 'no-store')
   const { vox, demo } = await response.json()
   const ids = vox.groups.flatMap(group => group.entries.map(entry => entry.id))
-  assert.equal(ids.length, 24)
-  assert.equal(new Set(ids).size, 24)
-  assert.ok(vox.groups[1].entries.find(entry => entry.id === 'T05')?.sourceInDrive)
+  assert.equal(ids.length, 25)
+  assert.equal(new Set(ids).size, 25)
+  assert.deepEqual(ids, styleTechniques.map(item => item.code))
   assert.equal(vox.demos.length, 7)
   assert.ok(demo.storyboard)
+})
+
+test('whole-video styles and image techniques create compatible child revisions', async () => {
+  const pending = []
+  const store = {
+    user: async () => ({ id: sourceId }),
+    rpc: async (name, payload) => {
+      if (name === 'studio_revision_body') return draft
+      assert.equal(name, 'studio_save_revision')
+      pending.push(payload)
+      return { revisionId: sourceId }
+    }
+  }
+  const styleEngine = 'b'.repeat(40)
+  const env = { STUDIO_STYLE_LIBRARY_ENGINE_RELEASE: styleEngine }
+  const imageId = '12345678-1234-4934-8234-123456789abc'
+  const image = { ...asset, id: imageId, path: 'Изображения/архив.jpg' }
+  const apply = (fields, config = env) => dispatch(new Request('https://studio.example/api/v1/projects/' + projectId + '/presets/apply', {
+    method: 'POST', headers: { authorization: 'Bearer fixture' },
+    body: JSON.stringify({ baseRevisionId: sourceId, operationId: sourceId, ...fields })
+  }), store, config)
+  assert.equal((await apply({ styleId: 'demo' })).status, 201)
+  const technique = { presetId: 'vox-v15', startMs: 0, endMs: 1400, assets: [image],
+    parameters: { image: imageId, text: 'Архив', date: '1939' } }
+  assert.equal((await apply(technique)).status, 201)
+  assert.equal((await apply(technique, { STUDIO_PRESET_ENGINE_RELEASE: 'c'.repeat(40) })).status, 503)
+  assert.equal((await apply({ ...technique, parameters: { image: sourceId, text: 'Архив' }, assets: [] })).status, 400)
+  assert.equal((await apply({ ...technique, assets: [{ ...image, path: '../local.jpg' }] })).status, 400)
+  assert.equal(pending.length, 2)
+  assert.equal(pending[0].body.styleId, 'demo')
+  assert.equal(pending[0].body.compositionId, draft.compositionId)
+  assert.equal(pending[0].body.engineReleaseId, styleEngine)
+  assert.deepEqual(pending[1].body.inserts[0].parameters, technique.parameters)
+  assert.equal(pending[1].body.assets[1].id, imageId)
+  assert.equal(pending[1].body.parentRevisionId, sourceId)
+  assert.equal(pending[1].enqueue_preview, true)
 })
 
 test('preserves Unicode media names and normalizes optional cut data', () => {

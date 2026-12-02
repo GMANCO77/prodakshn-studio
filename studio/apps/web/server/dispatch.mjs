@@ -1,5 +1,6 @@
-import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs } from '../../../packages/contracts/revision.mjs'
+import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs, isImagePath } from '../../../packages/contracts/revision.mjs'
 import { findPreset } from '../../../packages/contracts/presets.mjs'
+import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { styleLibrary } from './style-library.mjs'
 
 const maxPreview = 50_000_000
@@ -64,26 +65,42 @@ async function workerRoutes(request, path, store) {
   })))
 }
 
-async function applyPreset(request, store, actor, projectId, engineReleaseId) {
-  if (!engineReleaseId) throw new StudioError(503, 'Применение пресетов откроется после обновления сборщика Mac.')
+async function applyPreset(request, store, actor, projectId, presetEngine, styleEngine) {
   const input = await bodyOf(request)
   const parentRevisionId = uuid(input.baseRevisionId)
   const op = uuid(input.operationId)
-  const preset = findPreset(input.presetId)
-  if (!preset) throw new StudioError(400, 'Выбери пресет из каталога.')
-  const text = label(input.text, 'текст вставки')
+  const technique = findTechnique(input.presetId)
+  const changingStyle = Object.hasOwn(input, 'styleId')
+  if (!changingStyle && !technique && !findPreset(input.presetId)) throw new StudioError(400, 'Выбери пресет из каталога.')
+  const engineReleaseId = changingStyle || technique ? styleEngine : styleEngine ?? presetEngine
+  if (!engineReleaseId) throw new StudioError(503, 'Применение откроется после обновления сборщика Mac.')
   const base = await store.rpc('studio_revision_body', { actor, rev: parentRevisionId })
   if (!base || base.projectId !== projectId) throw new StudioError(404, 'Версия проекта не найдена.')
+  const next = { ...base, parentRevisionId, engineReleaseId }
+  if (changingStyle) {
+    if (typeof input.styleId !== 'string') throw new StudioError(400, 'Выбери стиль из каталога.')
+    next.styleId = input.styleId
+  } else {
   const duration = timelineDurationMs(base.cut.segments)
   const startMs = integer(input.startMs, 'начало вставки', 0, duration - 1)
   const endMs = integer(input.endMs, 'конец вставки', startMs + 1, duration)
-  const body = revision({
-    ...base, parentRevisionId, engineReleaseId, inserts: [
-      ...(base.inserts ?? []), { presetId: preset.id, text, startMs, endMs, anchor: 'timeline' }
-    ]
-  })
-  return json(await store.rpc('studio_save_revision', { actor, op, body, enqueue_preview: true }), 201)
+    const insert = { presetId: input.presetId, text: technique?.title ?? label(input.text, 'текст вставки'),
+      startMs, endMs, anchor: 'timeline' }
+    if (technique) {
+      const extra = input.assets ?? []
+      if (!Array.isArray(extra) || extra.length > 3 ||
+          extra.some(item => !isImagePath(item?.path) || item.size > 50 * 1024 ** 2)) {
+        throw new StudioError(400, 'Добавь до трёх файлов PNG, JPG или WebP размером до 50 МБ каждый.')
+      }
+      insert.parameters = input.parameters ?? {}
+      next.assets = [...base.assets, ...extra]
+    }
+    next.inserts = [...(base.inserts ?? []), insert]
+  }
+  return json(await store.rpc('studio_save_revision', { actor, op, body: revision(next), enqueue_preview: true }), 201)
 }
+
+const engine = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value) ? value.toLowerCase() : null
 
 export async function dispatch(request, store, env = process.env) {
   try {
@@ -104,10 +121,11 @@ export async function dispatch(request, store, env = process.env) {
     const user = await store.user(bearer(request))
     const actor = user.id
     if (path === 'styles/library' && request.method === 'GET') return json(styleLibrary)
-    const configured = env.STUDIO_PRESET_ENGINE_RELEASE
-    const presetEngine = /^[a-f0-9]{40}$/i.test(configured ?? '') ? configured.toLowerCase() : null
+    const presetEngine = engine(env.STUDIO_PRESET_ENGINE_RELEASE)
+    const styleEngine = engine(env.STUDIO_STYLE_LIBRARY_ENGINE_RELEASE)
     if (path === 'state' && request.method === 'GET') {
-      return json({ ...await store.rpc('studio_state', { actor }), presetsEnabled: Boolean(presetEngine) })
+      return json({ ...await store.rpc('studio_state', { actor }), presetsEnabled: Boolean(styleEngine ?? presetEngine),
+        stylesEnabled: Boolean(styleEngine) })
     }
     if (path === 'projects' && request.method === 'POST') {
       const data = await bodyOf(request)
@@ -125,7 +143,7 @@ export async function dispatch(request, store, env = process.env) {
     }
     const save = /^projects\/([^/]+)\/revisions$/.exec(path)
     const apply = /^projects\/([^/]+)\/presets\/apply$/.exec(path)
-    if (apply && request.method === 'POST') return await applyPreset(request, store, actor, uuid(apply[1]), presetEngine)
+    if (apply && request.method === 'POST') return await applyPreset(request, store, actor, uuid(apply[1]), presetEngine, styleEngine)
     if (save && request.method === 'POST') {
       const data = await bodyOf(request)
       const packageData = revision(data.revision)
