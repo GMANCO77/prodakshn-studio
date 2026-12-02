@@ -1,4 +1,5 @@
-import { StudioError, revision, uuid, hex, integer, label } from '../../../packages/contracts/revision.mjs'
+import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs } from '../../../packages/contracts/revision.mjs'
+import { findPreset } from '../../../packages/contracts/presets.mjs'
 
 const maxPreview = 50_000_000
 
@@ -62,7 +63,28 @@ async function workerRoutes(request, path, store) {
   })))
 }
 
-export async function dispatch(request, store) {
+async function applyPreset(request, store, actor, projectId, engineReleaseId) {
+  if (!engineReleaseId) throw new StudioError(503, 'Применение пресетов откроется после обновления сборщика Mac.')
+  const input = await bodyOf(request)
+  const parentRevisionId = uuid(input.baseRevisionId)
+  const op = uuid(input.operationId)
+  const preset = findPreset(input.presetId)
+  if (!preset) throw new StudioError(400, 'Выбери пресет из каталога.')
+  const text = label(input.text, 'текст вставки')
+  const base = await store.rpc('studio_revision_body', { actor, rev: parentRevisionId })
+  if (!base || base.projectId !== projectId) throw new StudioError(404, 'Версия проекта не найдена.')
+  const duration = timelineDurationMs(base.cut.segments)
+  const startMs = integer(input.startMs, 'начало вставки', 0, duration - 1)
+  const endMs = integer(input.endMs, 'конец вставки', startMs + 1, duration)
+  const body = revision({
+    ...base, parentRevisionId, engineReleaseId, inserts: [
+      ...(base.inserts ?? []), { presetId: preset.id, text, startMs, endMs, anchor: 'timeline' }
+    ]
+  })
+  return json(await store.rpc('studio_save_revision', { actor, op, body, enqueue_preview: true }), 201)
+}
+
+export async function dispatch(request, store, env = process.env) {
   try {
     const url = new URL(request.url)
     const path = url.pathname.replace(/^\/api\/v1\/|\/$/g, '')
@@ -80,7 +102,11 @@ export async function dispatch(request, store) {
     }
     const user = await store.user(bearer(request))
     const actor = user.id
-    if (path === 'state' && request.method === 'GET') return json(await store.rpc('studio_state', { actor }))
+    const configured = env.STUDIO_PRESET_ENGINE_RELEASE
+    const presetEngine = /^[a-f0-9]{40}$/i.test(configured ?? '') ? configured.toLowerCase() : null
+    if (path === 'state' && request.method === 'GET') {
+      return json({ ...await store.rpc('studio_state', { actor }), presetsEnabled: Boolean(presetEngine) })
+    }
     if (path === 'projects' && request.method === 'POST') {
       const data = await bodyOf(request)
       return json(await store.rpc('studio_create_project', { actor, title: label(data.title, 'название проекта', 100) }), 201)
@@ -96,6 +122,8 @@ export async function dispatch(request, store) {
       return json(await store.rpc('studio_change_project', params))
     }
     const save = /^projects\/([^/]+)\/revisions$/.exec(path)
+    const apply = /^projects\/([^/]+)\/presets\/apply$/.exec(path)
+    if (apply && request.method === 'POST') return await applyPreset(request, store, actor, uuid(apply[1]), presetEngine)
     if (save && request.method === 'POST') {
       const data = await bodyOf(request)
       const packageData = revision(data.revision)

@@ -113,3 +113,45 @@
   .sidebar nav { max-height: none; }
   .project-settings { min-height: 38px; }
 }
+
+.catalog-link {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 22px;
+  min-height: 40px;
+  padding: 8px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+  font-weight: 650;
+}
+.catalog-link:hover, .catalog-link.active { background: #283021; border-color: #455638; color: var(--lime); }
+.catalog-link svg { flex: none; }
+.preset-catalog { padding: 31px clamp(16px, 3vw, 36px) 35px; }
+.preset-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; }
+.preset-hint { margin-top: 16px; color: var(--muted); line-height: 1.5; }
+.preset-style { margin: 28px 0 12px; font-size: 20px; }
+.preset-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; max-width: 1060px; }
+.preset-card { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.preset-card video { width: 100%; display: block; aspect-ratio: 16/9; object-fit: contain; background: #10120e; }
+.preset-card-body { display: grid; justify-items: start; gap: 10px; padding: 16px; }
+.preset-card h3 { margin: 0; font-size: 18px; line-height: 1.2; }
+.preset-card p { line-height: 1.5; }
+.preset-card-body > .primary { margin-top: 4px; white-space: normal; text-align: left; }
+.preset-guidance { color: var(--muted); font-size: 13px; }
+.preset-relations { width: 100%; padding-top: 10px; margin-top: 2px; border-top: 1px solid var(--line); }
+.preset-relations summary { width: fit-content; cursor: pointer; color: var(--muted); padding: 3px 0; }
+.preset-relations summary:focus-visible { outline: 2px solid var(--lime); outline-offset: 3px; }
+.preset-relations dl { display: grid; gap: 8px; margin: 10px 0 0; }
+.preset-relations dl > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 7px; align-items: baseline; }
+.preset-relations dd { margin: 0; overflow-wrap: anywhere; }
+.preset-relations dd a, .preset-relations dd button { color: var(--lime); font-weight: 500; line-height: 1.25; }
+.preset-relations dd button { white-space: normal; padding: 0; text-align: left; }
+.preset-relations dd a:hover, .preset-relations dd button:hover { text-decoration: underline; }
+.preset-timing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.preset-timing input { font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .catalog-link { margin-bottom: 12px; }
+  .preset-catalog { padding-top: 19px; }
+}

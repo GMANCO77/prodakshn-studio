@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { revision, mediaPath } from '../packages/contracts/revision.mjs'
+import { revision, mediaPath, StudioError } from '../packages/contracts/revision.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
 
 const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
@@ -46,6 +46,75 @@ test('saves a revision and its preview request in one database call', async () =
     body: JSON.stringify({ revision: draft, operationId: sourceId, enqueuePreview: true })
   })
   assert.equal((await dispatch(req, store)).status, 201)
+})
+
+const presetInput = { baseRevisionId: sourceId, operationId: projectId,
+  presetId: 'vox-big-number', text: ' 25% ', startMs: 1000, endMs: 2000 }
+const presetEnv = { STUDIO_PRESET_ENGINE_RELEASE: 'b'.repeat(40) }
+function presetRequest(body = presetInput, authorized = true) {
+  return new Request('https://studio.example/api/v1/projects/' + projectId + '/presets/apply', {
+    method: 'POST', headers: authorized ? { authorization: 'Bearer test' } : {}, body: JSON.stringify(body)
+  })
+}
+
+test('applies a preset to an immutable base with a pinned engine and stable retry arguments', async () => {
+  const legacyInsert = { text: 'Оригинал', startMs: 100, endMs: 500, anchor: 'source', assetId: null }
+  const base = { ...draft, inserts: [legacyInsert] }
+  const saves = []
+  const store = { user: async () => ({ id: sourceId }), rpc: async (name, params) => {
+    if (name === 'studio_revision_body') {
+      assert.deepEqual(params, { actor: sourceId, rev: sourceId })
+      return base
+    }
+    assert.equal(name, 'studio_save_revision')
+    saves.push(params)
+    return { revisionId: sourceId, jobId: projectId }
+  } }
+  const requests = await Promise.all([dispatch(presetRequest(), store, presetEnv), dispatch(presetRequest(), store, presetEnv)])
+  for (const response of requests) {
+    assert.equal(response.status, 201)
+    assert.deepEqual(await response.json(), { revisionId: sourceId, jobId: projectId })
+  }
+  assert.deepEqual(saves[0], saves[1])
+  assert.equal(saves[0].enqueue_preview, true)
+  assert.equal(saves[0].op, projectId)
+  assert.equal(saves[0].body.parentRevisionId, sourceId)
+  assert.equal(saves[0].body.engineReleaseId, presetEnv.STUDIO_PRESET_ENGINE_RELEASE)
+  assert.equal(saves[0].body.compositionId, draft.compositionId)
+  assert.deepEqual(saves[0].body.inserts, [legacyInsert, {
+    text: '25%', startMs: 1000, endMs: 2000, anchor: 'timeline', assetId: null, presetId: 'vox-big-number'
+  }])
+  assert.deepEqual(base.inserts, [legacyInsert])
+})
+
+test('preset requests require access, a released engine and a valid timeline', async () => {
+  let base = draft
+  const store = { user: async () => ({ id: sourceId }), rpc: async name => {
+    assert.equal(name, 'studio_revision_body')
+    return base
+  } }
+  assert.equal((await dispatch(presetRequest(presetInput, false), store, presetEnv)).status, 401)
+  assert.equal((await dispatch(presetRequest(), store, {})).status, 503)
+  for (const invalid of [
+    { presetId: 'unknown' }, { text: ' ' }, { text: 'a'.repeat(201) }, { endMs: 2001 },
+    { startMs: 2000 }, { startMs: 0.5 }
+  ]) {
+    assert.equal((await dispatch(presetRequest({ ...presetInput, ...invalid }), store, presetEnv)).status, 400)
+  }
+  for (const inaccessible of [null, { ...draft, projectId: sourceId }]) {
+    base = inaccessible
+    assert.equal((await dispatch(presetRequest(), store, presetEnv)).status, 404)
+  }
+  const denied = { ...store, rpc: async () => { throw new StudioError(403, 'Нет доступа.') } }
+  assert.equal((await dispatch(presetRequest(), denied, presetEnv)).status, 403)
+})
+
+test('manually imported insertions preserve known timeline presets and reject unsupported combinations', () => {
+  const insert = { presetId: 'vox-torn-label', text: 'Центр города', startMs: 100, endMs: 1000 }
+  assert.equal(revision({ ...draft, inserts: [insert] }).inserts[0].presetId, insert.presetId)
+  for (const invalid of [{ presetId: 'unknown' }, { assetId: sourceId }, { anchor: 'source' }, { endMs: 2001 }]) {
+    assert.throws(() => revision({ ...draft, inserts: [{ ...insert, ...invalid }] }))
+  }
 })
 
 test('worker routes reject anonymous clients and expired attempts cannot be finalized', async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { revision } from '../contracts/revision.mjs'
+import { PresetCatalog, PresetDialog } from './Presets.jsx'
 
 const bridge = globalThis.studioDesktop
 const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [] }
@@ -31,6 +32,7 @@ export function Studio() {
   const sessionRef = useRef(session)
   const refreshRef = useRef()
   const operationRef = useRef()
+  const presetOperation = useRef()
   const [data, setData] = useState(empty)
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
@@ -41,6 +43,8 @@ export function Studio() {
   const [notesDraft, setNotesDraft] = useState({})
   const [projectDialog, setProjectDialog] = useState(null)
   const [projectError, setProjectError] = useState('')
+  const [presetDialog, setPresetDialog] = useState(null)
+  const [presetError, setPresetError] = useState('')
   const [sync, setSync] = useState('loading')
   const stateGeneration = useRef(0)
   const player = useRef(null)
@@ -53,6 +57,8 @@ export function Studio() {
       setData(empty)
       setSync('loading')
       setProjectDialog(null)
+      setPresetDialog(null)
+      presetOperation.current = null
     }
     try {
       if (next) sessionStorage.setItem('prodakshn-studio-session', JSON.stringify(next))
@@ -127,10 +133,14 @@ export function Studio() {
   }, [Boolean(session), origin])
 
   const showingTrash = path[0] === 'trash'
+  const showingCatalog = path[0] === 'presets'
   const trash = data.trash ?? []
-  const project = showingTrash ? null : data.projects.find(item => item.id === path[0]) ?? data.projects[0]
+  const project = showingTrash ? null : showingCatalog && path[1] ? data.projects.find(item => item.id === path[1]) :
+    data.projects.find(item => item.id === path[0]) ?? data.projects[0]
   const versions = data.revisions.filter(item => item.project_id === project?.id)
-  const selected = versions.find(item => item.id === path[1]) ?? versions[0]
+  const selected = showingCatalog && path[2] ? versions.find(item => item.id === path[2]) :
+    versions.find(item => item.id === path[1]) ?? versions[0]
+  const catalogLink = '#/presets' + (project ? '/' + project.id : '') + (selected ? '/' + selected.id : '')
   const artifact = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'preview')
   const final = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'final')
   const jobs = data.jobs.filter(item => item.revision_id === selected?.id)
@@ -144,7 +154,7 @@ export function Studio() {
   const wrongEngine = worker && selected?.engineReleaseId &&
     !onlineWorkers.some(item => item.engineReleaseId === selected.engineReleaseId)
   const queuedHint = !worker ? 'Mac не в сети. Сборка начнётся, когда он подключится.' :
-    wrongEngine ? 'Mac подключён, но версия движка отличается. Проверь, что на обоих компьютерах один коммит.' : 'Задание в очереди.'
+    wrongEngine ? 'Mac подключён с другой версией движка. Сборка начнётся после запуска нужной версии на Mac.' : 'Задание в очереди.'
 
   useEffect(() => {
     let current = true
@@ -220,6 +230,33 @@ export function Studio() {
   }
   function titleOf(item) { return 'Версия ' + (versions.length - versions.indexOf(item)) }
 
+  function openPreset(preset) {
+    if (!selected) return
+    setPresetError('')
+    setPresetDialog({ preset, projectId: project.id, projectTitle: project.title,
+      versionTitle: titleOf(selected), baseId: selected.id, cursorMs: playerTime })
+  }
+
+  async function applyPreset(fields) {
+    setPresetError('')
+    const { baseId, preset, projectId } = presetDialog
+    const request = { baseRevisionId: baseId, presetId: preset.id, ...fields }
+    const snapshot = JSON.stringify(request)
+    if (presetOperation.current?.snapshot !== snapshot) presetOperation.current = { snapshot, id: crypto.randomUUID() }
+    await run(async () => {
+      if (!fields.text || fields.endMs <= fields.startMs) throw new Error('Введи текст и выбери конец вставки после её начала.')
+      const value = await http('projects/' + projectId + '/presets/apply', {
+        method: 'POST', body: { ...request, operationId: presetOperation.current.id }
+      })
+      presetOperation.current = null
+      setPresetDialog(null)
+      select(projectId, value.revisionId)
+      await refreshStudio().catch(() => {})
+      setMessage('Версия с пресетом сохранена. Сборка в очереди.')
+    }, failure => setPresetError(failure === 'Этот запрос уже использован для другой версии.'
+      ? 'Проверь историю версий: этот запрос уже был обработан до обновления движка.' : failure))
+  }
+
   if (!session || configuration) return <div className="sign-in">
     <div className="sign-in-panel">
       <Brand />
@@ -249,13 +286,15 @@ export function Studio() {
   return <div className="app-shell">
     <aside className="sidebar">
       <Brand />
+      <a className={'catalog-link' + (showingCatalog ? ' active' : '')} href={catalogLink}
+        aria-current={showingCatalog ? 'page' : undefined}>{icon(filmIcon, 17)}Стили и пресеты</a>
       <div className="section-label">Проекты</div>
       <button className="project-create" disabled={busy} onClick={() => showProjectDialog('create')}>
         {icon(addIcon, 17)}Новый проект
       </button>
       <nav aria-label="Проекты">{data.projects.map(item => <a key={item.id} href={destination(item.id)}
-        aria-current={item.id === project?.id ? 'page' : undefined}
-        className={item.id === project?.id ? 'active' : ''}>{icon(projectIcon, 17)}<span title={item.title}>{item.title}</span></a>)}</nav>
+        aria-current={!showingCatalog && item.id === project?.id ? 'page' : undefined}
+        className={!showingCatalog && item.id === project?.id ? 'active' : ''}>{icon(projectIcon, 17)}<span title={item.title}>{item.title}</span></a>)}</nav>
       <a className={'trash-link' + (showingTrash ? ' active' : '')} href={destination('trash')}
         aria-current={showingTrash ? 'page' : undefined}>{icon(trashIcon, 17)}<span>Корзина</span>
         {trash.length > 0 && <span className="trash-count">{trash.length}</span>}</a>
@@ -270,7 +309,9 @@ export function Studio() {
       </div></header>
       {error && <p className="notice error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
-      {sync === 'loading' ? <section className="studio-loading" aria-busy="true">
+      {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} sync={sync}
+        project={project} selected={selected} onApply={openPreset} /> :
+        sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
       </section> : showingTrash ? <section className="trash-view">
         <h1>Корзина</h1>
@@ -291,7 +332,7 @@ export function Studio() {
           <div><h1>{project.title}</h1><p>{selected ? titleOf(selected) + ' / ' + selected.author_name : 'Версий пока нет'}</p></div>
           <button className="project-settings" disabled={busy} onClick={() => showProjectDialog('rename')}>Настройки проекта</button>
         </div>
-          <div className="actions">{bridge ?
+          <div className="actions">{selected && <a className="button" href={catalogLink}>Добавить пресет</a>}{bridge ?
             <>{!selected && <button disabled={busy} onClick={() => run(async () => {
                 await bridge.addSource(project.id); setMessage('Исходник добавлен. Открой Claude Code для правок или отправь черновик на сборку.')
               })}>Добавить исходник</button>}
@@ -346,6 +387,8 @@ export function Studio() {
     {projectDialog && <ProjectDialog key={projectDialog.kind} {...projectDialog} busy={busy} error={projectError}
       onClose={() => setProjectDialog(null)} onTrash={() => showProjectDialog('trash')}
       onSubmit={title => updateProject(projectDialog.kind, projectDialog.project, title)} />}
+    {presetDialog && <PresetDialog {...presetDialog} busy={busy} error={presetError}
+      readRevision={id => http('revisions/' + id)} onClose={() => setPresetDialog(null)} onSubmit={applyPreset} />}
   </div>
 }
 

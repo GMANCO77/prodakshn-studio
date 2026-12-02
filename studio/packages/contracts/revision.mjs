@@ -1,3 +1,5 @@
+import { findPreset } from './presets.mjs'
+
 export class StudioError extends Error {
   constructor(status, message) {
     super(message)
@@ -57,6 +59,10 @@ function timed(value, field) {
   return { startMs, endMs, anchor, text: label(event.text, field, 200) }
 }
 
+export function timelineDurationMs(segments) {
+  return Math.round(segments.reduce((sum, { start, end }) => sum + end - start, 0) * 1000)
+}
+
 export function revision(value) {
   const data = object(value, 'монтажная карта')
   const fields = ['schemaVersion', 'projectId', 'parentRevisionId', 'engineReleaseId', 'compositionId',
@@ -86,7 +92,7 @@ export function revision(value) {
   if (segments.reduce((sum, { start, end }) => sum + end - start, 0) > 1200) invalid('длительность монтажа')
   const replacements = Object.entries(object(cut.replacements ?? {}, 'словарь'))
   if (replacements.length > 150) invalid('словарь')
-  const durationMs = Math.round(segments.reduce((sum, { start, end }) => sum + end - start, 0) * 1000)
+  const durationMs = timelineDurationMs(segments)
   const checkTimeline = (item, field) => {
     if (item.anchor === 'timeline' && item.endMs > durationMs + 100) invalid(field + ' за пределами монтажа')
     return item
@@ -106,7 +112,12 @@ export function revision(value) {
     captions: array(data.captions ?? [], 'субтитры', 250).map(event => checkTimeline(timed(event, 'субтитр'), 'субтитр')),
     inserts: array(data.inserts ?? [], 'вставки', 80).map(value => {
       const event = checkTimeline(timed(value, 'вставка'), 'вставка')
-      return { ...event, assetId: value.assetId == null ? null : resolveAsset(value.assetId) }
+      const assetId = value.assetId == null ? null : resolveAsset(value.assetId)
+      if (value.presetId === undefined) return { ...event, assetId }
+      if (!findPreset(value.presetId) || event.anchor !== 'timeline' || event.endMs > durationMs || assetId !== null) {
+        invalid('вставка с пресетом')
+      }
+      return { ...event, assetId, presetId: value.presetId }
     }),
     audioCues: array(data.audioCues ?? [], 'звук', 80).map(value => {
       const event = object(value, 'звук')
