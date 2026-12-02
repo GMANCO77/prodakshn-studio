@@ -1,5 +1,6 @@
 import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs } from '../../../packages/contracts/revision.mjs'
 import { findPreset } from '../../../packages/contracts/presets.mjs'
+import { styleLibrary } from './style-library.mjs'
 
 const maxPreview = 50_000_000
 
@@ -102,6 +103,7 @@ export async function dispatch(request, store, env = process.env) {
     }
     const user = await store.user(bearer(request))
     const actor = user.id
+    if (path === 'styles/library' && request.method === 'GET') return json(styleLibrary)
     const configured = env.STUDIO_PRESET_ENGINE_RELEASE
     const presetEngine = /^[a-f0-9]{40}$/i.test(configured ?? '') ? configured.toLowerCase() : null
     if (path === 'state' && request.method === 'GET') {

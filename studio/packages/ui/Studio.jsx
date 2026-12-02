@@ -310,7 +310,7 @@ export function Studio() {
       {error && <p className="notice error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} sync={sync}
-        project={project} selected={selected} onApply={openPreset} /> :
+        project={project} selected={selected} onApply={openPreset} readLibrary={() => http('styles/library')} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
       </section> : showingTrash ? <section className="trash-view">

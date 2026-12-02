@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { presets } from '../contracts/presets.mjs'
 import { timelineDurationMs } from '../contracts/revision.mjs'
+import { StyleLibrary } from './StyleLibrary.jsx'
 
 const demoPath = file => import.meta.env.BASE_URL + 'presets/' + file
 const sourcePath = 'https://github.com/GMANCO77/prodakshn-studio/blob/feat/prodakshn-studio/'
@@ -22,7 +23,7 @@ function PresetRelations({ preset }) {
   </details>
 }
 
-export function PresetCatalog({ available, sync, project, selected, onApply }) {
+export function PresetCatalog({ available, sync, project, selected, onApply, readLibrary }) {
   return <section className="preset-catalog" aria-labelledby="preset-catalog-title">
     <header className="preset-heading">
       <h1 id="preset-catalog-title">Стили и пресеты</h1>
@@ -47,6 +48,7 @@ export function PresetCatalog({ available, sync, project, selected, onApply }) {
         </div>
       </article>)}
     </div>
+    <StyleLibrary readLibrary={readLibrary} />
   </section>
 }
 

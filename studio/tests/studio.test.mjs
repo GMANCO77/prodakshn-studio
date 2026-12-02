@@ -12,6 +12,23 @@ const draft = {
   cut: { segments: [{ start: 0, end: 2 }] }, captions: [], inserts: [], audioCues: []
 }
 
+test('the style library keeps all original VOX entries behind studio sign-in', async () => {
+  const url = 'https://studio.example/api/v1/styles/library'
+  const store = { user: async () => ({ id: sourceId }) }
+  const anonymous = await dispatch(new Request(url), store)
+  assert.equal(anonymous.status, 401)
+  const response = await dispatch(new Request(url, { headers: { authorization: 'Bearer fixture' } }), store)
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  const { vox, demo } = await response.json()
+  const ids = vox.groups.flatMap(group => group.entries.map(entry => entry.id))
+  assert.equal(ids.length, 24)
+  assert.equal(new Set(ids).size, 24)
+  assert.ok(vox.groups[1].entries.find(entry => entry.id === 'T05')?.sourceInDrive)
+  assert.equal(vox.demos.length, 7)
+  assert.ok(demo.storyboard)
+})
+
 test('preserves Unicode media names and normalizes optional cut data', () => {
   const saved = revision(draft)
   assert.equal(saved.assets[0].path, asset.path)
