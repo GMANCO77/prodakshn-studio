@@ -2,10 +2,11 @@ import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { inside, readObject, writeAtomically, writeObject } from './commands.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
@@ -23,15 +24,6 @@ function server(value) {
   if (url.username || url.password || (url.protocol !== 'https:' &&
       !(url.protocol === 'http:' && url.hostname === '127.0.0.1'))) throw new Error('Укажи HTTPS-адрес студии.')
   return url.origin
-}
-async function writeAtomically(file, text) {
-  const temporary = join(dirname(file), '.' + randomUUID() + '.tmp')
-  try {
-    await writeFile(temporary, text, { flag: 'wx', encoding: 'utf8' })
-    await rename(temporary, file)
-  } finally {
-    await rm(temporary, { force: true }).catch(() => {})
-  }
 }
 async function remember(change) {
   const next = { ...settings, ...change }
@@ -75,32 +67,6 @@ async function draftFolder(projectId) {
   const verified = await realpath(directory)
   if (!inside(actual, verified)) throw new Error('Неверная рабочая папка проекта.')
   return verified
-}
-function inside(root, item) {
-  const path = relative(root, item)
-  return path.length > 0 && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)
-}
-async function readObject(directory, name, optional = false) {
-  const path = join(directory, name)
-  try {
-    const file = await realpath(path)
-    if (!inside(directory, file) || (await stat(file)).size > 256000) throw new Error('Монтажная карта недоступна или слишком велика.')
-    return JSON.parse(await readFile(file, 'utf8'))
-  } catch (error) {
-    if (optional && error.code === 'ENOENT') return null
-    throw error
-  }
-}
-async function writeObject(directory, name, value) {
-  const path = join(directory, name)
-  const current = await realpath(path).catch(error => {
-    if (error.code === 'ENOENT') return path
-    throw error
-  })
-  if (!inside(directory, current)) throw new Error('Рабочий файл выходит за пределы проекта.')
-  const text = JSON.stringify(value, null, 2) + '\n'
-  if (Buffer.byteLength(text) > 256000) throw new Error('Монтажная карта слишком велика.')
-  await writeAtomically(path, text)
 }
 async function chooseMedia(title, name, extensions, maxSize) {
   let media = typeof settings.media === 'string' ? await realpath(settings.media).catch(() => null) : null

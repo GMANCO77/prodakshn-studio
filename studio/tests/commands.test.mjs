@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { CommandError, createCommands, NotSignedIn } from '../apps/desktop/commands.mjs'
+
+const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
+const sourceId = '791ef3fa-e37d-4b22-a206-b645c7560c70'
+const transcriptId = '4b1d6c1e-2f43-4a8e-9a43-3d8f7c2a9b10'
+const revisionId = '0d6f5a2e-9c1b-4f7e-8a3d-6b2c1e9f4a70'
+const draft = {
+  schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: 'a'.repeat(40),
+  compositionId: 'studio-vox', styleId: 'vox', sourceAssetId: sourceId,
+  assets: [{ id: sourceId, path: 'Исходники/служебный.mp4', sha256: 'd'.repeat(64), size: 120 }],
+  cut: { segments: [{ start: 0, end: 2 }] }, captions: [], inserts: [], audioCues: []
+}
+const workers = [
+  { engineReleaseId: 'c'.repeat(40), lastSeen: '2026-12-01T10:00:00Z' },
+  { engineReleaseId: 'b'.repeat(40), lastSeen: '2026-12-02T10:00:00Z' }
+]
+
+async function setup({ card = draft, brief = 'Субтитры снизу, стиль VOX', key = null, api } = {}) {
+  const root = await mkdtemp(join(tmpdir(), 'studio-commands-'))
+  const draftDir = join(root, 'draft')
+  const mediaRoot = join(root, 'media')
+  await mkdir(draftDir)
+  await mkdir(join(mediaRoot, 'Клиенты', 'анна'), { recursive: true })
+  await writeFile(join(draftDir, 'studio-revision.json'), typeof card === 'string' ? card : JSON.stringify(card))
+  const posts = []
+  const state = { projects: [{ id: projectId, title: 'Замер', brief }], workers,
+    revisions: [{ id: revisionId, project_id: projectId }, { id: 'old', project_id: projectId }] }
+  const fakeApi = api ?? (async (path, init = {}) => {
+    if (path === 'state') return state
+    if (path === 'projects/' + projectId + '/revisions' && init.method === 'POST') {
+      posts.push(init.body)
+      return { revisionId }
+    }
+    throw new Error('unexpected ' + path)
+  })
+  const run = createCommands({ draftDir, mediaRoot, projectId, api: fakeApi, apiKey: () => key })
+  const readDraft = async () => JSON.parse(await readFile(join(draftDir, 'studio-revision.json'), 'utf8'))
+  return { root, draftDir, mediaRoot, run, posts, readDraft, done: () => rm(root, { recursive: true, force: true }) }
+}
+
+test('add-file refuses paths outside the shared folder, wrong types and oversized images', async () => {
+  const s = await setup()
+  try {
+    await writeFile(join(s.root, 'x.jpg'), 'outside')
+    await writeFile(join(s.mediaRoot, 'a.exe'), 'binary')
+    await writeFile(join(s.mediaRoot, 'big.jpg'), '')
+    await truncate(join(s.mediaRoot, 'big.jpg'), 50 * 1024 ** 2 + 1)
+    const attempts = [['../x.jpg'], [join(s.root, 'x.jpg')], ['a.exe'], ['big.jpg'], ['нет.jpg']]
+    try {
+      await symlink(join(s.root, 'x.jpg'), join(s.mediaRoot, 'link.jpg'))
+      attempts.push(['link.jpg'])
+    } catch {}
+    for (const args of attempts) await assert.rejects(s.run('add-file', args), CommandError, args.join(' '))
+    assert.deepEqual(await s.readDraft(), draft)
+  } finally { await s.done() }
+})
+
+test('add-file takes Cyrillic paths with spaces and is idempotent', async () => {
+  const s = await setup()
+  try {
+    const bytes = 'фото клиента'
+    await writeFile(join(s.mediaRoot, 'Клиенты', 'анна', 'фото 1.jpg'), bytes)
+    const first = await s.run('add-file', ['Клиенты/анна/фото 1.jpg'])
+    const match = /^Добавлено: ([0-9a-f-]{36}) · Клиенты\/анна\/фото 1\.jpg$/.exec(first)
+    assert.ok(match, first)
+    const saved = (await s.readDraft()).assets.find(asset => asset.id === match[1])
+    assert.equal(saved.sha256, createHash('sha256').update(bytes).digest('hex'))
+    assert.equal(saved.size, Buffer.byteLength(bytes))
+    const again = await s.run('add-file', ['Клиенты/анна/фото', '1.jpg'])
+    assert.equal(again, first)
+    assert.equal((await s.readDraft()).assets.length, 2)
+  } finally { await s.done() }
+})
+
+test('a broken draft is reported, not thrown as a parser crash', async () => {
+  const s = await setup({ card: '{не json' })
+  try {
+    await assert.rejects(s.run('check', []), error => error instanceof CommandError && error.message.startsWith('Карта не читается:'))
+  } finally { await s.done() }
+})
+
+test('check explains the card', async () => {
+  const s = await setup()
+  try {
+    assert.match(await s.run('check', []), /^Карта в порядке\. Длительность монтажа 2,0 с/)
+  } finally { await s.done() }
+})
+
+test('build without a signed-in Studio says exactly what to do', async () => {
+  const s = await setup({ api: async () => { throw new NotSignedIn() } })
+  try {
+    await assert.rejects(s.run('build', []), error => error.message === 'Открой Продакшн Студио и войди, затем повтори команду.')
+  } finally { await s.done() }
+})
+
+test('build uses the latest Mac engine and keeps one operation id per card', async () => {
+  const s = await setup()
+  try {
+    assert.equal(await s.run('build', []), 'Сохранено как «Версия 2». Сборка в очереди.')
+    await s.run('build', [])
+    assert.equal(s.posts.length, 2)
+    assert.equal(s.posts[0].revision.engineReleaseId, 'b'.repeat(40))
+    assert.equal(s.posts[0].revision.projectId, projectId)
+    assert.equal(s.posts[0].enqueuePreview, true)
+    assert.equal(s.posts[0].operationId, s.posts[1].operationId)
+    const card = await s.readDraft()
+    await writeFile(join(s.draftDir, 'studio-revision.json'), JSON.stringify({ ...card, captions: [{ startMs: 0, endMs: 900, text: 'Привет' }] }))
+    await s.run('build', [])
+    assert.notEqual(s.posts[2].operationId, s.posts[0].operationId)
+  } finally { await s.done() }
+})
+
+test('build refuses a card that fails the check and sends nothing', async () => {
+  const s = await setup({ card: { ...draft, inserts: [{ startMs: 0, endMs: 9000, text: 'x' }] } })
+  try {
+    await assert.rejects(s.run('build', []), error => error instanceof CommandError && /Вставка №1/.test(error.message))
+    assert.equal(s.posts.length, 0)
+  } finally { await s.done() }
+})
+
+test('transcript prints timed lines or says it is not there yet', async () => {
+  const s = await setup()
+  try {
+    assert.match(await s.run('transcript', []), /^Расшифровки пока нет/)
+  } finally { await s.done() }
+  const t = await setup({ card: { ...draft, transcriptAssetId: transcriptId,
+    assets: [...draft.assets, { id: transcriptId, path: 'Исходники/служебный.words.json', sha256: 'e'.repeat(64), size: 10 }] } })
+  try {
+    await mkdir(join(t.mediaRoot, 'Исходники'))
+    await writeFile(join(t.mediaRoot, 'Исходники', 'служебный.words.json'), JSON.stringify({ words: [
+      { word: 'Привет', start: 0, end: 0.4 }, { word: 'это', start: 0.5, end: 0.7 }, { word: 'Москва', start: 12.25, end: 12.9 }] }))
+    assert.equal(await t.run('transcript', []), '[0.0] Привет это\n[12.3] Москва')
+    assert.equal(await t.run('transcript', ['10', '20']), '[12.3] Москва')
+  } finally { await t.done() }
+})
+
+test('brief prints the project task and the draft summary', async () => {
+  const s = await setup()
+  try {
+    const text = await s.run('brief', [])
+    assert.match(text, /Субтитры снизу, стиль VOX/)
+    assert.match(text, /стиль vox/)
+    assert.match(text, /Исходники\/служебный\.mp4/)
+  } finally { await s.done() }
+  const e = await setup({ brief: '' })
+  try {
+    assert.match(await e.run('brief', []), /Задание пока пустое — спроси автора/)
+  } finally { await e.done() }
+})
+
+test('files lists the shared folder and api-key needs a saved key', async () => {
+  const s = await setup()
+  try {
+    await writeFile(join(s.mediaRoot, 'Клиенты', 'анна', 'фото 1.jpg'), 'x')
+    await writeFile(join(s.mediaRoot, '.скрытый.jpg'), 'x')
+    const text = await s.run('files', [])
+    assert.match(text, /Клиенты\/анна\/фото 1\.jpg · изображение · 0,0 МБ/)
+    assert.doesNotMatch(text, /скрытый/)
+    await assert.rejects(s.run('files', ['../']), CommandError)
+    await assert.rejects(s.run('api-key', []), error => error instanceof CommandError && /Настройки/.test(error.message))
+    await assert.rejects(s.run('нет-такой', []), CommandError)
+  } finally { await s.done() }
+  const k = await setup({ key: 'sk-ant-test' })
+  try { assert.equal(await k.run('api-key', []), 'sk-ant-test') } finally { await k.done() }
+})

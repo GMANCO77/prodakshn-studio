@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:desktop": "vite build --outDir ../desktop/ui --emptyOutDir"
+    "build:desktop": "vite build --outDir ../desktop/ui --emptyOutDir && node -e \"const fs=require('node:fs');fs.rmSync('../desktop/contracts',{recursive:true,force:true});fs.cpSync('../../packages/contracts','../desktop/contracts',{recursive:true})\""
   },
   "dependencies": {
     "react": "19.2.0",
