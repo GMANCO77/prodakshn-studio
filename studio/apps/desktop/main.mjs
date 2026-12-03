@@ -121,10 +121,11 @@ async function chooseMedia(title, name, extensions, maxSize) {
   for await (const buffer of createReadStream(path)) hash.update(buffer)
   return { id: randomUUID(), path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size: info.size }
 }
-async function chooseSource(projectId) {
+async function chooseSource(projectId, engineReleaseId) {
+  if (typeof engineReleaseId !== 'string' || !/^[0-9a-f]{40}$/i.test(engineReleaseId)) throw new Error('Проверь поле версия движка.')
+  const engine = engineReleaseId.toLowerCase()
   const directory = await draftFolder(projectId)
   const asset = await chooseMedia('Выбери исходник из общей папки', 'Видео', ['mp4', 'mov', 'm4v', 'webm', 'mkv'], 100 * 1024 ** 3)
-  const engine = (await run('git', ['rev-parse', 'HEAD'], { cwd: await repo() })).stdout.trim()
   const draft = { schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: engine,
     compositionId: 'studio-demo', sourceAssetId: asset.id, assets: [asset],
     cut: { segments: [{ start: 0, end: 1 }] }, captions: [], inserts: [], audioCues: [] }

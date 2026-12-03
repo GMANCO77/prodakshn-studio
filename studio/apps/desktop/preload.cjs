@@ -6,6 +6,6 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   request: (path, request) => ipcRenderer.invoke('studio:request', path, request),
   openClaude: request => ipcRenderer.invoke('studio:open-claude', request),
   loadDraft: projectId => ipcRenderer.invoke('studio:load-draft', projectId),
-  addSource: projectId => ipcRenderer.invoke('studio:add-source', projectId),
+  addSource: (projectId, engineReleaseId) => ipcRenderer.invoke('studio:add-source', projectId, engineReleaseId),
   pickStyleImage: () => ipcRenderer.invoke('studio:pick-style-image')
 })

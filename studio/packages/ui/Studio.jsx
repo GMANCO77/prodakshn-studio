@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { currentEngine, withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
 
@@ -154,7 +155,8 @@ export function Studio() {
   const wrongEngine = worker && selected?.engineReleaseId &&
     !onlineWorkers.some(item => item.engineReleaseId === selected.engineReleaseId)
   const queuedHint = !worker ? 'Mac не в сети. Сборка начнётся, когда он подключится.' :
-    wrongEngine ? 'Mac подключён с другой версией движка. Сборка начнётся после запуска нужной версии на Mac.' : 'Задание в очереди.'
+    wrongEngine ? 'Версия собрана для другого движка. Нажми „Пересобрать на текущем движке“.' : 'Задание в очереди.'
+  const rebuildButton = wrongEngine && <button disabled={busy} onClick={() => run(rebuild)}>Пересобрать на текущем движке</button>
 
   useEffect(() => {
     let current = true
@@ -208,7 +210,7 @@ export function Studio() {
   }
   async function saveVersion(fromFile) {
     const source = fromFile ?? await bridge.loadDraft(project.id)
-    const next = revision({ ...source, projectId: project.id,
+    const next = revision({ ...withCurrentEngine(source, data.workers), projectId: project.id,
       parentRevisionId: Object.hasOwn(source, 'parentRevisionId') ? source.parentRevisionId : selected?.id ?? null })
     const snapshot = JSON.stringify(next)
     if (operationRef.current?.snapshot !== snapshot) operationRef.current = { snapshot, id: crypto.randomUUID() }
@@ -222,6 +224,10 @@ export function Studio() {
     } catch {
       setMessage('Версия сохранена. Список обновится после восстановления связи.')
     }
+  }
+  async function rebuild() {
+    const value = await http('revisions/' + selected.id)
+    await saveVersion({ ...value.revision, parentRevisionId: selected.id })
   }
   async function build(profile) {
     await http('revisions/' + selected.id + '/render', { method: 'POST', body: { profile } })
@@ -334,7 +340,9 @@ export function Studio() {
         </div>
           <div className="actions">{selected && <a className="button" href={catalogLink}>Добавить пресет</a>}{bridge ?
             <>{!selected && <button disabled={busy} onClick={() => run(async () => {
-                await bridge.addSource(project.id); setMessage('Исходник добавлен. Открой Claude Code для правок или отправь черновик на сборку.')
+                const engine = currentEngine(data.workers)
+                if (!engine) withCurrentEngine({}, data.workers)
+                await bridge.addSource(project.id, engine); setMessage('Исходник добавлен. Открой Claude Code для правок или отправь черновик на сборку.')
               })}>Добавить исходник</button>}
               <button disabled={busy} onClick={() => run(openClaude)}>Открыть в Claude Code</button>
               <button className="primary" disabled={busy} onClick={() => run(() => saveVersion())}>Сохранить версию и собрать</button></> :
@@ -350,7 +358,7 @@ export function Studio() {
                 onError={() => { setError('Превью недоступно. Открой версию повторно или обнови страницу.') }} /> :
               <div className="monitor-empty">{icon(filmIcon, 34)}
                 <strong>{artifact ? 'Загружаем превью' : preview ? stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
-                {preview?.state === 'queued' ? <p>{queuedHint}</p> :
+                {preview?.state === 'queued' ? <><p>{queuedHint}</p>{rebuildButton}</> :
                   preview?.error ? <p role="alert">{preview.error}</p> :
                   !preview && <p>{selected ? 'Нажми «Собрать превью».' : bridge ?
                     'Добавь исходник, затем сохрани версию для сборки.' : 'Импортируй монтажную карту для сборки.'}</p>}
@@ -362,7 +370,7 @@ export function Studio() {
                 artifact && <button title={finalJob?.error ?? undefined} disabled={busy || ['queued', 'running'].includes(finalJob?.state)}
                   onClick={() => run(() => build('final'))}>{finalJob?.state === 'failed' ? 'Повторить экспорт' :
                     finalJob ? stages[finalJob.phase ?? finalJob.state] : 'Экспортировать финал'}</button>}</div></div>
-            {finalJob?.state === 'queued' && <p className="queue-hint">{queuedHint}</p>}
+            {finalJob?.state === 'queued' && <><p className="queue-hint">{queuedHint}</p>{rebuildButton}</>}
             {finalJob?.error && <p className="notice error">{finalJob.error}</p>}
           </section>
           <aside className="editor-side">
