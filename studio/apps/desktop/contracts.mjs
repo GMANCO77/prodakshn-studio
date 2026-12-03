@@ -2,11 +2,13 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 // В установщик попадает только apps/desktop, поэтому сборка копирует packages/contracts в ./contracts.
-// При запуске из исходников (тесты, разработка) берём их на месте.
-const packaged = new URL('./contracts/', import.meta.url)
-const base = existsSync(fileURLToPath(new URL('revision.mjs', packaged))) ? packaged : new URL('../../packages/contracts/', import.meta.url)
+// Исходники важнее копии: в тестах и при разработке копия после сборки может устареть.
+// Внутри установленной программы исходников рядом нет, и берётся копия.
+const source = new URL('../../packages/contracts/', import.meta.url)
+const base = existsSync(fileURLToPath(new URL('revision.mjs', source))) ? source : new URL('./contracts/', import.meta.url)
 const load = name => import(new URL(name, base).href)
 
+export const contractsBase = base.href
 export const { revision, mediaPath, StudioError } = await load('revision.mjs')
 export const { currentEngine, withCurrentEngine } = await load('engine.mjs')
 export const { catalogText, techniqueText } = await load('catalog.mjs')

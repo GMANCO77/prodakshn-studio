@@ -169,3 +169,16 @@ test('files lists the shared folder and api-key needs a saved key', async () => 
   const k = await setup({ key: 'sk-ant-test' })
   try { assert.equal(await k.run('api-key', []), 'sk-ant-test') } finally { await k.done() }
 })
+
+test('parallel add-file calls on one draft keep every file', async () => {
+  const s = await setup()
+  try {
+    const names = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg']
+    for (const name of names) await writeFile(join(s.mediaRoot, name), 'фото ' + name)
+    const runs = names.map(name => createCommands({ draftDir: s.draftDir, mediaRoot: s.mediaRoot, projectId,
+      api: async () => ({}), apiKey: () => null }))
+    await Promise.all(names.map((name, index) => runs[index]('add-file', [name])))
+    const paths = (await s.readDraft()).assets.map(asset => asset.path)
+    for (const name of names) assert.ok(paths.includes(name), name)
+  } finally { await s.done() }
+})

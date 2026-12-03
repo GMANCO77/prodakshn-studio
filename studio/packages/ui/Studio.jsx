@@ -307,7 +307,7 @@ export function Studio() {
         aria-current={showingTrash ? 'page' : undefined}>{icon(trashIcon, 17)}<span>Корзина</span>
         {trash.length > 0 && <span className="trash-count">{trash.length}</span>}</a>
       <a className="lab" target="_blank" rel="noreferrer" href="https://library.example.invalid">Библиотека Production Lab ↗</a>
-      <div className="identity"><span>{data.displayName ?? 'Студия'}</span>{bridge && <button className="text-button" onClick={() => setConfiguration(true)}>Настройки</button>}<button className="text-button" onClick={() => setLogin(null)}>Выйти</button></div>
+      <div className="identity"><span>{data.displayName ?? 'Студия'}</span>{bridge && <button className="text-button" onClick={() => setConfiguration(true)}>Настройки</button>}<button className="text-button" onClick={() => { bridge?.signOut().catch(() => {}); setLogin(null) }}>Выйти</button></div>
     </aside>
     <main>
       <header className="top"><span>Рабочее пространство</span><div className="machine">

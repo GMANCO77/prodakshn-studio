@@ -2,12 +2,13 @@ import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electro
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { chmod, copyFile, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { CommandError, createCommands, inside, NotSignedIn, readObject, writeAtomically, writeObject } from './commands.mjs'
-import { claudeSettings, guideMarkdown, launcherCmd, launcherScript } from './draft-files.mjs'
+import { macClaudeProbe, refreshDraftSessions, writeClaudeFiles } from './draft-files.mjs'
+import { createSignIn } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 
 const run = promisify(execFile)
@@ -110,7 +111,7 @@ async function startClaude(directory) {
     await run('cmd.exe', args, { cwd: directory, windowsHide: true })
     return
   }
-  await run('/bin/zsh', ['-lc', 'command -v claude']).catch(() => {
+  await run(...macClaudeProbe).catch(() => {
     throw new Error('Claude Code не найден. Установи его и перезапусти студию.')
   })
   await run('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'tell application "Terminal"',
@@ -127,7 +128,12 @@ bind('get-server', () => settings.server ?? '')
 bind('set-server', async value => {
   const address = server(value)
   await remember({ server: address })
+  signIn.clear()
   return address
+})
+bind('sign-out', () => {
+  signIn.clear()
+  return true
 })
 bind('add-source', chooseSource)
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
@@ -145,19 +151,19 @@ bind('request', async (path, options) => {
     method: options.method, body: options.body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
   })
   // Команды Claude Code ходят на сервер от имени того, кто вошёл в окно: UI опрашивает state раз в 5 с.
-  if (response.status === 401) signedIn = null
-  else if (response.ok && headers.authorization) signedIn = headers.authorization
+  signIn.observe(response.status, headers.authorization)
   return { status: response.status, ok: response.ok, data: await response.json().catch(() => ({})) }
 })
-let signedIn = null
+const signIn = createSignIn()
 async function studioApi(path, init = {}) {
+  const signedIn = signIn.header()
   if (!signedIn || !settings.server) throw new NotSignedIn()
   const response = await fetch(settings.server + '/api/v1/' + path, {
     method: init.method ?? 'GET', headers: { 'content-type': 'application/json', authorization: signedIn },
     body: init.body === undefined ? undefined : JSON.stringify(init.body), redirect: 'error', signal: AbortSignal.timeout(30_000)
   })
   if (response.status === 401) {
-    signedIn = null
+    signIn.observe(401)
     throw new NotSignedIn()
   }
   const data = await response.json().catch(() => ({}))
@@ -199,27 +205,18 @@ function commandChannel() {
   })
   return loopback
 }
-// Файлы для Claude Code в папке черновика: памятка, клиент команд, сессия канала, обёртки и ключ через apiKeyHelper.
+async function claudeFiles(channel) {
+  return { port: channel.port, token: channel.token, execPath: process.execPath, platform: process.platform,
+    cliText: await readFile(join(bundled, 'cli.cjs'), 'utf8') }
+}
 async function prepareClaude(directory, projectId) {
+  await writeClaudeFiles(directory, { ...await claudeFiles(await commandChannel()), projectId })
+}
+// Канал команд поднимается при запуске программы, и все черновики сразу получают его новый порт и токен,
+// поэтому Claude Code, открытый до перезапуска или обновления Studio, продолжает работать.
+async function startCommandChannel() {
   const channel = await commandChannel()
-  const tools = join(directory, '.studio')
-  await mkdir(tools, { recursive: true })
-  await mkdir(join(directory, '.claude'), { recursive: true })
-  await writeFile(join(directory, 'CLAUDE.md'), guideMarkdown(), 'utf8')
-  await writeFile(join(tools, 'cli.cjs'), await readFile(join(bundled, 'cli.cjs'), 'utf8'), 'utf8')
-  await writeFile(join(tools, 'session.json'), JSON.stringify({ port: channel.port, token: channel.token, projectId }), 'utf8')
-  const launcher = join(tools, 'studio')
-  await writeFile(launcher, launcherScript(process.execPath, join(tools, 'cli.cjs')), 'utf8')
-  await chmod(launcher, 0o755)
-  let helper = launcher
-  if (process.platform === 'win32') {
-    helper = join(tools, 'studio.cmd')
-    await writeFile(helper, launcherCmd(process.execPath), 'utf8')
-  }
-  const local = join(directory, '.claude', 'settings.local.json')
-  const current = await readFile(local, 'utf8').then(text => JSON.parse(text), () => ({}))
-  const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {}
-  await writeAtomically(local, JSON.stringify({ ...base, ...claudeSettings(helper) }, null, 2) + '\n')
+  await refreshDraftSessions(join(app.getPath('userData'), 'drafts'), await claudeFiles(channel))
 }
 async function readDraft(directory) {
   const document = await readObject(directory, 'studio-revision.json', true)
@@ -312,6 +309,7 @@ if (!handleWindowsInstaller()) {
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) settings = saved
     } catch {}
     show()
+    startCommandChannel().catch(error => console.error('Studio command channel failed:', error?.message))
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) show() })
   }).catch(error => {
     dialog.showErrorBox('Продакшн Студио', error.message)

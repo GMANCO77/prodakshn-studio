@@ -55,6 +55,17 @@ const kindOf = path => Object.keys(kinds).find(kind => kinds[kind].extensions.in
 const megabytes = size => (size / 1024 ** 2).toFixed(1).replace('.', ',')
 const seconds = ms => (ms / 1000).toFixed(1).replace('.', ',')
 const names = 'catalog, technique, brief, transcript, files, add-file, check, build'
+// Claude Code часто запускает команды параллельно. Команды одного черновика идут по очереди,
+// иначе два add-file прочитают карту одновременно и один файл потеряется.
+const queues = new Map()
+function serial(key, task) {
+  const previous = queues.get(key) ?? Promise.resolve()
+  const next = previous.catch(() => {}).then(task)
+  const tail = next.catch(() => {})
+  queues.set(key, tail)
+  tail.then(() => { if (queues.get(key) === tail) queues.delete(key) })
+  return next
+}
 
 export function createCommands({ draftDir, mediaRoot, projectId, api, apiKey }) {
   async function draft() {
@@ -230,6 +241,6 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, apiKey }) 
   return async function runCommand(name, args = []) {
     const command = Object.hasOwn(commands, name) ? commands[name] : null
     if (!command) throw new CommandError('Неизвестная команда: ' + name + '. Команды: ' + names + '.')
-    return command(Array.isArray(args) ? args.map(String) : [])
+    return serial(draftDir, () => command(Array.isArray(args) ? args.map(String) : []))
   }
 }

@@ -1,4 +1,15 @@
 // Файлы, которые студия кладёт в папку черновика для Claude Code.
+import { chmod, mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+
+// На Mac проверяем Claude Code в интерактивной оболочке: nvm и ~/.local/bin часто прописаны только в ~/.zshrc.
+export const macClaudeProbe = ['/bin/zsh', ['-lic', 'command -v claude']]
+
+// Ключ Claude Code получает сам через apiKeyHelper; модели читать его командой или из session.json незачем.
+const denied = ['Bash(./.studio/studio api-key*)', 'Bash(.studio/studio api-key*)', 'Bash(*studio.cmd api-key*)',
+  'Bash(*studio api-key*)', 'Read(./.studio/session.json)']
+const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 function quoted(path) {
   if (typeof path !== 'string' || !path || /["\r\n]/.test(path)) throw new Error('Неподходящий путь к программе.')
   return '"' + path + '"'
@@ -18,6 +29,61 @@ export function launcherCmd(nodeLike) {
 
 export function claudeSettings(launcherPath) {
   return { apiKeyHelper: quoted(launcherPath) + ' api-key' }
+}
+
+// Разрешения, которые человек уже выдал Claude в этой папке, сохраняются.
+export function mergeClaudeSettings(current, launcherPath) {
+  const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {}
+  const permissions = base.permissions && typeof base.permissions === 'object' && !Array.isArray(base.permissions) ? base.permissions : {}
+  const deny = Array.isArray(permissions.deny) ? permissions.deny : []
+  return { ...base, ...claudeSettings(launcherPath),
+    permissions: { ...permissions, deny: [...deny, ...denied.filter(rule => !deny.includes(rule))] } }
+}
+
+async function writeQuietly(file, text) {
+  const temporary = file + '.' + randomUUID() + '.tmp'
+  try {
+    await writeFile(temporary, text, 'utf8')
+    await rename(temporary, file)
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {})
+  }
+}
+
+// Всё, что нужно Claude Code в папке черновика: памятка, клиент команд, сессия канала, обёртки и ключ через apiKeyHelper.
+export async function writeClaudeFiles(directory, { projectId, port, token, execPath, platform, cliText }) {
+  const tools = join(directory, '.studio')
+  await mkdir(tools, { recursive: true })
+  await mkdir(join(directory, '.claude'), { recursive: true })
+  await writeQuietly(join(directory, 'CLAUDE.md'), guideMarkdown())
+  await writeQuietly(join(tools, 'cli.cjs'), cliText)
+  await writeQuietly(join(tools, 'session.json'), JSON.stringify({ port, token, projectId }))
+  const launcher = join(tools, 'studio')
+  await writeQuietly(launcher, launcherScript(execPath, join(tools, 'cli.cjs')))
+  await chmod(launcher, 0o755)
+  let helper = launcher
+  if (platform === 'win32') {
+    helper = join(tools, 'studio.cmd')
+    await writeQuietly(helper, launcherCmd(execPath))
+  }
+  const local = join(directory, '.claude', 'settings.local.json')
+  const current = await readFile(local, 'utf8').then(text => JSON.parse(text), () => ({}))
+  await writeQuietly(local, JSON.stringify(mergeClaudeSettings(current, helper), null, 2) + '\n')
+}
+
+// После перезапуска программы у канала новый порт и токен, а после обновления — новый путь к программе.
+// Обновляем все черновики, где Claude Code уже открывали, чтобы команды и ключ работали без повторного открытия.
+export async function refreshDraftSessions(draftsRoot, options) {
+  const entries = await readdir(draftsRoot, { withFileTypes: true }).catch(() => [])
+  let count = 0
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !uuidPattern.test(entry.name)) continue
+    const directory = join(draftsRoot, entry.name)
+    if (!await stat(join(directory, '.studio')).then(item => item.isDirectory(), () => false)) continue
+    await writeClaudeFiles(directory, { ...options, projectId: entry.name.toLowerCase() })
+    count++
+  }
+  return count
 }
 
 export function guideMarkdown() {
