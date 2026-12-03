@@ -274,7 +274,8 @@ export function Studio() {
         const url = new FormData(event.currentTarget).get('address')
         run(async () => { const value = await bridge.setServer(url); setLogin(null); setOrigin(value); setConfiguration(false) })
       }}><label>Адрес студии<input name="address" type="url" placeholder="https://studio.example" defaultValue={origin ?? ''} required /></label>
-        <button className="primary" disabled={busy}>Подключить</button></form> :
+        <button className="primary" disabled={busy}>Подключить</button>
+        {session && <button type="button" className="text-button" onClick={() => setConfiguration(false)}>Назад к проектам</button>}</form> :
         <form onSubmit={event => {
           event.preventDefault()
           const values = new FormData(event.currentTarget)
@@ -285,6 +286,7 @@ export function Studio() {
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
           <button className="primary" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</button>
         </form>}
+      {bridge && configuration && <ApiKeyForm busy={busy} run={run} />}
       {bridge && !configuration && <button className="text-button" onClick={() => setConfiguration(true)}>Изменить адрес студии</button>}
     </div>
   </div>
@@ -305,7 +307,7 @@ export function Studio() {
         aria-current={showingTrash ? 'page' : undefined}>{icon(trashIcon, 17)}<span>Корзина</span>
         {trash.length > 0 && <span className="trash-count">{trash.length}</span>}</a>
       <a className="lab" target="_blank" rel="noreferrer" href="https://library.example.invalid">Библиотека Production Lab ↗</a>
-      <div className="identity"><span>{data.displayName ?? 'Студия'}</span><button className="text-button" onClick={() => setLogin(null)}>Выйти</button></div>
+      <div className="identity"><span>{data.displayName ?? 'Студия'}</span>{bridge && <button className="text-button" onClick={() => setConfiguration(true)}>Настройки</button>}<button className="text-button" onClick={() => setLogin(null)}>Выйти</button></div>
     </aside>
     <main>
       <header className="top"><span>Рабочее пространство</span><div className="machine">
@@ -403,6 +405,24 @@ export function Studio() {
     {presetDialog && <PresetDialog {...presetDialog} busy={busy} error={presetError} pickImage={bridge?.pickStyleImage}
       readRevision={id => http('revisions/' + id)} onClose={() => setPresetDialog(null)} onSubmit={applyPreset} />}
   </div>
+}
+
+function ApiKeyForm({ busy, run }) {
+  const [saved, setSaved] = useState(null)
+  const [key, setKey] = useState('')
+  useEffect(() => { bridge.hasApiKey().then(setSaved).catch(() => setSaved(false)) }, [])
+  return <form className="api-key" onSubmit={event => {
+    event.preventDefault()
+    run(async () => { await bridge.setApiKey(key); setKey(''); setSaved(true) })
+  }}>
+    <label>Ключ Anthropic API<input type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)}
+      placeholder="sk-ant-…" /></label>
+    <p className="muted" role="status">{saved === null ? 'Проверяем ключ…' : saved ? 'Ключ сохранён' : 'Ключ не задан'}</p>
+    <div className="actions">
+      <button disabled={busy || !key.trim()}>Сохранить ключ</button>
+      <button type="button" disabled={busy || !saved} onClick={() => run(async () => { await bridge.clearApiKey(); setSaved(false) })}>Удалить ключ</button>
+    </div>
+  </form>
 }
 
 function BriefForm({ initial, busy, onSave }) {

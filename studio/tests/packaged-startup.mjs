@@ -40,7 +40,8 @@ const store = {
         }
         return { displayName: 'Тестовый монтажёр', projects: projects.filter(project => !project.archived_at),
           trash: projects.filter(project => project.archived_at), revisions: projects.some(project => !project.archived_at) ? [...revisions.values()] : [],
-          jobs: [], artifacts: [], comments: [], workers: [] }
+          jobs: [], artifacts: [], comments: [],
+          workers: [{ name: 'Mac', lastSeen: new Date().toISOString(), engineReleaseId: 'c'.repeat(40) }] }
       case 'studio_create_project':
         projects.push({ id: projectId, title: params.title })
         return { id: projectId }
@@ -55,6 +56,7 @@ const store = {
       }
       case 'studio_save_revision':
         assert.equal(params.body.cut.segments[0].end, 1.25)
+        assert.equal(params.body.engineReleaseId, 'c'.repeat(40), 'The engine must come from the Mac worker')
         assert.equal(params.enqueue_preview, true)
         operations.push(params.op)
         if (operations.length === 1) failNextState = true
@@ -177,7 +179,8 @@ try {
   await click('Сохранить версию и собрать')
   await hasText('Сначала добавь исходник или открой сохранённую версию.')
 
-  const folder = join(repo, 'studio', '.work', projectId)
+  // Черновики теперь лежат в профиле программы, а не в копии prodakshn-studio.
+  const folder = join(profile, 'drafts', projectId)
   const manifest = join(folder, 'studio-revision.json')
   await writeFile(manifest, JSON.stringify({
     schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: 'a'.repeat(40),

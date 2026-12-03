@@ -7,5 +7,8 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   openClaude: request => ipcRenderer.invoke('studio:open-claude', request),
   loadDraft: projectId => ipcRenderer.invoke('studio:load-draft', projectId),
   addSource: (projectId, engineReleaseId) => ipcRenderer.invoke('studio:add-source', projectId, engineReleaseId),
-  pickStyleImage: () => ipcRenderer.invoke('studio:pick-style-image')
+  pickStyleImage: () => ipcRenderer.invoke('studio:pick-style-image'),
+  setApiKey: key => ipcRenderer.invoke('studio:set-api-key', key),
+  hasApiKey: () => ipcRenderer.invoke('studio:has-api-key'),
+  clearApiKey: () => ipcRenderer.invoke('studio:clear-api-key')
 })

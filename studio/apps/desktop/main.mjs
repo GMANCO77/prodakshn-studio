@@ -1,12 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path'
+import { chmod, copyFile, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises'
+import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { inside, readObject, writeAtomically, writeObject } from './commands.mjs'
+import { CommandError, createCommands, inside, NotSignedIn, readObject, writeAtomically, writeObject } from './commands.mjs'
+import { claudeSettings, guideMarkdown, launcherCmd, launcherScript } from './draft-files.mjs'
+import { startLoopback } from './loopback.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
@@ -37,36 +39,29 @@ async function pickFolder(message) {
   if (chosen.canceled) throw new Error('Выбор папки отменён.')
   return realpath(chosen.filePaths[0])
 }
-async function repo() {
-  const saved = typeof settings.repo === 'string' ? await realpath(settings.repo).catch(() => null) : null
-  if (saved && await stat(join(saved, 'tools', 'render_cut.py')).then(file => file.isFile(), () => false)) {
-    return saved
-  }
-  const directory = await pickFolder('Выбери локальную копию prodakshn-studio')
-  let root
-  try {
-    const top = (await run('git', ['rev-parse', '--show-toplevel'], { cwd: directory })).stdout.trim()
-    root = await realpath(top)
-    if (!(await stat(join(root, 'tools', 'render_cut.py'))).isFile()) throw new Error()
-  } catch (error) {
-    if (error.code === 'ENOENT' && error.path === 'git') throw new Error('Установи Git и перезапусти студию.')
-    throw new Error('Выбери папку репозитория prodakshn-studio, скачанного через Git.')
-  }
-  await remember({ repo: root })
-  return root
-}
+// Черновики живут в профиле программы, а не в репозитории: Claude Code не подхватит чужой CLAUDE.md,
+// а автору не нужна копия prodakshn-studio.
 async function draftFolder(projectId) {
   const id = uuid(projectId)
-  const root = await repo()
-  const work = join(root, 'studio', '.work')
-  await mkdir(work, { recursive: true })
-  const actual = await realpath(work)
-  if (!inside(root, actual)) throw new Error('Рабочая папка выходит за пределы prodakshn-studio.')
+  const drafts = join(app.getPath('userData'), 'drafts')
+  await mkdir(drafts, { recursive: true })
+  const actual = await realpath(drafts)
   const directory = join(actual, id)
   await mkdir(directory, { recursive: true })
   const verified = await realpath(directory)
   if (!inside(actual, verified)) throw new Error('Неверная рабочая папка проекта.')
+  await copyLegacyDraft(id, verified)
   return verified
+}
+// Старые версии держали черновик в prodakshn-studio/studio/.work/<id>: копируем его один раз, оригинал не трогаем.
+async function copyLegacyDraft(id, directory) {
+  if (typeof settings.repo !== 'string') return
+  if (await stat(join(directory, 'studio-revision.json')).then(() => true, () => false)) return
+  const legacy = join(settings.repo, 'studio', '.work', id)
+  if (!await stat(join(legacy, 'studio-revision.json')).then(file => file.isFile(), () => false)) return
+  for (const name of ['studio-revision.json', 'cut.json']) {
+    await copyFile(join(legacy, name), join(directory, name)).catch(error => { if (error.code !== 'ENOENT') throw error })
+  }
 }
 async function chooseMedia(title, name, extensions, maxSize) {
   let media = typeof settings.media === 'string' ? await realpath(settings.media).catch(() => null) : null
@@ -115,6 +110,9 @@ async function startClaude(directory) {
     await run('cmd.exe', args, { cwd: directory, windowsHide: true })
     return
   }
+  await run('/bin/zsh', ['-lc', 'command -v claude']).catch(() => {
+    throw new Error('Claude Code не найден. Установи его и перезапусти студию.')
+  })
   await run('/usr/bin/osascript', ['-e', 'on run argv', '-e', 'tell application "Terminal"',
     '-e', 'activate', '-e', 'do script ("cd " & quoted form of (item 1 of argv) & " && claude")',
     '-e', 'end tell', '-e', 'end run', directory])
@@ -146,8 +144,83 @@ bind('request', async (path, options) => {
   const response = await fetch(settings.server + '/api/v1/' + path, {
     method: options.method, body: options.body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
   })
+  // Команды Claude Code ходят на сервер от имени того, кто вошёл в окно: UI опрашивает state раз в 5 с.
+  if (response.status === 401) signedIn = null
+  else if (response.ok && headers.authorization) signedIn = headers.authorization
   return { status: response.status, ok: response.ok, data: await response.json().catch(() => ({})) }
 })
+let signedIn = null
+async function studioApi(path, init = {}) {
+  if (!signedIn || !settings.server) throw new NotSignedIn()
+  const response = await fetch(settings.server + '/api/v1/' + path, {
+    method: init.method ?? 'GET', headers: { 'content-type': 'application/json', authorization: signedIn },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body), redirect: 'error', signal: AbortSignal.timeout(30_000)
+  })
+  if (response.status === 401) {
+    signedIn = null
+    throw new NotSignedIn()
+  }
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new CommandError(typeof data.error === 'string' ? data.error : 'Студия не ответила.')
+  return data
+}
+function anthropicKey() {
+  if (typeof settings.anthropicKey !== 'string' || !settings.anthropicKey) return null
+  try {
+    return safeStorage.decryptString(Buffer.from(settings.anthropicKey, 'base64'))
+  } catch {
+    return null
+  }
+}
+bind('set-api-key', async key => {
+  if (typeof key !== 'string' || !/^sk-ant-[A-Za-z0-9_-]{20,200}$/.test(key.trim())) throw new Error('Это не похоже на ключ Anthropic API.')
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Система не даёт зашифровать ключ.')
+  await remember({ anthropicKey: safeStorage.encryptString(key.trim()).toString('base64') })
+  return true
+})
+bind('has-api-key', () => Boolean(settings.anthropicKey))
+bind('clear-api-key', async () => {
+  await remember({ anthropicKey: undefined })
+  return true
+})
+let loopback = null
+function commandChannel() {
+  loopback ??= startLoopback(async (projectId, name, args) => {
+    if (typeof projectId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(projectId)) {
+      throw new CommandError('Неизвестный проект. Открой его в студии заново.')
+    }
+    const media = typeof settings.media === 'string' ? settings.media : null
+    const commands = createCommands({ draftDir: await draftFolder(projectId), mediaRoot: media, projectId: projectId.toLowerCase(),
+      api: studioApi, apiKey: anthropicKey })
+    return commands(name, args)
+  }).catch(error => {
+    loopback = null
+    throw error
+  })
+  return loopback
+}
+// Файлы для Claude Code в папке черновика: памятка, клиент команд, сессия канала, обёртки и ключ через apiKeyHelper.
+async function prepareClaude(directory, projectId) {
+  const channel = await commandChannel()
+  const tools = join(directory, '.studio')
+  await mkdir(tools, { recursive: true })
+  await mkdir(join(directory, '.claude'), { recursive: true })
+  await writeFile(join(directory, 'CLAUDE.md'), guideMarkdown(), 'utf8')
+  await writeFile(join(tools, 'cli.cjs'), await readFile(join(bundled, 'cli.cjs'), 'utf8'), 'utf8')
+  await writeFile(join(tools, 'session.json'), JSON.stringify({ port: channel.port, token: channel.token, projectId }), 'utf8')
+  const launcher = join(tools, 'studio')
+  await writeFile(launcher, launcherScript(process.execPath, join(tools, 'cli.cjs')), 'utf8')
+  await chmod(launcher, 0o755)
+  let helper = launcher
+  if (process.platform === 'win32') {
+    helper = join(tools, 'studio.cmd')
+    await writeFile(helper, launcherCmd(process.execPath), 'utf8')
+  }
+  const local = join(directory, '.claude', 'settings.local.json')
+  const current = await readFile(local, 'utf8').then(text => JSON.parse(text), () => ({}))
+  const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {}
+  await writeAtomically(local, JSON.stringify({ ...base, ...claudeSettings(helper) }, null, 2) + '\n')
+}
 async function readDraft(directory) {
   const document = await readObject(directory, 'studio-revision.json', true)
   if (!document) return null
@@ -183,9 +256,7 @@ bind('open-claude', async value => {
     await writeObject(directory, 'studio-revision.json', { ...value.draft, parentRevisionId })
     await writeObject(directory, 'cut.json', value.draft.cut)
   }
-  const instructions = join(directory, 'CLAUDE.md')
-  await writeFile(instructions, '# Работа с версией ролика\n\nМеняй studio-revision.json в этой папке. Границы cut заданы в секундах исходника, события в startMs и endMs. Сохраняй идентификаторы проекта и медиа. После изменений отправь пользователя к кнопке «Сохранить версию и собрать».\n',
-    { flag: 'wx', encoding: 'utf8' }).catch(error => { if (error.code !== 'EEXIST') throw error })
+  await prepareClaude(directory, uuid(value.projectId))
   await startClaude(directory)
   return true
 })
