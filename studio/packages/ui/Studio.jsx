@@ -374,6 +374,11 @@ export function Studio() {
             {finalJob?.error && <p className="notice error">{finalJob.error}</p>}
           </section>
           <aside className="editor-side">
+            <BriefForm key={project.id} initial={project.brief ?? ''} busy={busy} onSave={text => run(async () => {
+              await http('projects/' + project.id + '/brief', { method: 'POST', body: { brief: text } })
+              setMessage('Задание сохранено.')
+              await refreshStudio().catch(() => {})
+            })} />
             <section className="versions"><h2>Версии</h2>{versions.length === 0 && <p className="muted">Здесь будет история монтажа.</p>}
               {versions.map(item => <a key={item.id} href={destination(project.id, item.id)}
                 className={item.id === selected?.id ? 'chosen' : ''}><b>{titleOf(item)}</b><span>{item.author_name} · {date(item.created_at)}</span></a>)}</section>
@@ -398,6 +403,15 @@ export function Studio() {
     {presetDialog && <PresetDialog {...presetDialog} busy={busy} error={presetError} pickImage={bridge?.pickStyleImage}
       readRevision={id => http('revisions/' + id)} onClose={() => setPresetDialog(null)} onSubmit={applyPreset} />}
   </div>
+}
+
+function BriefForm({ initial, busy, onSave }) {
+  const [text, setText] = useState(initial)
+  return <section className="brief"><form onSubmit={event => { event.preventDefault(); onSave(text) }}>
+    <label><h2>Задание для Claude</h2><textarea maxLength={4000} rows={4} value={text} onChange={event => setText(event.target.value)}
+      placeholder="Что хочет клиент: стиль, где титры, какие приёмы и на каких секундах." /></label>
+    <button disabled={busy || text === initial}>Сохранить задание</button>
+  </form></section>
 }
 
 function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit }) {

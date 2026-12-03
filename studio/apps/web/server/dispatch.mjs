@@ -100,6 +100,14 @@ async function applyPreset(request, store, actor, projectId, presetEngine, style
   return json(await store.rpc('studio_save_revision', { actor, op, body: revision(next), enqueue_preview: true }), 201)
 }
 
+// Задание проекта для Claude: до 4000 символов, переносы строк можно, другие управляющие символы нельзя.
+function brief(value) {
+  if (typeof value !== 'string' || value.length > 4000 || /[\u0000-\u0009\u000b-\u001f\u007f]/.test(value)) {
+    throw new StudioError(400, 'Задание — до 4000 символов, без служебных символов.')
+  }
+  return value
+}
+
 const engine = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value) ? value.toLowerCase() : null
 
 export async function dispatch(request, store, env = process.env) {
@@ -140,6 +148,11 @@ export async function dispatch(request, store, env = process.env) {
         params.new_title = label(data.title, 'название проекта', 100)
       }
       return json(await store.rpc('studio_change_project', params))
+    }
+    const briefRoute = /^projects\/([^/]+)\/brief$/.exec(path)
+    if (briefRoute && request.method === 'POST') {
+      const data = await bodyOf(request)
+      return json(await store.rpc('studio_set_brief', { actor, proj: uuid(briefRoute[1]), new_brief: brief(data.brief) }))
     }
     const save = /^projects\/([^/]+)\/revisions$/.exec(path)
     const apply = /^projects\/([^/]+)\/presets\/apply$/.exec(path)

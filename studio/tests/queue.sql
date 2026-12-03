@@ -16,6 +16,22 @@ begin
     raise exception 'Outsider archived project';
   exception when insufficient_privilege then null;
   end;
+  if (public.studio_set_brief(m1, project, E'Субтитры снизу,\nстиль VOX')->>'brief') <> E'Субтитры снизу,\nстиль VOX'
+    or public.studio_state(m2) #>> '{projects,0,brief}' is distinct from E'Субтитры снизу,\nстиль VOX'
+    then raise exception 'Project brief was not shared'; end if;
+  begin
+    perform public.studio_set_brief(outsider, project, 'чужое');
+    raise exception 'Outsider changed brief';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.studio_set_brief(m1, project, repeat('x', 4001));
+    raise exception 'Oversized brief accepted';
+  exception when invalid_parameter_value then null;
+  end;
+  if has_function_privilege('authenticated','public.studio_set_brief(uuid,uuid,text)','execute')
+    or has_function_privilege('anon','public.studio_set_brief(uuid,uuid,text)','execute')
+    then raise exception 'Invalid brief permissions'; end if;
   body := jsonb_build_object('projectId', project, 'engineReleaseId', repeat('a',40));
   saved := public.studio_save_revision(m1, op, body, true);
   rev := (saved->>'revisionId')::uuid;
