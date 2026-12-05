@@ -1,0 +1,155 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { commentMarkers, contrast, filterProjects, hotkey, palette, plural, projectSteps, projectStatus, projectSummary,
+  splitTitle, stages, timelineLanes, versionStatus } from '../packages/ui/model.mjs'
+
+test('palette text pairs meet 4.5:1', () => {
+  for (const [fg, bg] of [['text','bg'],['text2','s2'],['text2','s3'],['muted','bg'],['muted','s1'],['muted','s2'],['acc','bg'],['acc','s1'],['onAcc','acc'],['onAcc','text'],['ok','s1']])
+    assert.ok(contrast(palette[fg], palette[bg]) >= 4.5, fg + ' on ' + bg)
+  assert.ok(contrast(palette.muted, palette.s3) < 4.5) // поэтому muted на s3 запрещён
+  assert.equal(contrast('#FFFFFF', '#000000').toFixed(1), '21.0')
+})
+
+test('stages map is exported verbatim', () => {
+  assert.deepEqual(stages, { queued: 'В очереди', preparing: 'Подготовка', rendering: 'Рендер', uploading: 'Загрузка',
+    running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' })
+})
+
+test('plural picks the Russian form', () => {
+  const f = n => plural(n, 'правка', 'правки', 'правок')
+  assert.deepEqual([1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 111].map(f),
+    ['правка', 'правки', 'правки', 'правок', 'правок', 'правок', 'правок', 'правка', 'правки', 'правок', 'правок'])
+})
+
+test('splitTitle keeps the exact title', () => {
+  assert.deepEqual(splitTitle('Рост подписчиков ×3'), ['Рост подписчиков ', '×3'])
+  assert.deepEqual(splitTitle('Подкаст'), ['Подкаст', ''])
+  for (const t of ['a b', '  x  y ', 'Кофейня «Зерно»']) assert.equal(splitTitle(t).join(''), t)
+})
+
+test('version status order', () => {
+  const job = (profile, state, extra) => ({ revision_id: 'r', profile, state, ...extra })
+  const art = profile => ({ revision_id: 'r', profile })
+  assert.deepEqual(versionStatus('r', [], []), { key: 'none', label: 'Не собрано' })
+  assert.deepEqual(versionStatus('r', [job('preview', 'failed')], []), { key: 'failed', label: 'Ошибка сборки' })
+  assert.deepEqual(versionStatus('r', [], [art('preview')]), { key: 'preview', label: 'Превью готово' })
+  assert.deepEqual(versionStatus('r', [], [art('preview'), art('final')]), { key: 'final', label: 'Финал готов' })
+  assert.deepEqual(versionStatus('r', [job('final', 'running', { phase: 'rendering' })], [art('preview')]), { key: 'building', label: 'Рендер' })
+  assert.deepEqual(versionStatus('r', [job('preview', 'queued')], []), { key: 'building', label: 'В очереди' })
+  assert.deepEqual(versionStatus('r', [job('preview', 'running')], []), { key: 'building', label: 'Сборка' })
+  // финал важнее идущей сборки
+  assert.equal(versionStatus('r', [job('preview', 'running')], [art('final')]).key, 'final')
+  // чужая версия не мешает
+  assert.equal(versionStatus('r', [{ revision_id: 'x', profile: 'preview', state: 'running' }], []).key, 'none')
+})
+
+const project = (id, title, brief = '') => ({ id, title, brief })
+const rev = (id, project_id) => ({ id, project_id, author_name: 'Аня', created_at: '2026-01-01' })
+const world = () => ({
+  projects: [project('empty', 'Пусто'), project('build', 'Сборка'), project('fail', 'Сбой'), project('fin', 'Финал'),
+    project('rv2', 'Кофейня «Зерно»'), project('rv5', 'Пять'), project('prev', 'Превью'), project('draft', 'Черновик')],
+  revisions: [rev('b1', 'build'), rev('f1', 'fail'), rev('fi1', 'fin'), rev('r2', 'rv2'), rev('r5', 'rv5'), rev('p1', 'prev'),
+    rev('d1', 'draft'), rev('d0', 'draft')],
+  jobs: [
+    { revision_id: 'b1', profile: 'preview', state: 'running' },
+    { revision_id: 'f1', profile: 'preview', state: 'failed' },
+  ],
+  artifacts: [
+    { revision_id: 'b1', profile: 'final' }, // финал есть, но идёт новая сборка — финал важнее по versionStatus
+    { revision_id: 'fi1', profile: 'final' },
+    { revision_id: 'r2', profile: 'preview' },
+    { revision_id: 'r5', profile: 'preview' },
+    { revision_id: 'p1', profile: 'preview' },
+  ],
+  comments: [
+    ...[1, 2].map(i => ({ id: 'c2' + i, revision_id: 'r2', time_ms: 0, author_name: 'К', text: 't' })),
+    ...[1, 2, 3, 4, 5].map(i => ({ id: 'c5' + i, revision_id: 'r5', time_ms: 0, author_name: 'К', text: 't' })),
+    { id: 'cf', revision_id: 'fi1', time_ms: 0, author_name: 'К', text: 't' },
+  ],
+})
+
+test('project status priority and plural', () => {
+  const data = world()
+  assert.deepEqual(projectStatus('empty', data), { key: 'empty', label: 'Нет версий', count: 0 })
+  assert.equal(projectStatus('fail', data).key, 'failed')
+  assert.equal(projectStatus('fail', data).label, 'Ошибка сборки')
+  assert.equal(projectStatus('fin', data).key, 'final') // финал важнее правок
+  assert.equal(projectStatus('fin', data).label, 'Финал готов')
+  assert.deepEqual(projectStatus('rv2', data), { key: 'review', label: '2 правки', count: 2 })
+  assert.deepEqual(projectStatus('rv5', data), { key: 'review', label: '5 правок', count: 5 })
+  assert.equal(projectStatus('prev', data).key, 'preview')
+  assert.equal(projectStatus('prev', data).label, 'Превью готово')
+  assert.deepEqual(projectStatus('draft', data), { key: 'draft', label: 'Черновик', count: 0 })
+  // building важнее всего: сборка идёт, даже если финал уже когда-то был → здесь финал есть, поэтому final
+  data.artifacts = data.artifacts.filter(a => a.revision_id !== 'b1')
+  assert.equal(projectStatus('build', data).key, 'building')
+  data.jobs.push({ revision_id: 'r2', profile: 'preview', state: 'queued' })
+  assert.equal(projectStatus('rv2', data).key, 'building') // building важнее правок
+  // смотрится только последняя версия (первая в списке)
+  assert.equal(projectStatus('draft', { ...data, revisions: [rev('d1', 'draft')],
+    comments: [{ id: 'z', revision_id: 'd1', time_ms: 0, author_name: 'К', text: 't' }] }).label, '1 правка')
+})
+
+test('summary and filter by status and query', () => {
+  const data = world()
+  assert.deepEqual(projectSummary(data), { all: 8, review: 2, building: 0, final: 2 })
+  // failed не входит в building
+  assert.equal(projectSummary(data).building, 0)
+  assert.deepEqual(filterProjects(data.projects, data, 'review', '').map(p => p.id), ['rv2', 'rv5'])
+  assert.deepEqual(filterProjects(data.projects, data, 'final', '').map(p => p.id), ['build', 'fin'])
+  assert.equal(filterProjects(data.projects, data, 'all', '').length, 8)
+  assert.deepEqual(filterProjects(data.projects, data, 'all', 'зерно').map(p => p.id), ['rv2'])
+  assert.deepEqual(filterProjects(data.projects, data, 'review', 'ЗЕРНО').map(p => p.id), ['rv2'])
+  assert.deepEqual(filterProjects(data.projects, data, 'building', ''), [])
+})
+
+test('steps: first unfinished is current, review counts notes', () => {
+  const states = args => projectSteps(args).map(s => s.state)
+  const base = { project: { brief: '' }, selected: null, preview: null, final: null, finalJob: null, notes: [] }
+  const steps = projectSteps(base)
+  assert.deepEqual(steps.map(s => s.key), ['brief', 'edit', 'preview', 'review', 'final'])
+  assert.deepEqual(steps.map(s => s.label), ['Задание', 'Монтаж с Claude', 'Превью', 'Правки клиента', 'Финал в Drive'])
+  assert.deepEqual(states(base), ['current', 'todo', 'todo', 'todo', 'todo'])
+  assert.deepEqual(states({ ...base, project: { brief: '  ' } }), ['current', 'todo', 'todo', 'todo', 'todo'])
+  assert.deepEqual(states({ ...base, project: { brief: 'x' } }), ['done', 'current', 'todo', 'todo', 'todo'])
+  assert.deepEqual(states({ ...base, project: { brief: 'x' }, selected: {}, preview: {} }), ['done', 'done', 'done', 'current', 'todo'])
+  const notes = [{}, {}, {}]
+  const withFinal = projectSteps({ project: { brief: 'x' }, selected: {}, preview: {}, final: {}, finalJob: null, notes })
+  assert.deepEqual(withFinal.map(s => s.state), ['done', 'done', 'done', 'done', 'current'])
+  assert.equal(withFinal[3].count, 3)
+  // «сделан» считается по каждому шагу отдельно: текущий — первый несделанный, остальные сделанные остаются done
+  assert.deepEqual(states({ ...base, finalJob: {} }), ['current', 'todo', 'todo', 'done', 'todo'])
+  assert.deepEqual(states({ project: { brief: 'x' }, selected: {}, preview: {}, final: null, finalJob: {}, notes: [] }),
+    ['done', 'done', 'done', 'done', 'current'])
+})
+
+test('timeline lanes are proportional and labelled', () => {
+  const lanes = timelineLanes({ cut: { segments: [{ start: 0, end: 3 }, { start: 10, end: 11 }] },
+    inserts: [{ startMs: 1000, endMs: 2000, presetId: 'vox-v08' }, { startMs: 0, endMs: 500 }], captions: [{ startMs: 0, endMs: 1000 }] })
+  assert.equal(lanes.durationMs, 4000)
+  assert.deepEqual(lanes.cuts.map(c => [c.left, c.width]), [[0, 75], [75, 25]])
+  assert.deepEqual(lanes.inserts.map(i => i.label), ['V08', 'Вставка'])
+  assert.deepEqual(lanes.inserts.map(i => [i.left, i.width]), [[25, 25], [0, 12.5]])
+  assert.deepEqual(lanes.captions, [{ left: 0, width: 25 }])
+  assert.deepEqual(timelineLanes(null), { durationMs: 0, cuts: [], inserts: [], captions: [] })
+  assert.deepEqual(timelineLanes({ cut: { segments: [] } }), { durationMs: 0, cuts: [], inserts: [], captions: [] })
+})
+
+test('comment markers clamp and survive unknown duration', () => {
+  const m = commentMarkers([{ id: 'a', time_ms: 50000, author_name: 'анна' }, { id: 'b', time_ms: 1000, author_name: '' }], 40000)
+  assert.deepEqual(m.map(x => [x.left, x.initial]), [[100, 'А'], [2.5, '?']])
+  assert.deepEqual(m[0], { id: 'a', left: 100, initial: 'А', timeMs: 50000, author: 'анна' })
+  assert.equal(commentMarkers([{ id: 'a', time_ms: 5, author_name: 'Г' }], 0)[0].left, 0)
+})
+
+test('hotkeys never fire while typing or in a dialog', () => {
+  assert.deepEqual(hotkey({ key: ' ', targetTag: 'DIV' }), { type: 'toggle' })
+  assert.deepEqual(hotkey({ key: 'ArrowRight', shiftKey: true, targetTag: 'DIV' }), { type: 'seek', deltaMs: 1000 })
+  assert.deepEqual(hotkey({ key: 'ArrowLeft', targetTag: 'DIV' }), { type: 'seek', deltaMs: -33 })
+  assert.deepEqual(hotkey({ key: 'с', targetTag: 'DIV' }), { type: 'comment' })
+  assert.deepEqual(hotkey({ key: 'C', targetTag: 'DIV' }), { type: 'comment' })
+  for (const e of [{ key: ' ', targetTag: 'TEXTAREA' }, { key: 'c', targetTag: 'INPUT' }, { key: ' ', targetTag: 'BUTTON' },
+    { key: 'c', targetTag: 'DIV', editable: true }, { key: ' ', targetTag: 'DIV', dialogOpen: true }, { key: 'c', targetTag: 'DIV', ctrlKey: true },
+    { key: ' ', targetTag: 'DIV', metaKey: true }, { key: 'ArrowLeft', targetTag: 'DIV', altKey: true }, { key: 'x', targetTag: 'DIV' }])
+    assert.equal(hotkey(e), null)
+})

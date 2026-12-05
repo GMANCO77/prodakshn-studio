@@ -1,0 +1,130 @@
+import { findPreset } from '../contracts/presets.mjs'
+import { findTechnique } from '../contracts/style-techniques.mjs'
+import { timelineDurationMs } from '../contracts/revision.mjs'
+
+export const stages = { queued: 'В очереди', preparing: 'Подготовка', rendering: 'Рендер', uploading: 'Загрузка',
+  running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' }
+
+export const palette = { bg: '#0F1F17', s1: '#1A2920', s2: '#212F26', s3: '#2A372E', line: '#27352C', line2: '#3B463D',
+  text: '#EDE4D3', text2: '#C1BDAD', muted: '#949588', acc: '#FF7A59', onAcc: '#0F1F17', ok: '#9BD67A' }
+
+function luminance(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(c => c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+export function contrast(hexA, hexB) {
+  const [hi, lo] = [luminance(hexA), luminance(hexB)].sort((a, b) => b - a)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+export function plural(n, one, few, many) {
+  const m100 = Math.abs(n) % 100
+  const m10 = m100 % 10
+  if (m100 > 10 && m100 < 20) return many
+  if (m10 === 1) return one
+  if (m10 >= 2 && m10 <= 4) return few
+  return many
+}
+
+export function splitTitle(title) {
+  const match = title.match(/^([\s\S]*\s)(\S[\s\S]*)$/)
+  return match && match[1].trim() ? [match[1], match[2]] : [title, '']
+}
+
+export function versionStatus(revisionId, jobs = [], artifacts = []) {
+  const ownJobs = jobs.filter(job => job.revision_id === revisionId)
+  const has = profile => artifacts.some(item => item.revision_id === revisionId && item.profile === profile)
+  if (has('final')) return { key: 'final', label: 'Финал готов' }
+  const active = ownJobs.find(job => job.state === 'queued' || job.state === 'running')
+  if (active) return { key: 'building', label: stages[active.phase ?? active.state] }
+  if (has('preview')) return { key: 'preview', label: 'Превью готово' }
+  if (ownJobs.some(job => job.profile === 'preview' && job.state === 'failed')) return { key: 'failed', label: 'Ошибка сборки' }
+  return { key: 'none', label: 'Не собрано' }
+}
+
+export function projectStatus(projectId, data) {
+  const latest = data.revisions.find(item => item.project_id === projectId)
+  if (!latest) return { key: 'empty', label: 'Нет версий', count: 0 }
+  const version = versionStatus(latest.id, data.jobs, data.artifacts)
+  if (version.key === 'building') return { key: 'building', label: version.label, count: 0 }
+  if (version.key === 'failed') return { key: 'failed', label: version.label, count: 0 }
+  if (version.key === 'final') return { key: 'final', label: version.label, count: 0 }
+  const count = data.comments.filter(item => item.revision_id === latest.id).length
+  if (count > 0) return { key: 'review', label: count + ' ' + plural(count, 'правка', 'правки', 'правок'), count }
+  if (version.key === 'preview') return { key: 'preview', label: version.label, count: 0 }
+  return { key: 'draft', label: 'Черновик', count: 0 }
+}
+
+export function projectSummary(data) {
+  const summary = { all: data.projects.length, review: 0, building: 0, final: 0 }
+  for (const project of data.projects) {
+    const key = projectStatus(project.id, data).key
+    if (key in summary) summary[key] += 1
+  }
+  return summary
+}
+
+export function filterProjects(projects, data, filter, query) {
+  const needle = (query ?? '').trim().toLocaleLowerCase('ru-RU')
+  return projects.filter(project =>
+    (filter === 'all' || projectStatus(project.id, data).key === filter)
+    && (!needle || project.title.toLocaleLowerCase('ru-RU').includes(needle)))
+}
+
+export function projectSteps({ project, selected, preview, final, finalJob, notes }) {
+  const steps = [
+    { key: 'brief', label: 'Задание', done: Boolean(project.brief?.trim()) },
+    { key: 'edit', label: 'Монтаж с Claude', done: Boolean(selected) },
+    { key: 'preview', label: 'Превью', done: Boolean(preview) },
+    { key: 'review', label: 'Правки клиента', done: Boolean(finalJob || final), count: notes.length },
+    { key: 'final', label: 'Финал в Drive', done: Boolean(final) },
+  ]
+  const first = steps.findIndex(step => !step.done)
+  const current = first === -1 ? steps.length - 1 : first
+  return steps.map(({ key, label, done, count }, index) => ({
+    key, label, count: count ?? 0,
+    state: index === current && (first !== -1 || index === steps.length - 1) ? 'current' : done ? 'done' : 'todo',
+  }))
+}
+
+const percent = value => Math.round(Math.min(100, Math.max(0, value)) * 100) / 100
+
+export function timelineLanes(revision) {
+  const segments = revision?.cut?.segments ?? []
+  const durationMs = segments.length ? timelineDurationMs(segments) : 0
+  if (!durationMs) return { durationMs: 0, cuts: [], inserts: [], captions: [] }
+  let offset = 0
+  const cuts = segments.map(({ start, end }) => {
+    const left = percent(offset / durationMs * 100)
+    offset += (end - start) * 1000
+    return { left, width: percent((end - start) * 1000 / durationMs * 100) }
+  })
+  const lane = item => ({ left: percent(item.startMs / durationMs * 100), width: percent((item.endMs - item.startMs) / durationMs * 100) })
+  return {
+    durationMs, cuts,
+    inserts: (revision.inserts ?? []).map(item => ({ ...lane(item),
+      label: findTechnique(item.presetId)?.code ?? findPreset(item.presetId)?.title ?? 'Вставка' })),
+    captions: (revision.captions ?? []).map(lane),
+  }
+}
+
+export function commentMarkers(notes, durationMs) {
+  return notes.map(note => ({
+    id: note.id,
+    left: durationMs > 0 ? percent(note.time_ms / durationMs * 100) : 0,
+    initial: note.author_name?.trim() ? note.author_name.trim()[0].toLocaleUpperCase('ru-RU') : '?',
+    timeMs: note.time_ms,
+    author: note.author_name,
+  }))
+}
+
+export function hotkey({ key, shiftKey, ctrlKey, metaKey, altKey, targetTag, editable, dialogOpen }) {
+  if (editable || dialogOpen || ctrlKey || metaKey || altKey) return null
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(targetTag)) return null
+  if (key === ' ') return targetTag === 'BUTTON' ? null : { type: 'toggle' }
+  if (key === 'ArrowLeft' || key === 'ArrowRight')
+    return { type: 'seek', deltaMs: (key === 'ArrowLeft' ? -1 : 1) * (shiftKey ? 1000 : 33) }
+  if (['c', 'C', 'с', 'С'].includes(key)) return { type: 'comment' }
+  return null
+}
