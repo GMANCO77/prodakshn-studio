@@ -1,0 +1,152 @@
+// Dev-only: the Studio web UI with a fake /api/v1 so every screen can be looked at (npm run ui:mock, port 5199).
+// Data lives in memory and resets on restart. vite.config.mjs does not import this file, so builds never contain it.
+const now = Date.now()
+const ago = minutes => new Date(now - minutes * 60000).toISOString()
+const uid = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+const engine = 'c'.repeat(40)
+
+const review = uid(1), building = uid(2), final = uid(3), empty = uid(4), long = uid(5)
+const rev = (project, n) => uid(project.slice(-3) * 10 + n) // distinct ids per project
+
+const state = {
+  displayName: 'Автор',
+  projects: [
+    { id: review, title: 'Анна — рост подписчиков ×3', brief: 'Стиль VOX. На 0:12 крупная цифра «×3». Титры снизу, без эмодзи.' },
+    { id: building, title: 'Кофейня «Зерно» — рилс на открытие', brief: '' },
+    { id: final, title: 'Подкаст: выпуск 14, нарезка', brief: 'Нарезка на три ролика по 45 секунд.' },
+    { id: empty, title: 'Новый клиент — знакомство', brief: '' },
+    { id: long, title: 'Большой разбор рынка недвижимости за последний квартал: ставки, спрос, новостройки и что делать покупателю', brief: '' }
+  ],
+  trash: [{ id: uid(6), title: 'Тест старого движка', archived_at: ago(3000) }],
+  revisions: [
+    { id: rev(review, 3), project_id: review, author_name: 'Claude', created_at: ago(12), engineReleaseId: engine },
+    { id: rev(review, 2), project_id: review, author_name: 'Автор', created_at: ago(95), engineReleaseId: engine },
+    { id: rev(review, 1), project_id: review, author_name: 'Редактор', created_at: ago(1440), engineReleaseId: engine },
+    { id: rev(building, 1), project_id: building, author_name: 'Claude', created_at: ago(4), engineReleaseId: engine },
+    { id: rev(final, 2), project_id: final, author_name: 'Claude', created_at: ago(300), engineReleaseId: engine },
+    { id: rev(final, 1), project_id: final, author_name: 'Автор', created_at: ago(2880), engineReleaseId: engine },
+    { id: rev(long, 1), project_id: long, author_name: 'Claude', created_at: ago(60), engineReleaseId: engine }
+  ],
+  jobs: [
+    { revision_id: rev(review, 3), profile: 'preview', state: 'succeeded' },
+    { revision_id: rev(review, 2), profile: 'preview', state: 'succeeded' },
+    { revision_id: rev(building, 1), profile: 'preview', state: 'running', phase: 'rendering' },
+    { revision_id: rev(final, 2), profile: 'preview', state: 'succeeded' },
+    { revision_id: rev(final, 2), profile: 'final', state: 'succeeded' },
+    { revision_id: rev(long, 1), profile: 'preview', state: 'succeeded' }
+  ],
+  artifacts: [
+    { id: 'art-review-3', revision_id: rev(review, 3), profile: 'preview', duration_ms: 47000 },
+    { id: 'art-review-2', revision_id: rev(review, 2), profile: 'preview', duration_ms: 52000 },
+    { id: 'art-final-prev', revision_id: rev(final, 2), profile: 'preview', duration_ms: 45000 },
+    { id: 'art-final', revision_id: rev(final, 2), profile: 'final', drive_id: '1AbCdEfGhIjKlMnOpQrStUvWxYz' },
+    { id: 'art-long', revision_id: rev(long, 1), profile: 'preview', duration_ms: 38000 }
+  ],
+  comments: [
+    { id: 'c1', revision_id: rev(review, 3), time_ms: 12000, author_name: 'Анна', text: 'Цифру можно крупнее и подержать на секунду дольше.' },
+    { id: 'c2', revision_id: rev(review, 3), time_ms: 31500, author_name: 'Автор', text: 'Тут пауза затянута, подрежь.' }
+  ],
+  presetsEnabled: true,
+  stylesEnabled: true
+}
+
+// 47 s of speech: two segments of 20 s and 27 s.
+const revisionBody = id => ({
+  schemaVersion: 1,
+  projectId: state.revisions.find(item => item.id === id)?.project_id ?? review,
+  parentRevisionId: null, engineReleaseId: engine, compositionId: 'studio-vox', styleId: 'vox',
+  sourceAssetId: uid(900), transcriptAssetId: null,
+  assets: [{ id: uid(900), path: 'source.mp4', sha256: 'a'.repeat(64), size: 1 }],
+  cut: { segments: [{ start: 0, end: 20 }, { start: 31, end: 58, note: 'убрана пауза' }], words_per_caption: 3, replacements: {} },
+  captions: [
+    { startMs: 500, endMs: 3000, anchor: 'timeline', text: 'Всем привет' },
+    { startMs: 3000, endMs: 6500, anchor: 'timeline', text: 'Сегодня про рост подписчиков' },
+    { startMs: 22000, endMs: 26000, anchor: 'timeline', text: 'Втрое за три месяца' }
+  ],
+  inserts: [
+    { startMs: 12000, endMs: 15500, anchor: 'timeline', text: 'Цифра ×3', assetId: null, presetId: 'vox-v08' },
+    { startMs: 30000, endMs: 34000, anchor: 'timeline', text: 'Большая цифра', assetId: null, presetId: 'vox-big-number' }
+  ],
+  audioCues: []
+})
+
+const send = (res, value, status = 200) => {
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json')
+  res.end(JSON.stringify(value))
+}
+const readBody = req => new Promise(resolve => {
+  let text = ''
+  req.on('data', chunk => { text += chunk })
+  req.on('end', () => { try { resolve(JSON.parse(text || '{}')) } catch { resolve({}) } })
+})
+
+async function handle(req, res, path) {
+  const method = req.method
+  if (path === 'login') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' }) // any email and password
+  if (path === 'session/refresh') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' })
+  if (path === 'state') {
+    const workers = [{ name: 'Mac редактора', lastSeen: new Date().toISOString(), engineReleaseId: engine }]
+    return send(res, { ...state, workers })
+  }
+  if (path === 'styles/library') return send(res, { styles: [] })
+  if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './presets/vox-big-number.mp4' })
+  const revisionRoute = /^revisions\/([^/]+)$/.exec(path)
+  if (revisionRoute && method === 'GET') return send(res, { revision: revisionBody(revisionRoute[1]) })
+  const commentRoute = /^revisions\/([^/]+)\/comments$/.exec(path)
+  if (commentRoute && method === 'POST') {
+    const data = await readBody(req)
+    const comment = { id: 'c' + (state.comments.length + 1), revision_id: commentRoute[1], time_ms: data.timeMs,
+      author_name: state.displayName, text: data.text }
+    state.comments.push(comment)
+    return send(res, comment, 201)
+  }
+  if (path === 'projects' && method === 'POST') {
+    const data = await readBody(req)
+    const project = { id: uid(100 + state.projects.length), title: String(data.title ?? '').trim(), brief: '' }
+    state.projects.unshift(project)
+    return send(res, { id: project.id, title: project.title }, 201)
+  }
+  const briefRoute = /^projects\/([^/]+)\/brief$/.exec(path)
+  if (briefRoute && method === 'POST') {
+    const data = await readBody(req)
+    const project = state.projects.find(item => item.id === briefRoute[1])
+    if (project) project.brief = data.brief ?? ''
+    return send(res, { id: briefRoute[1], brief: project?.brief ?? '' })
+  }
+  const changeRoute = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
+  if (changeRoute && method === 'POST') {
+    const [, id, action] = changeRoute
+    const data = await readBody(req)
+    const active = state.projects.find(item => item.id === id)
+    const archived = state.trash.find(item => item.id === id)
+    if (action === 'rename' && active) active.title = String(data.title).trim()
+    if (action === 'trash' && active) {
+      state.projects = state.projects.filter(item => item !== active)
+      state.trash.unshift({ id, title: active.title, archived_at: new Date().toISOString() })
+    }
+    if (action === 'restore' && archived) {
+      state.trash = state.trash.filter(item => item !== archived)
+      state.projects.unshift({ id, title: archived.title, brief: '' })
+    }
+    const project = active ?? archived
+    return send(res, { id, title: project?.title ?? '', archived_at: action === 'trash' ? new Date().toISOString() : null })
+  }
+  return send(res, { error: 'mock: ' + method + ' ' + path }, 404)
+}
+
+export default {
+  base: './',
+  resolve: { dedupe: ['react', 'react-dom'] },
+  esbuild: { jsx: 'automatic' },
+  server: { port: 5199, strictPort: true, fs: { allow: ['../..'] } },
+  plugins: [{
+    name: 'mock-api',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url.startsWith('/api/v1/')) return next()
+        handle(req, res, req.url.slice(8).split('?')[0].replace(/\/$/, '')).catch(() => send(res, { error: 'mock failed' }, 500))
+      })
+    }
+  }]
+}

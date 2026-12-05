@@ -1,0 +1,17 @@
+:root {
+  --bg: #0F1F17;
+  --s1: #1A2920;
+  --s2: #212F26;
+  --s3: #2A372E;
+  --line: #27352C;
+  --line2: #3B463D;
+  --text: #EDE4D3;
+  --text2: #C1BDAD;
+  --muted: #949588; /* только на --bg, --s1, --s2; на --s3 контраст 4,10 — там --text2 */
+  --acc: #FF7A59;
+  --on-acc: #0F1F17;
+  --ok: #9BD67A;
+  --serif: 'Spectral', Georgia, 'Times New Roman', serif;
+  --sans: 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'Martian Mono', ui-monospace, Menlo, Consolas, monospace;
+}

@@ -13,6 +13,7 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "build": "npm run build --workspace @studio/web",
+    "ui:mock": "npm run mock --workspace @studio/web",
     "desktop": "npm run build:desktop --workspace @studio/web && npm run start --workspace @studio/desktop",
     "make": "npm run build:desktop --workspace @studio/web && npm run make --workspace @studio/desktop"
   }

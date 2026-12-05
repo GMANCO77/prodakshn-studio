@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { commentMarkers, contrast, filterProjects, hotkey, palette, plural, projectSteps, projectStatus, projectSummary,
   splitTitle, stages, timelineLanes, versionStatus } from '../packages/ui/model.mjs'
@@ -152,4 +153,9 @@ test('hotkeys never fire while typing or in a dialog', () => {
     { key: 'c', targetTag: 'DIV', editable: true }, { key: ' ', targetTag: 'DIV', dialogOpen: true }, { key: 'c', targetTag: 'DIV', ctrlKey: true },
     { key: ' ', targetTag: 'DIV', metaKey: true }, { key: 'ArrowLeft', targetTag: 'DIV', altKey: true }, { key: 'x', targetTag: 'DIV' }])
     assert.equal(hotkey(e), null)
+})
+
+test('theme.css contains every palette color', () => {
+  const css = readFileSync(new URL('../packages/ui/theme.css', import.meta.url), 'utf8').toUpperCase()
+  for (const [name, hex] of Object.entries(palette)) assert.ok(css.includes(hex), name + ' ' + hex)
 })
