@@ -1,0 +1,33 @@
+// Small pieces shared by the studio screens.
+
+export const icon = (path, size = 20) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+  strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
+
+export const icons = {
+  project: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9H3z',
+  add: 'M12 5v14M5 12h14',
+  trash: 'M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5',
+  film: 'M3 5h18v14H3zM7 5v14m10-14v14M3 10h4m-4 4h4m10-4h4m-4 4h4',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4'
+}
+
+export const clock = ms => {
+  const s = Math.floor((ms ?? 0) / 1000)
+  return [Math.floor(s / 60), s % 60].map(v => String(v).padStart(2, '0')).join(':')
+}
+export const date = value => new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
+
+// A Mac counts as online if it reported in the last 35 seconds.
+export const onlineWorkers = workers => workers.filter(worker => Date.now() - Date.parse(worker.lastSeen) < 35000)
+
+export const catalogHref = (projectId, revisionId) =>
+  '#/presets' + (projectId ? '/' + projectId : '') + (projectId && revisionId ? '/' + revisionId : '')
+
+export function Brand() {
+  return <div className="brand">Production <span>Studio</span></div>
+}
+
+export function StatusBadge({ status }) {
+  return <span className={'status-badge status-' + status.key}>{status.label}</span>
+}

@@ -2,22 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { currentEngine, withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
+import { stages } from './model.mjs'
+import { Brand, catalogHref, clock, date, icon, icons, onlineWorkers } from './parts.jsx'
+import { ProjectsHome } from './ProjectsHome.jsx'
+import { Sidebar } from './Sidebar.jsx'
 
 const bridge = globalThis.studioDesktop
 const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [] }
-const stages = { queued: 'В очереди', preparing: 'Подготовка', rendering: 'Рендер', uploading: 'Загрузка',
-  running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' }
-const icon = (path, size = 20) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-  strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
-const projectIcon = 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9H3z'
-const addIcon = 'M12 5v14M5 12h14'
-const trashIcon = 'M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v5M14 11v5'
-const filmIcon = 'M3 5h18v14H3zM7 5v14m10-14v14M3 10h4m-4 4h4m10-4h4m-4 4h4'
-const clock = ms => {
-  const s = Math.floor((ms ?? 0) / 1000)
-  return [Math.floor(s / 60), s % 60].map(v => String(v).padStart(2, '0')).join(':')
-}
-const date = value => new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 
 function readSession() {
   try { return JSON.parse(sessionStorage.getItem('prodakshn-studio-session') ?? 'null') } catch { return null }
@@ -47,6 +38,7 @@ export function Studio() {
   const [presetDialog, setPresetDialog] = useState(null)
   const [presetError, setPresetError] = useState('')
   const [sync, setSync] = useState('loading')
+  const [query, setQuery] = useState('')
   const stateGeneration = useRef(0)
   const player = useRef(null)
 
@@ -133,15 +125,16 @@ export function Studio() {
     return () => { valid = false; clearInterval(timer) }
   }, [Boolean(session), origin])
 
-  const showingTrash = path[0] === 'trash'
-  const showingCatalog = path[0] === 'presets'
+  // Routes: '' or '#/' — all projects; '#/<id>[/<rev>]' — project; '#/trash'; '#/presets[/<id>[/<rev>]]'.
+  const view = path[0] === 'trash' ? 'trash' : path[0] === 'presets' ? 'presets' : path[0] ? 'project' : 'home'
+  const showingCatalog = view === 'presets'
   const trash = data.trash ?? []
-  const project = showingTrash ? null : showingCatalog && path[1] ? data.projects.find(item => item.id === path[1]) :
-    data.projects.find(item => item.id === path[0]) ?? data.projects[0]
+  const projectId = showingCatalog ? path[1] : view === 'project' ? path[0] : undefined
+  const project = projectId ? data.projects.find(item => item.id === projectId) : undefined
   const versions = data.revisions.filter(item => item.project_id === project?.id)
   const selected = showingCatalog && path[2] ? versions.find(item => item.id === path[2]) :
     versions.find(item => item.id === path[1]) ?? versions[0]
-  const catalogLink = '#/presets' + (project ? '/' + project.id : '') + (selected ? '/' + selected.id : '')
+  const catalogLink = catalogHref(project?.id, selected?.id)
   const artifact = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'preview')
   const final = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'final')
   const jobs = data.jobs.filter(item => item.revision_id === selected?.id)
@@ -150,10 +143,10 @@ export function Studio() {
   const notes = data.comments.filter(item => item.revision_id === selected?.id)
   const note = notesDraft[selected?.id] ?? ''
   const setNote = value => setNotesDraft(current => ({ ...current, [selected.id]: value }))
-  const onlineWorkers = data.workers.filter(worker => Date.now() - Date.parse(worker.lastSeen) < 35000)
-  const worker = onlineWorkers[0]
+  const online = onlineWorkers(data.workers)
+  const worker = online[0]
   const wrongEngine = worker && selected?.engineReleaseId &&
-    !onlineWorkers.some(item => item.engineReleaseId === selected.engineReleaseId)
+    !online.some(item => item.engineReleaseId === selected.engineReleaseId)
   const queuedHint = !worker ? 'Mac не в сети. Сборка начнётся, когда он подключится.' :
     wrongEngine ? 'Версия собрана для другого движка. Нажми „Пересобрать на текущем движке“.' : 'Задание в очереди.'
   const rebuildButton = wrongEngine && <button disabled={busy} onClick={() => run(rebuild)}>Пересобрать на текущем движке</button>
@@ -292,36 +285,18 @@ export function Studio() {
   </div>
 
   return <div className="app-shell">
-    <aside className="sidebar">
-      <Brand />
-      <a className={'catalog-link' + (showingCatalog ? ' active' : '')} href={catalogLink}
-        aria-current={showingCatalog ? 'page' : undefined}>{icon(filmIcon, 17)}Стили и пресеты</a>
-      <div className="section-label">Проекты</div>
-      <button className="project-create" disabled={busy} onClick={() => showProjectDialog('create')}>
-        {icon(addIcon, 17)}Новый проект
-      </button>
-      <nav aria-label="Проекты">{data.projects.map(item => <a key={item.id} href={destination(item.id)}
-        aria-current={!showingCatalog && item.id === project?.id ? 'page' : undefined}
-        className={!showingCatalog && item.id === project?.id ? 'active' : ''}>{icon(projectIcon, 17)}<span title={item.title}>{item.title}</span></a>)}</nav>
-      <a className={'trash-link' + (showingTrash ? ' active' : '')} href={destination('trash')}
-        aria-current={showingTrash ? 'page' : undefined}>{icon(trashIcon, 17)}<span>Корзина</span>
-        {trash.length > 0 && <span className="trash-count">{trash.length}</span>}</a>
-      <a className="lab" target="_blank" rel="noreferrer" href="https://library.example.invalid">Библиотека Production Lab ↗</a>
-      <div className="identity"><span>{data.displayName ?? 'Студия'}</span>{bridge && <button className="text-button" onClick={() => setConfiguration(true)}>Настройки</button>}<button className="text-button" onClick={() => { bridge?.signOut().catch(() => {}); setLogin(null) }}>Выйти</button></div>
-    </aside>
+    <Sidebar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync}
+      query={query} setQuery={setQuery} busy={busy} bridge={bridge}
+      onCreate={() => showProjectDialog('create')} onSettings={() => setConfiguration(true)}
+      onSignOut={() => { bridge?.signOut().catch(() => {}); setLogin(null) }} />
     <main>
-      <header className="top"><span>Рабочее пространство</span><div className="machine">
-        <i className={worker && sync === 'ready' ? 'live' : ''} />
-        {sync === 'offline' ? 'Нет связи со студией' : sync === 'loading' ? 'Подключаемся…' :
-          worker ? worker.name + ' доступен' : 'Mac не в сети'}
-      </div></header>
       {error && <p className="notice error" role="alert">{error}</p>}
       {message && <p className="notice" role="status">{message}</p>}
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} readLibrary={() => http('styles/library')} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
-      </section> : showingTrash ? <section className="trash-view">
+      </section> : view === 'trash' ? <section className="trash-view">
         <h1>Корзина</h1>
         {trash.length === 0 ? <p>Здесь будут проекты, которые можно восстановить.</p> :
           <ul>{trash.map(item => <li key={item.id}>
@@ -329,13 +304,8 @@ export function Studio() {
             <button disabled={busy} aria-label={'Восстановить ' + item.title}
               onClick={() => updateProject('restore', item)}>Восстановить</button>
           </li>)}</ul>}
-      </section> : !project ? <section className="empty-room">{icon(projectIcon, 40)}
-        <h1>{sync === 'offline' ? 'Проекты недоступны' : 'Здесь будут твои проекты'}</h1>
-        <p>{sync === 'offline' ? 'Проверь подключение к студии и попробуй ещё раз.' :
-          'Сохраняй версии монтажа и согласовывай превью в одном проекте.'}</p>
-        {sync === 'offline' ? <button className="primary" disabled={busy} onClick={() => run(() => refreshStudio())}>Повторить</button> :
-          <button className="primary" onClick={() => showProjectDialog('create')}>Создать проект</button>}
-      </section> : <>
+      </section> : !project ? <ProjectsHome data={data} query={query} sync={sync} busy={busy}
+        onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())} /> : <>
         <section className="project-top"><div className="project-heading">
           <div><h1>{project.title}</h1><p>{selected ? titleOf(selected) + ' / ' + selected.author_name : 'Версий пока нет'}</p></div>
           <button className="project-settings" disabled={busy} onClick={() => showProjectDialog('rename')}>Настройки проекта</button>
@@ -358,7 +328,7 @@ export function Studio() {
             <div className="monitor">{playback ?
               <video ref={player} src={playback} controls preload="metadata" playsInline onTimeUpdate={event => setPlayerTime(Math.floor(event.currentTarget.currentTime * 1000))}
                 onError={() => { setError('Превью недоступно. Открой версию повторно или обнови страницу.') }} /> :
-              <div className="monitor-empty">{icon(filmIcon, 34)}
+              <div className="monitor-empty">{icon(icons.film, 34)}
                 <strong>{artifact ? 'Загружаем превью' : preview ? stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
                 {preview?.state === 'queued' ? <><p>{queuedHint}</p>{rebuildButton}</> :
                   preview?.error ? <p role="alert">{preview.error}</p> :
@@ -472,9 +442,4 @@ function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit 
       </div>
     </form>
   </dialog>
-}
-
-function Brand() {
-  return <div className="brand"><span className="brand-icon">{icon('M4 7h16v12H4zM4 7l2-4h16l-2 4M8 7l2-4m4 4 2-4', 22)}</span>
-    <span>Production <b>Studio</b></span></div>
 }

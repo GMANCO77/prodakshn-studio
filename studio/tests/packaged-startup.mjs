@@ -214,7 +214,7 @@ try {
   await click('Переместить в корзину')
   await hasText('Проект перемещён в корзину.')
   await until('archived project is hidden from navigation', () => action(() =>
-    document.querySelector('main h1')?.textContent === 'Корзина' && !document.querySelector('nav a')
+    document.querySelector('main h1')?.textContent === 'Корзина' && !document.querySelector('nav[aria-label="Проекты"] a')
   ))
   await click('Восстановить')
   await hasText('Проект восстановлен.')
