@@ -43,6 +43,29 @@ export function versionStatus(revisionId, jobs = [], artifacts = []) {
   return { key: 'none', label: 'Не собрано' }
 }
 
+// Everything the project screen shows about one version. Jobs come newest first, so `find` picks the latest.
+export function versionDetails(data, revisionId) {
+  const own = item => item.revision_id === revisionId
+  const jobs = revisionId ? data.jobs.filter(own) : []
+  return {
+    artifact: revisionId ? data.artifacts.find(item => own(item) && item.profile === 'preview') : undefined,
+    final: revisionId ? data.artifacts.find(item => own(item) && item.profile === 'final') : undefined,
+    jobs,
+    preview: jobs.find(item => item.profile === 'preview'),
+    finalJob: jobs.find(item => item.profile === 'final'),
+    notes: revisionId ? data.comments.filter(own) : [],
+    status: versionStatus(revisionId, data.jobs, data.artifacts),
+  }
+}
+
+// 12080 → '00:12.08' (minutes, seconds, hundredths).
+export function timecode(ms) {
+  const hundredths = Number.isFinite(ms) && ms > 0 ? Math.round(ms / 10) : 0
+  const seconds = Math.floor(hundredths / 100)
+  return [Math.floor(seconds / 60), seconds % 60].map(v => String(v).padStart(2, '0')).join(':')
+    + '.' + String(hundredths % 100).padStart(2, '0')
+}
+
 export function projectStatus(projectId, data) {
   const latest = data.revisions.find(item => item.project_id === projectId)
   if (!latest) return { key: 'empty', label: 'Нет версий', count: 0 }

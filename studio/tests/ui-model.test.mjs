@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { commentMarkers, contrast, filterProjects, hotkey, palette, plural, projectSteps, projectStatus, projectSummary,
-  splitTitle, stages, timelineLanes, versionStatus } from '../packages/ui/model.mjs'
+  splitTitle, stages, timecode, timelineLanes, versionDetails, versionStatus } from '../packages/ui/model.mjs'
 
 test('palette text pairs meet 4.5:1', () => {
   for (const [fg, bg] of [['text','bg'],['text2','s2'],['text2','s3'],['muted','bg'],['muted','s1'],['muted','s2'],['acc','bg'],['acc','s1'],['onAcc','acc'],['onAcc','text'],['ok','s1']])
@@ -153,6 +153,37 @@ test('hotkeys never fire while typing or in a dialog', () => {
     { key: 'c', targetTag: 'DIV', editable: true }, { key: ' ', targetTag: 'DIV', dialogOpen: true }, { key: 'c', targetTag: 'DIV', ctrlKey: true },
     { key: ' ', targetTag: 'DIV', metaKey: true }, { key: 'ArrowLeft', targetTag: 'DIV', altKey: true }, { key: 'x', targetTag: 'DIV' }])
     assert.equal(hotkey(e), null)
+})
+
+test('timecode shows minutes, seconds and hundredths', () => {
+  assert.equal(timecode(12080), '00:12.08')
+  assert.equal(timecode(47000), '00:47.00')
+  assert.equal(timecode(569.9999999), '00:00.57')
+  assert.equal(timecode(61994), '01:01.99')
+  assert.equal(timecode(59999), '01:00.00')
+  for (const value of [undefined, null, -40, NaN, Infinity]) assert.equal(timecode(value), '00:00.00')
+})
+
+test('versionDetails gathers what one version has, newest job first', () => {
+  const data = {
+    artifacts: [{ id: 'p', revision_id: 'r1', profile: 'preview' }, { id: 'f', revision_id: 'r1', profile: 'final' },
+      { id: 'p2', revision_id: 'r2', profile: 'preview' }],
+    jobs: [{ id: 'j3', revision_id: 'r1', profile: 'final', state: 'queued' }, { id: 'j2', revision_id: 'r1', profile: 'preview', state: 'succeeded' },
+      { id: 'j1', revision_id: 'r1', profile: 'preview', state: 'failed' }, { id: 'j0', revision_id: 'r2', profile: 'preview', state: 'failed' }],
+    comments: [{ id: 'c1', revision_id: 'r1' }, { id: 'c2', revision_id: 'r2' }, { id: 'c3', revision_id: 'r1' }],
+  }
+  const own = versionDetails(data, 'r1')
+  assert.equal(own.artifact.id, 'p')
+  assert.equal(own.final.id, 'f')
+  assert.deepEqual(own.jobs.map(job => job.id), ['j3', 'j2', 'j1'])
+  assert.equal(own.preview.id, 'j2')
+  assert.equal(own.finalJob.id, 'j3')
+  assert.deepEqual(own.notes.map(note => note.id), ['c1', 'c3'])
+  assert.deepEqual(own.status, versionStatus('r1', data.jobs, data.artifacts))
+  const none = versionDetails(data, undefined)
+  assert.deepEqual([none.artifact, none.final, none.preview, none.finalJob, none.jobs, none.notes],
+    [undefined, undefined, undefined, undefined, [], []])
+  assert.equal(none.status.key, 'none')
 })
 
 test('theme.css contains every palette color', () => {

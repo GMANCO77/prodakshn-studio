@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { currentEngine, withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
-import { stages } from './model.mjs'
-import { Brand, clock, date, icon, icons, onlineWorkers } from './parts.jsx'
+import { versionDetails } from './model.mjs'
+import { Brand, clock, date, onlineWorkers } from './parts.jsx'
+import { Player } from './Player.jsx'
 import { ProjectsHome } from './ProjectsHome.jsx'
 import { ProjectView } from './ProjectView.jsx'
 import { Sidebar } from './Sidebar.jsx'
@@ -42,6 +43,8 @@ export function Studio() {
   const [query, setQuery] = useState('')
   const stateGeneration = useRef(0)
   const player = useRef(null)
+  const commentRef = useRef(null)
+  const [loadedMap, setLoadedMap] = useState(null)
 
   function setLogin(next) {
     sessionRef.current = next
@@ -137,12 +140,10 @@ export function Studio() {
   const versions = data.revisions.filter(item => item.project_id === project?.id)
   const selected = showingCatalog && path[2] ? versions.find(item => item.id === path[2]) :
     versions.find(item => item.id === path[1]) ?? versions[0]
-  const artifact = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'preview')
-  const final = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'final')
-  const jobs = data.jobs.filter(item => item.revision_id === selected?.id)
-  const preview = jobs.find(item => item.profile === 'preview')
-  const finalJob = jobs.find(item => item.profile === 'final')
-  const notes = data.comments.filter(item => item.revision_id === selected?.id)
+  const details = versionDetails(data, selected?.id)
+  const { artifact, final, preview, finalJob, notes } = details
+  // The edit map of the selected version (cut, inserts, captions, style); null until loaded or if loading failed.
+  const revisionMap = loadedMap && loadedMap.id === selected?.id ? loadedMap.revision : null
   const note = notesDraft[selected?.id] ?? ''
   const setNote = value => setNotesDraft(current => ({ ...current, [selected.id]: value }))
   const online = onlineWorkers(data.workers)
@@ -151,7 +152,6 @@ export function Studio() {
     !online.some(item => item.engineReleaseId === selected.engineReleaseId)
   const queuedHint = !worker ? 'Mac не в сети. Сборка начнётся, когда он подключится.' :
     wrongEngine ? 'Версия собрана для другого движка. Нажми „Пересобрать на текущем движке“.' : 'Задание в очереди.'
-  const rebuildButton = wrongEngine && <button disabled={busy} onClick={() => run(rebuild)}>Пересобрать на текущем движке</button>
 
   useEffect(() => {
     let current = true
@@ -162,6 +162,15 @@ export function Studio() {
     }).catch(failure => { if (current) setError(failure.message) })
     return () => { current = false }
   }, [artifact?.id, origin])
+
+  useEffect(() => {
+    let current = true
+    setLoadedMap(null)
+    if (selected) http('revisions/' + selected.id).then(value => {
+      if (current) setLoadedMap({ id: selected.id, revision: value.revision ?? null })
+    }).catch(() => {}) // without the map the player just hides the mini-timeline
+    return () => { current = false }
+  }, [selected?.id, origin])
 
   function select(projectId, rev) { location.hash = destination(projectId, rev) }
 
@@ -254,6 +263,8 @@ export function Studio() {
     saveBrief: text => run(() => saveBrief(text)),
     openSettings,
   }
+  const rebuildButton = wrongEngine &&
+    <button className="outline-button" disabled={busy} onClick={actions.rebuild}>Пересобрать на текущем движке</button>
   function titleOf(item) { return 'Версия ' + (versions.length - versions.indexOf(item)) }
 
   function openPreset(preset) {
@@ -333,31 +344,15 @@ export function Studio() {
           </li>)}</ul>}
       </section> : !project ? <ProjectsHome data={data} query={query} sync={sync} busy={busy}
         onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())} /> :
-      <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} data={data} bridge={bridge}
-        busy={busy} actions={actions}>
+      <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} details={details} bridge={bridge}
+        busy={busy} actions={actions} revisionMap={revisionMap}>
         <div className="workspace">
-          <section className="screen">
-            <div className="screen-header"><span>Превью</span><span>{preview ? stages[preview.phase ?? preview.state] : 'Не собрано'}</span></div>
-            <div className="monitor">{playback ?
-              <video ref={player} src={playback} controls preload="metadata" playsInline onTimeUpdate={event => setPlayerTime(Math.floor(event.currentTarget.currentTime * 1000))}
-                onError={() => { setError('Превью недоступно. Открой версию повторно или обнови страницу.') }} /> :
-              <div className="monitor-empty">{icon(icons.film, 34)}
-                <strong>{artifact ? 'Загружаем превью' : preview ? stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
-                {preview?.state === 'queued' ? <><p>{queuedHint}</p>{rebuildButton}</> :
-                  preview?.error ? <p role="alert">{preview.error}</p> :
-                  !preview && <p>{selected ? 'Нажми «Собрать превью».' : bridge ?
-                    'Добавь исходник, затем сохрани версию для сборки.' : 'Импортируй монтажную карту для сборки.'}</p>}
-              </div>}</div>
-            <div className="screen-footer"><span className="time">{clock(playerTime)} <b>/</b> {clock(artifact?.duration_ms)}</span>
-              <div className="actions">{selected && <button disabled={busy || ['queued', 'running'].includes(preview?.state) || Boolean(artifact)}
-                onClick={() => run(() => build('preview'))}>{preview?.state === 'failed' ? 'Повторить сборку' : 'Собрать превью'}</button>}
-              {final ? <a className="button" href={'https://drive.google.com/file/d/' + final.drive_id + '/view'} target="_blank" rel="noreferrer">Финал в Drive ↗</a> :
-                artifact && <button title={finalJob?.error ?? undefined} disabled={busy || ['queued', 'running'].includes(finalJob?.state)}
-                  onClick={() => run(() => build('final'))}>{finalJob?.state === 'failed' ? 'Повторить экспорт' :
-                    finalJob ? stages[finalJob.phase ?? finalJob.state] : 'Экспортировать финал'}</button>}</div></div>
-            {finalJob?.state === 'queued' && <><p className="queue-hint">{queuedHint}</p>{rebuildButton}</>}
-            {finalJob?.error && <p className="notice error">{finalJob.error}</p>}
-          </section>
+          <Player playback={playback} artifact={artifact} preview={preview} final={final} finalJob={finalJob}
+            status={details.status} selected={selected} titleOf={titleOf} revisionMap={revisionMap} notes={notes}
+            queuedHint={queuedHint} rebuildButton={rebuildButton} bridge={bridge} onTime={setPlayerTime}
+            playerRef={player} commentRef={commentRef} busy={busy}
+            onBuildPreview={() => actions.build('preview')} onExport={() => actions.build('final')}
+            onVideoError={() => setError('Превью недоступно. Открой версию повторно или обнови страницу.')} />
           <aside className="editor-side">
             <section className="versions"><h2>Версии</h2>{versions.length === 0 && <p className="muted">Здесь будет история монтажа.</p>}
               {versions.map(item => <a key={item.id} href={destination(project.id, item.id)}
@@ -369,7 +364,7 @@ export function Studio() {
               {artifact ? <form onSubmit={event => { event.preventDefault(); run(async () => {
                 await http('revisions/' + selected.id + '/comments', { method: 'POST', body: { timeMs: playerTime, text: note } })
                 setNote(''); await refreshStudio().catch(() => {})
-              }) }}><label>Комментарий на {clock(playerTime)}<textarea required maxLength={1000} rows={2} value={note}
+              }) }}><label>Комментарий на {clock(playerTime)}<textarea ref={commentRef} required maxLength={1000} rows={2} value={note}
                 onChange={event => setNote(event.target.value)} placeholder="Что нужно поправить?" /></label>
               <button disabled={busy || !note.trim()}>Добавить</button></form> :
                 <p className="muted">Комментарии откроются после сборки превью.</p>}</section>

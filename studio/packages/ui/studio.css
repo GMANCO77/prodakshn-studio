@@ -40,11 +40,9 @@
   margin-top: 12px;
   background: #2b3226;
 }
-.monitor { min-height: 162px; }
 .monitor-empty p { max-width: 36ch; color: var(--muted); font-size: 13px; line-height: 1.45; }
 .monitor-empty p[role="alert"] { color: var(--warn); }
-.screen > .notice { margin: 0 14px 14px; }
-.queue-hint { margin: 0 14px 14px; color: var(--muted); line-height: 1.45; }
+.queue-hint { color: var(--muted); line-height: 1.45; }
 
 .project-dialog {
   width: min(calc(100% - 32px), 510px);
@@ -783,6 +781,235 @@
 }
 .project-view .workspace {
   padding: 0;
+}
+
+/* Player: frame with badges, own controls, comment markers, mini-timeline */
+.player {
+  min-width: 0;
+  overflow: hidden;
+  background: var(--s1);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+.player-frame {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  background: var(--bg);
+}
+.player-frame video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  cursor: pointer;
+}
+.player-frame .monitor-empty {
+  padding: 56px 22px 22px;
+  color: var(--text2);
+}
+.player-frame .monitor-empty svg {
+  color: var(--acc);
+}
+.player-badges {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+.player-badge {
+  max-width: 100%;
+  padding: 4px 10px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--line2);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.player-badges .status-preview {
+  color: var(--ok);
+}
+
+.player-body {
+  display: grid;
+  gap: 12px;
+  padding: 14px 18px 18px;
+}
+.player-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.play-button {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: var(--text);
+  border: 0;
+  border-radius: 50%;
+  color: var(--bg);
+}
+.play-button:hover:not(:disabled) {
+  background: #fff6e8;
+}
+.play-button svg {
+  fill: currentColor;
+}
+.player-time {
+  font-family: var(--mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.player-time span {
+  color: var(--muted);
+}
+
+/* Markers sit in a row just above the position slider; both span the same width. */
+.player-scrub {
+  display: grid;
+  gap: 2px;
+}
+.player-markers {
+  position: relative;
+  height: 22px;
+  margin: 0 7px; /* the slider thumb's centre never reaches the outer 7 px */
+}
+.player-marker {
+  position: absolute;
+  top: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  transform: translateX(-50%);
+  background: var(--acc);
+  border: 2px solid var(--s1);
+  border-radius: 50%;
+  color: var(--on-acc);
+  font-size: 11px;
+  font-weight: 700;
+}
+.player-marker:hover:not(:disabled) {
+  border-color: var(--text);
+}
+.player-range {
+  --progress: 0%;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  appearance: none;
+}
+.player-range::-webkit-slider-runnable-track {
+  height: 4px;
+  background: linear-gradient(to right, var(--acc) var(--progress), var(--s3) var(--progress));
+  border-radius: 4px;
+}
+.player-range::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  background: var(--text);
+  border: 0;
+  border-radius: 50%;
+  appearance: none;
+}
+.player-range::-moz-range-track {
+  height: 4px;
+  background: linear-gradient(to right, var(--acc) var(--progress), var(--s3) var(--progress));
+  border-radius: 4px;
+}
+.player-range::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  background: var(--text);
+  border: 0;
+  border-radius: 50%;
+}
+
+.mini-timeline {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 11px;
+}
+.lane-name {
+  color: var(--muted);
+}
+.lane {
+  position: relative;
+  height: 16px;
+}
+.lane span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 3px;
+  border-radius: 4px;
+}
+.lane-cuts span {
+  background: var(--line2);
+  border-right: 3px solid var(--s1); /* the gap between two pieces of the cut */
+}
+.lane-inserts span {
+  overflow: hidden;
+  padding-left: 4px;
+  background: var(--acc);
+  color: var(--on-acc);
+  font-family: var(--mono);
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lane-inserts span:nth-child(even) {
+  background: var(--text2);
+}
+.lane-captions {
+  height: 10px;
+}
+.lane-captions span {
+  background: var(--s3);
+  border-radius: 3px;
+}
+
+.player-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.player-keys {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.player-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
+.player-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+}
+.player-error {
+  color: var(--acc);
 }
 
 .brief-form {

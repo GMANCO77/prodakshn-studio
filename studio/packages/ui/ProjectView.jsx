@@ -7,8 +7,9 @@ const briefLimit = 4000
 const longTitle = 60 // characters; longer titles get a smaller heading so the header stays compact
 
 // The project screen: header, the five-step path, and the «Превью и правки» / «Задание» tabs.
-// `children` is the content of «Превью и правки»; `actions` are the Studio handlers, already wrapped in run().
-export function ProjectView({ project, versions, selected, titleOf, data, bridge, busy, actions, revisionMap, children }) {
+// `children` is the content of «Превью и правки»; `actions` are the Studio handlers, already wrapped in run();
+// `details` is versionDetails() of the selected version.
+export function ProjectView({ project, versions, selected, titleOf, details, bridge, busy, actions, revisionMap, children }) {
   const [tab, setTab] = useState('review')
   const [tabProject, setTabProject] = useState(project.id)
   if (tabProject !== project.id) {
@@ -18,19 +19,24 @@ export function ProjectView({ project, versions, selected, titleOf, data, bridge
   const reviewPanel = useRef(null)
   const ids = useId()
 
-  const own = item => item.revision_id === selected?.id
-  const artifact = data.artifacts.find(item => own(item) && item.profile === 'preview')
-  const final = data.artifacts.find(item => own(item) && item.profile === 'final')
-  const finalJob = data.jobs.find(item => own(item) && item.profile === 'final')
-  const notes = data.comments.filter(own)
+  const { artifact, final, finalJob, notes } = details
   const steps = projectSteps({ project, selected, preview: artifact, final, finalJob, notes })
   const [head, tail] = splitTitle(project.title)
-  const eyebrow = (revisionMap?.styleId ?? 'без стиля') + ' · ' + (artifact ? clock(artifact.duration_ms) : 'нет превью')
+  const eyebrow = (revisionMap?.styleId || 'без стиля') + ' · ' + (artifact ? clock(artifact.duration_ms) : 'нет превью')
 
   function choose(name) {
     // Both panels stay mounted (the brief keeps its draft), so stop the preview from playing out of sight.
     if (name !== 'review') reviewPanel.current?.querySelectorAll('video').forEach(video => video.pause())
     setTab(name)
+  }
+  // ←/→ move between tabs. preventDefault tells the player's shortcuts to leave this key alone.
+  function tabKey(event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const index = tabs.findIndex(([key]) => key === tab)
+    const [next] = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
+    choose(next)
+    document.getElementById(ids + next + '-tab')?.focus()
   }
 
   return <section className="project-view">
@@ -71,7 +77,8 @@ export function ProjectView({ project, versions, selected, titleOf, data, bridge
 
     <div className="project-tabs" role="tablist" aria-label="Разделы проекта">
       {tabs.map(([key, label]) => <button key={key} id={ids + key + '-tab'} role="tab" aria-selected={tab === key}
-        aria-controls={ids + key + '-panel'} onClick={() => choose(key)}>{label}</button>)}
+        aria-controls={ids + key + '-panel'} tabIndex={tab === key ? 0 : -1} onKeyDown={tabKey}
+        onClick={() => choose(key)}>{label}</button>)}
     </div>
     <div className="project-panel" id={ids + 'review-panel'} role="tabpanel" aria-labelledby={ids + 'review-tab'}
       hidden={tab !== 'review'} ref={reviewPanel}>{children}</div>
