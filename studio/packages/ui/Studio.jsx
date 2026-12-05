@@ -42,6 +42,7 @@ export function Studio() {
   const stateGeneration = useRef(0)
   const playerControl = useRef(null) // { seek(ms) } from the Player
   const commentRef = useRef(null)
+  const reviewControl = useRef(null) // { focusComment() } from the ReviewPanel
   const [loadedMap, setLoadedMap] = useState(null)
 
   function setLogin(next) {
@@ -354,12 +355,12 @@ export function Studio() {
           <Player playback={playback} artifact={artifact} preview={preview} final={final} finalJob={finalJob}
             status={details.status} selected={selected} titleOf={titleOf} revisionMap={revisionMap} notes={notes}
             queuedHint={queuedHint} rebuildButton={rebuildButton} bridge={bridge} onTime={setPlayerTime}
-            controlRef={playerControl} commentRef={commentRef} busy={busy}
+            controlRef={playerControl} onCommentKey={() => reviewControl.current?.focusComment() ?? false} busy={busy}
             onBuildPreview={() => actions.build('preview')} onExport={() => actions.build('final')}
             onVideoError={() => setError('Превью недоступно. Открой версию повторно или обнови страницу.')} />
           <ReviewPanel project={project} versions={versions} selected={selected} titleOf={titleOf} notes={notes}
             artifact={artifact} playerTime={playerTime} note={note} setNote={setNote} busy={busy} commentRef={commentRef}
-            onComment={actions.addComment} onSeek={ms => playerControl.current?.seek(ms)} data={data} />
+            controlRef={reviewControl} onComment={actions.addComment} onSeek={ms => playerControl.current?.seek(ms)} data={data} />
         </div>
       </ProjectView>}
     </main>

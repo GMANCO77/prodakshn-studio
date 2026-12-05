@@ -1,11 +1,13 @@
-import { useId, useState } from 'react'
+import { useId, useImperativeHandle, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { timecode, versionStatus } from './model.mjs'
 import { clock, date, projectHref, StatusBadge, Tabs } from './parts.jsx'
 
 // The right column of the project screen: «Правки» (comments of the selected version and the field for a new one)
 // and «Версии» (history of the project). Clicking a comment's timecode calls onSeek(ms); the player moves there.
+// `controlRef.current.focusComment()` opens «Правки» and focuses the comment field (the C key); false if there is none.
 export function ReviewPanel({ project, versions, selected, titleOf, notes, artifact, playerTime, note, setNote, busy,
-  commentRef, onComment, onSeek, data }) {
+  commentRef, controlRef, onComment, onSeek, data }) {
   const [tab, setTab] = useState('notes')
   const [tabProject, setTabProject] = useState(project.id)
   if (tabProject !== project.id) {
@@ -13,6 +15,14 @@ export function ReviewPanel({ project, versions, selected, titleOf, notes, artif
     setTab('notes')
   }
   const ids = useId()
+  useImperativeHandle(controlRef, () => ({
+    focusComment() {
+      if (!commentRef.current) return false // the field exists only once the preview is built
+      flushSync(() => setTab('notes')) // show the panel now, a hidden field cannot take focus
+      commentRef.current.focus()
+      return true
+    },
+  }))
   const tabs = [
     { key: 'notes', label: 'Правки ' + notes.length },
     { key: 'versions', label: 'Версии ' + versions.length },

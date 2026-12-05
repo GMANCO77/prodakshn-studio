@@ -10,7 +10,7 @@ const lanePosition = item => ({ left: item.left + '%', width: item.width + '%' }
 // keyboard shortcuts, and the build / export buttons. Without a preview it shows the build state instead.
 // `controlRef.current.seek(ms)` moves the video from outside (the comment cards of the review panel).
 export function Player({ playback, artifact, preview, final, finalJob, status, selected, titleOf, revisionMap, notes,
-  queuedHint, rebuildButton, bridge, onTime, controlRef, commentRef, busy, onBuildPreview, onExport, onVideoError }) {
+  queuedHint, rebuildButton, bridge, onTime, controlRef, onCommentKey, busy, onBuildPreview, onExport, onVideoError }) {
   const root = useRef(null)
   const playerRef = useRef(null)
   const [time, setTime] = useState(0)
@@ -60,10 +60,8 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
       dialogOpen: Boolean(document.querySelector('dialog[open]')) })
     if (!action) return
     if (action.type === 'comment') {
-      // No field (no preview yet) or it sits on a hidden tab («Версии»): leave the key alone.
-      if (!commentRef.current || commentRef.current.closest('[hidden]')) return
-      event.preventDefault()
-      commentRef.current.focus()
+      // onCommentKey opens the comment field and says whether there was one; without it (no preview) the key stays.
+      if (onCommentKey?.()) event.preventDefault()
       return
     }
     const video = playerRef.current
