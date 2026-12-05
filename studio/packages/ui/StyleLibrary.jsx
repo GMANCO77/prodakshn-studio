@@ -31,7 +31,7 @@ function LibraryContent({ library, canApply, onApply }) {
       <input type="search" value={query} onChange={event => setQuery(event.target.value)}
         placeholder="Карта, переход или V08" />
     </label>
-    {matches.every(group => !group.entries.length) && <p role="status">Приёмов по этому запросу нет.</p>}
+    <p className="live-region" role="status">{matches.every(group => !group.entries.length) ? 'Приёмов по этому запросу нет.' : ''}</p>
     {matches.map(group => group.entries.length > 0 && <section key={group.title}>
       <h4>{group.title}</h4>
       <ul className="style-techniques">{group.entries.map(entry => {
