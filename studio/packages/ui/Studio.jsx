@@ -322,7 +322,6 @@ export function Studio() {
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
           <button className="cream-button" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</button>
         </form>}
-      {bridge && configuration && <ApiKeyForm busy={busy} run={run} />}
       {bridge && !configuration && <button className="text-button" onClick={() => setConfiguration(true)}>Изменить адрес студии</button>}
     </div>
   </div>
@@ -370,24 +369,6 @@ export function Studio() {
     {presetDialog && <PresetDialog {...presetDialog} busy={busy} error={presetError} pickImage={bridge?.pickStyleImage}
       readRevision={id => http('revisions/' + id)} onClose={() => setPresetDialog(null)} onSubmit={applyPreset} />}
   </div>
-}
-
-function ApiKeyForm({ busy, run }) {
-  const [saved, setSaved] = useState(null)
-  const [key, setKey] = useState('')
-  useEffect(() => { bridge.hasApiKey().then(setSaved).catch(() => setSaved(false)) }, [])
-  return <form className="api-key" onSubmit={event => {
-    event.preventDefault()
-    run(async () => { await bridge.setApiKey(key); setKey(''); setSaved(true) })
-  }}>
-    <label>Ключ Anthropic API<input type="password" autoComplete="off" value={key} onChange={event => setKey(event.target.value)}
-      placeholder="sk-ant-…" /></label>
-    <p className="muted" role="status">{saved === null ? 'Проверяем ключ…' : saved ? 'Ключ сохранён' : 'Ключ не задан'}</p>
-    <div className="actions">
-      <button disabled={busy || !key.trim()}>Сохранить ключ</button>
-      <button type="button" disabled={busy || !saved} onClick={() => run(async () => { await bridge.clearApiKey(); setSaved(false) })}>Удалить ключ</button>
-    </div>
-  </form>
 }
 
 function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit }) {

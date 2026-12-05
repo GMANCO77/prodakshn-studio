@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { claudeSettings, guideMarkdown, launcherCmd, launcherScript } from '../apps/desktop/draft-files.mjs'
+import { guideMarkdown, launcherCmd, launcherScript } from '../apps/desktop/draft-files.mjs'
 
 const exe = 'C:\\Program Files\\Продакшн Студио\\prodakshn-studio.exe'
 const cli = 'C:\\Users\\Автор\\AppData\\Roaming\\Продакшн Студио\\drafts\\x\\.studio\\cli.cjs'
@@ -14,7 +14,7 @@ test('the launcher runs the Studio executable as Node with forward slashes and C
   assert.ok(script.includes('"$@"'))
 })
 
-test('the Windows launcher works from cmd, where Claude Code runs apiKeyHelper', () => {
+test('the Windows launcher works from cmd and PowerShell', () => {
   const script = launcherCmd(exe)
   assert.match(script, /^@echo off\r\n/)
   assert.match(script, /chcp 65001/)
@@ -25,13 +25,6 @@ test('the Windows launcher works from cmd, where Claude Code runs apiKeyHelper',
 test('a path with a double quote is refused rather than breaking the shell line', () => {
   assert.throws(() => launcherScript('/Applications/a"b', '/tmp/cli.cjs'))
   assert.throws(() => launcherCmd('C:\\a"b.exe'))
-  assert.throws(() => claudeSettings('/a"b/studio'))
-})
-
-test('Claude Code gets the key from the launcher', () => {
-  assert.deepEqual(claudeSettings('/a b/studio'), { apiKeyHelper: '"/a b/studio" api-key' })
-  assert.equal(claudeSettings('C:\\Users\\Автор\\x\\.studio\\studio.cmd').apiKeyHelper,
-    '"C:\\Users\\Автор\\x\\.studio\\studio.cmd" api-key')
 })
 
 test('the draft guide is short and only about studio commands', () => {

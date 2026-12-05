@@ -21,7 +21,7 @@ const workers = [
   { engineReleaseId: 'b'.repeat(40), lastSeen: '2026-12-02T10:00:00Z' }
 ]
 
-async function setup({ card = draft, brief = 'Субтитры снизу, стиль VOX', key = null, api } = {}) {
+async function setup({ card = draft, brief = 'Субтитры снизу, стиль VOX', api } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'studio-commands-'))
   const draftDir = join(root, 'draft')
   const mediaRoot = join(root, 'media')
@@ -39,7 +39,7 @@ async function setup({ card = draft, brief = 'Субтитры снизу, ст�
     }
     throw new Error('unexpected ' + path)
   })
-  const run = createCommands({ draftDir, mediaRoot, projectId, api: fakeApi, apiKey: () => key })
+  const run = createCommands({ draftDir, mediaRoot, projectId, api: fakeApi })
   const readDraft = async () => JSON.parse(await readFile(join(draftDir, 'studio-revision.json'), 'utf8'))
   return { root, draftDir, mediaRoot, run, posts, readDraft, done: () => rm(root, { recursive: true, force: true }) }
 }
@@ -154,7 +154,7 @@ test('brief prints the project task and the draft summary', async () => {
   } finally { await e.done() }
 })
 
-test('files lists the shared folder and api-key needs a saved key', async () => {
+test('files lists the shared folder and the old api-key command is gone', async () => {
   const s = await setup()
   try {
     await writeFile(join(s.mediaRoot, 'Клиенты', 'анна', 'фото 1.jpg'), 'x')
@@ -163,11 +163,9 @@ test('files lists the shared folder and api-key needs a saved key', async () => 
     assert.match(text, /Клиенты\/анна\/фото 1\.jpg · изображение · 0,0 МБ/)
     assert.doesNotMatch(text, /скрытый/)
     await assert.rejects(s.run('files', ['../']), CommandError)
-    await assert.rejects(s.run('api-key', []), error => error instanceof CommandError && /Настройки/.test(error.message))
+    await assert.rejects(s.run('api-key', []), error => error instanceof CommandError && /Неизвестная команда/.test(error.message))
     await assert.rejects(s.run('нет-такой', []), CommandError)
   } finally { await s.done() }
-  const k = await setup({ key: 'sk-ant-test' })
-  try { assert.equal(await k.run('api-key', []), 'sk-ant-test') } finally { await k.done() }
 })
 
 test('parallel add-file calls on one draft keep every file', async () => {
@@ -176,7 +174,7 @@ test('parallel add-file calls on one draft keep every file', async () => {
     const names = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg']
     for (const name of names) await writeFile(join(s.mediaRoot, name), 'фото ' + name)
     const runs = names.map(name => createCommands({ draftDir: s.draftDir, mediaRoot: s.mediaRoot, projectId,
-      api: async () => ({}), apiKey: () => null }))
+      api: async () => ({}) }))
     await Promise.all(names.map((name, index) => runs[index]('add-file', [name])))
     const paths = (await s.readDraft()).assets.map(asset => asset.path)
     for (const name of names) assert.ok(paths.includes(name), name)

@@ -223,12 +223,6 @@ button:disabled {
 .sign-in .text-button {
   margin-top: 13px;
 }
-.sign-in .api-key {
-  gap: 12px;
-  margin-top: 26px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line);
-}
 
 /* Loading and «Корзина» */
 .trash-view,

@@ -6,9 +6,13 @@ import { randomUUID } from 'node:crypto'
 // На Mac проверяем Claude Code в интерактивной оболочке: nvm и ~/.local/bin часто прописаны только в ~/.zshrc.
 export const macClaudeProbe = ['/bin/zsh', ['-lic', 'command -v claude']]
 
-// Ключ Claude Code получает сам через apiKeyHelper; модели читать его командой или из session.json незачем.
-const denied = ['Bash(./.studio/studio api-key*)', 'Bash(.studio/studio api-key*)', 'Bash(*studio.cmd api-key*)',
-  'Bash(*studio api-key*)', 'Read(./.studio/session.json)']
+// Ключ Anthropic программа не хранит: Claude Code работает со своим входом или ключом, как в обычном терминале.
+// Токен канала в session.json модели читать незачем.
+const denied = ['Read(./.studio/session.json)']
+// Так выглядели правила и apiKeyHelper прежних версий; при обновлении черновика их убираем.
+const legacyDenied = ['Bash(./.studio/studio api-key*)', 'Bash(.studio/studio api-key*)', 'Bash(*studio.cmd api-key*)',
+  'Bash(*studio api-key*)']
+const legacyHelper = /\.studio[\\/]studio(?:\.cmd)?" api-key$/
 const uuidPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 function quoted(path) {
   if (typeof path !== 'string' || !path || /["\r\n]/.test(path)) throw new Error('Неподходящий путь к программе.')
@@ -21,23 +25,19 @@ export function launcherScript(nodeLike, cliPath) {
   return '#!/bin/sh\nELECTRON_RUN_AS_NODE=1 exec ' + quoted(forward(nodeLike)) + ' ' + quoted(forward(cliPath)) + ' "$@"\n'
 }
 
-// Для Windows: apiKeyHelper Claude Code запускает через cmd, а PowerShell тоже понимает .cmd.
+// Для Windows: команды в cmd и PowerShell.
 export function launcherCmd(nodeLike) {
   return ['@echo off', 'chcp 65001 >nul', 'setlocal', 'set ELECTRON_RUN_AS_NODE=1',
     quoted(nodeLike) + ' "%~dp0cli.cjs" %*', ''].join('\r\n')
 }
 
-export function claudeSettings(launcherPath) {
-  return { apiKeyHelper: quoted(launcherPath) + ' api-key' }
-}
-
-// Разрешения, которые человек уже выдал Claude в этой папке, сохраняются.
-export function mergeClaudeSettings(current, launcherPath) {
-  const base = current && typeof current === 'object' && !Array.isArray(current) ? current : {}
+// Разрешения и настройки, которые человек уже выдал Claude в этой папке, сохраняются.
+export function mergeClaudeSettings(current) {
+  const base = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {}
+  if (typeof base.apiKeyHelper === 'string' && legacyHelper.test(base.apiKeyHelper)) delete base.apiKeyHelper
   const permissions = base.permissions && typeof base.permissions === 'object' && !Array.isArray(base.permissions) ? base.permissions : {}
-  const deny = Array.isArray(permissions.deny) ? permissions.deny : []
-  return { ...base, ...claudeSettings(launcherPath),
-    permissions: { ...permissions, deny: [...deny, ...denied.filter(rule => !deny.includes(rule))] } }
+  const deny = (Array.isArray(permissions.deny) ? permissions.deny : []).filter(rule => !legacyDenied.includes(rule))
+  return { ...base, permissions: { ...permissions, deny: [...deny, ...denied.filter(rule => !deny.includes(rule))] } }
 }
 
 async function writeQuietly(file, text) {
@@ -50,7 +50,7 @@ async function writeQuietly(file, text) {
   }
 }
 
-// Всё, что нужно Claude Code в папке черновика: памятка, клиент команд, сессия канала, обёртки и ключ через apiKeyHelper.
+// Всё, что нужно Claude Code в папке черновика: памятка, клиент команд, сессия канала и обёртки.
 export async function writeClaudeFiles(directory, { projectId, port, token, execPath, platform, cliText }) {
   const tools = join(directory, '.studio')
   await mkdir(tools, { recursive: true })
@@ -61,14 +61,10 @@ export async function writeClaudeFiles(directory, { projectId, port, token, exec
   const launcher = join(tools, 'studio')
   await writeQuietly(launcher, launcherScript(execPath, join(tools, 'cli.cjs')))
   await chmod(launcher, 0o755)
-  let helper = launcher
-  if (platform === 'win32') {
-    helper = join(tools, 'studio.cmd')
-    await writeQuietly(helper, launcherCmd(execPath))
-  }
+  if (platform === 'win32') await writeQuietly(join(tools, 'studio.cmd'), launcherCmd(execPath))
   const local = join(directory, '.claude', 'settings.local.json')
   const current = await readFile(local, 'utf8').then(text => JSON.parse(text), () => ({}))
-  await writeQuietly(local, JSON.stringify(mergeClaudeSettings(current, helper), null, 2) + '\n')
+  await writeQuietly(local, JSON.stringify(mergeClaudeSettings(current), null, 2) + '\n')
 }
 
 // После перезапуска программы у канала новый порт и токен, а после обновления — новый путь к программе.

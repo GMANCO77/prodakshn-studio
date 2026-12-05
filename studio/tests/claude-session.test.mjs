@@ -24,17 +24,26 @@ test('signing out or a 401 stops commands from using the old session', () => {
   assert.equal(signIn.header(), null)
 })
 
-test('the draft settings keep saved permissions and forbid reading the key from inside Claude', () => {
-  const merged = mergeClaudeSettings({ permissions: { allow: ['Bash(ls)'], deny: ['Read(secret)'] }, model: 'x' }, '/d/.studio/studio')
-  assert.equal(merged.apiKeyHelper, '"/d/.studio/studio" api-key')
+test('the draft settings keep saved permissions, set no key and hide the channel token', () => {
+  const merged = mergeClaudeSettings({ permissions: { allow: ['Bash(ls)'], deny: ['Read(secret)'] }, model: 'x' })
+  assert.equal('apiKeyHelper' in merged, false)
   assert.equal(merged.model, 'x')
   assert.deepEqual(merged.permissions.allow, ['Bash(ls)'])
   assert.ok(merged.permissions.deny.includes('Read(secret)'))
-  assert.ok(merged.permissions.deny.some(rule => rule.startsWith('Bash(') && rule.includes('api-key')))
   assert.ok(merged.permissions.deny.includes('Read(./.studio/session.json)'))
-  const again = mergeClaudeSettings(merged, '/d/.studio/studio')
+  const again = mergeClaudeSettings(merged)
   assert.equal(again.permissions.deny.length, merged.permissions.deny.length)
-  assert.ok(mergeClaudeSettings(null, '/d/.studio/studio').permissions.deny.length > 0)
+  assert.deepEqual(mergeClaudeSettings(null).permissions.deny, ['Read(./.studio/session.json)'])
+})
+
+test('a draft from the old version loses the Studio key helper but keeps one set by the person', () => {
+  const old = { apiKeyHelper: '"C:\\Users\\Автор\\x\\.studio\\studio.cmd" api-key',
+    permissions: { deny: ['Bash(./.studio/studio api-key*)', 'Bash(*studio.cmd api-key*)', 'Read(./.studio/session.json)', 'Read(secret)'] } }
+  const cleaned = mergeClaudeSettings(old)
+  assert.equal('apiKeyHelper' in cleaned, false)
+  assert.deepEqual(cleaned.permissions.deny, ['Read(./.studio/session.json)', 'Read(secret)'])
+  assert.equal('apiKeyHelper' in mergeClaudeSettings({ apiKeyHelper: '"/d/.studio/studio" api-key' }), false)
+  assert.equal(mergeClaudeSettings({ apiKeyHelper: 'my-vault get anthropic' }).apiKeyHelper, 'my-vault get anthropic')
 })
 
 test('after a restart every existing draft gets the new channel and launcher', async () => {
@@ -55,12 +64,12 @@ test('after a restart every existing draft gets the new channel and launcher', a
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
-test('on Windows the key helper points to the cmd launcher', async () => {
+test('on Windows the draft gets the cmd launcher and no key helper', async () => {
   const root = await mkdtemp(join(tmpdir(), 'studio-settings-'))
   try {
     await writeClaudeFiles(root, { projectId: projectA, port: 1, token: 'c'.repeat(64), execPath: 'C:/s.exe', platform: 'win32', cliText: '' })
     const settings = JSON.parse(await readFile(join(root, '.claude', 'settings.local.json'), 'utf8'))
-    assert.match(settings.apiKeyHelper, /studio\.cmd" api-key$/)
+    assert.equal('apiKeyHelper' in settings, false)
     assert.match(await readFile(join(root, '.studio', 'studio.cmd'), 'utf8'), /cli\.cjs/)
     assert.match(await readFile(join(root, 'CLAUDE.md'), 'utf8'), /studio brief/)
   } finally { await rm(root, { recursive: true, force: true }) }

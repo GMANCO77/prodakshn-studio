@@ -67,7 +67,7 @@ function serial(key, task) {
   return next
 }
 
-export function createCommands({ draftDir, mediaRoot, projectId, api, apiKey }) {
+export function createCommands({ draftDir, mediaRoot, projectId, api }) {
   async function draft() {
     try {
       const value = await readObject(draftDir, 'studio-revision.json', true)
@@ -231,12 +231,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, apiKey }) 
     },
     brief, transcript, files, build,
     'add-file': addFile,
-    check: async () => explainRevision(await draft()).text,
-    'api-key': async () => {
-      const key = apiKey()
-      if (!key) throw new CommandError('Ключ Anthropic не задан. Открой Studio → Настройки → «Ключ Anthropic API».')
-      return key
-    }
+    check: async () => explainRevision(await draft()).text
   }
   return async function runCommand(name, args = []) {
     const command = Object.hasOwn(commands, name) ? commands[name] : null

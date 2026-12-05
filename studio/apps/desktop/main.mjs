@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
@@ -170,25 +170,6 @@ async function studioApi(path, init = {}) {
   if (!response.ok) throw new CommandError(typeof data.error === 'string' ? data.error : 'Студия не ответила.')
   return data
 }
-function anthropicKey() {
-  if (typeof settings.anthropicKey !== 'string' || !settings.anthropicKey) return null
-  try {
-    return safeStorage.decryptString(Buffer.from(settings.anthropicKey, 'base64'))
-  } catch {
-    return null
-  }
-}
-bind('set-api-key', async key => {
-  if (typeof key !== 'string' || !/^sk-ant-[A-Za-z0-9_-]{20,200}$/.test(key.trim())) throw new Error('Это не похоже на ключ Anthropic API.')
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('Система не даёт зашифровать ключ.')
-  await remember({ anthropicKey: safeStorage.encryptString(key.trim()).toString('base64') })
-  return true
-})
-bind('has-api-key', () => Boolean(settings.anthropicKey))
-bind('clear-api-key', async () => {
-  await remember({ anthropicKey: undefined })
-  return true
-})
 let loopback = null
 function commandChannel() {
   loopback ??= startLoopback(async (projectId, name, args) => {
@@ -197,7 +178,7 @@ function commandChannel() {
     }
     const media = typeof settings.media === 'string' ? settings.media : null
     const commands = createCommands({ draftDir: await draftFolder(projectId), mediaRoot: media, projectId: projectId.toLowerCase(),
-      api: studioApi, apiKey: anthropicKey })
+      api: studioApi })
     return commands(name, args)
   }).catch(error => {
     loopback = null
@@ -308,6 +289,8 @@ if (!handleWindowsInstaller()) {
       const saved = JSON.parse(await readFile(stateFile(), 'utf8'))
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) settings = saved
     } catch {}
+    // Ключ Anthropic прежних версий больше не нужен: Claude Code работает со своим входом.
+    if ('anthropicKey' in settings) await remember({ anthropicKey: undefined }).catch(() => {})
     show()
     startCommandChannel().catch(error => console.error('Studio command channel failed:', error?.message))
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) show() })

@@ -1,7 +1,7 @@
 {
   "name": "@studio/desktop",
   "private": true,
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Продакшн Студио desktop",
   "type": "module",
   "main": "main.mjs",
