@@ -6,7 +6,10 @@ const uid = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const engine = 'c'.repeat(40)
 
 const review = uid(1), building = uid(2), final = uid(3), empty = uid(4), long = uid(5)
-const rev = (project, n) => uid(project.slice(-3) * 10 + n) // distinct ids per project
+// Revision ids live in their own id range ('9000-...'): one per (project number, version number).
+const projectNumber = new Map([[review, 1], [building, 2], [final, 3], [empty, 4], [long, 5]])
+const rev = (project, n) => '00000000-0000-4000-9000-' + String(projectNumber.get(project) * 100 + n).padStart(12, '0')
+let nextProject = 100 // counter for projects created through the API; never reused
 
 const state = {
   displayName: 'Автор',
@@ -50,6 +53,23 @@ const state = {
   stylesEnabled: true
 }
 
+// Same shape as apps/web/server/style-library.mjs (what StyleLibrary.jsx reads: vox, demo, cases).
+const link = path => 'https://example.com/' + path
+const entry = (id, title, component) => ({ id, title, component, frame: link('frames/' + id + '.jpg') })
+const styleLibrary = {
+  vox: {
+    rules: link('vox/STYLE.md'), library: link('vox/library.md'), reference: link('vox/reference.md'), assets: link('vox/assets.md'),
+    demos: ['vox-templates.mp4', 'vox-kit-3.mp4'],
+    groups: [
+      { title: 'Вставки', entries: [entry('V06', 'Цифра, дата', 'BigNumber'), entry('V08', 'Карта: где это', 'PaperMap, RegionFill, MapPin'),
+        entry('V09', 'Линия времени', 'TimelineBar, Odometer')] },
+      { title: 'Переходы', entries: [entry('T01', 'Вход через рваную бумагу', 'TearReveal'), entry('T02', 'Поиск фокуса', 'FocusHunt')] }
+    ]
+  },
+  demo: { rules: link('demo/STYLE.md'), storyboard: link('demo/storyboard.md') },
+  cases: [{ title: 'Demo', description: 'Первое пробное превью' }, { title: 'Demo v2', description: 'Пробный монтаж с превью' }]
+}
+
 // 47 s of speech: two segments of 20 s and 27 s.
 const revisionBody = id => ({
   schemaVersion: 1,
@@ -89,7 +109,7 @@ async function handle(req, res, path) {
     const workers = [{ name: 'Mac редактора', lastSeen: new Date().toISOString(), engineReleaseId: engine }]
     return send(res, { ...state, workers })
   }
-  if (path === 'styles/library') return send(res, { styles: [] })
+  if (path === 'styles/library') return send(res, styleLibrary)
   if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './presets/vox-big-number.mp4' })
   const revisionRoute = /^revisions\/([^/]+)$/.exec(path)
   if (revisionRoute && method === 'GET') return send(res, { revision: revisionBody(revisionRoute[1]) })
@@ -103,7 +123,7 @@ async function handle(req, res, path) {
   }
   if (path === 'projects' && method === 'POST') {
     const data = await readBody(req)
-    const project = { id: uid(100 + state.projects.length), title: String(data.title ?? '').trim(), brief: '' }
+    const project = { id: uid(nextProject++), title: String(data.title ?? '').trim(), brief: '' }
     state.projects.unshift(project)
     return send(res, { id: project.id, title: project.title }, 201)
   }
