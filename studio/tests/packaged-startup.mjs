@@ -166,6 +166,13 @@ try {
   await hasText('Адрес студии')
   assert.equal(await action(() => Boolean(document.querySelector('[role="alert"]'))), false,
     'Getting the desktop configuration must succeed')
+  // The UI ships its own fonts. They must load under file://; a stale UI without them fails here.
+  const fonts = await until('document.fonts.ready', () => action(() => document.fonts.status === 'loaded' && {
+    check: document.fonts.check('14px "Golos Text"'),
+    loaded: [...document.fonts].some(face => face.family.replace(/["']/g, '') === 'Golos Text' && face.status === 'loaded')
+  }))
+  assert.ok(fonts.check && fonts.loaded,
+    'Bundled font "Golos Text" is missing or did not load in the packaged UI: ' + JSON.stringify(fonts))
   await submit({ address: origin })
   await hasText('Войти в студию')
   assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { repo, server: origin })
