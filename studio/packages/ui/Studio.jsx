@@ -3,8 +3,9 @@ import { currentEngine, withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
 import { stages } from './model.mjs'
-import { Brand, catalogHref, clock, date, icon, icons, onlineWorkers } from './parts.jsx'
+import { Brand, clock, date, icon, icons, onlineWorkers } from './parts.jsx'
 import { ProjectsHome } from './ProjectsHome.jsx'
+import { ProjectView } from './ProjectView.jsx'
 import { Sidebar } from './Sidebar.jsx'
 
 const bridge = globalThis.studioDesktop
@@ -126,15 +127,16 @@ export function Studio() {
   }, [Boolean(session), origin])
 
   // Routes: '' or '#/' — all projects; '#/<id>[/<rev>]' — project; '#/trash'; '#/presets[/<id>[/<rev>]]'.
-  const view = path[0] === 'trash' ? 'trash' : path[0] === 'presets' ? 'presets' : path[0] ? 'project' : 'home'
-  const showingCatalog = view === 'presets'
+  const route = path[0] === 'trash' ? 'trash' : path[0] === 'presets' ? 'presets' : path[0] ? 'project' : 'home'
+  const showingCatalog = route === 'presets'
   const trash = data.trash ?? []
-  const projectId = showingCatalog ? path[1] : view === 'project' ? path[0] : undefined
+  const projectId = showingCatalog ? path[1] : route === 'project' ? path[0] : undefined
   const project = projectId ? data.projects.find(item => item.id === projectId) : undefined
+  // Once projects have loaded, an unknown '#/<id>' is the home page everywhere (main and sidebar).
+  const view = route === 'project' && !project && sync !== 'loading' ? 'home' : route
   const versions = data.revisions.filter(item => item.project_id === project?.id)
   const selected = showingCatalog && path[2] ? versions.find(item => item.id === path[2]) :
     versions.find(item => item.id === path[1]) ?? versions[0]
-  const catalogLink = catalogHref(project?.id, selected?.id)
   const artifact = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'preview')
   const final = data.artifacts.find(item => item.revision_id === selected?.id && item.profile === 'final')
   const jobs = data.jobs.filter(item => item.revision_id === selected?.id)
@@ -227,6 +229,31 @@ export function Studio() {
     setMessage('Задание отправлено.')
     await refreshStudio().catch(() => {})
   }
+  async function addSource() {
+    const engine = currentEngine(data.workers)
+    if (!engine) withCurrentEngine({}, data.workers)
+    await bridge.addSource(project.id, engine); setMessage('Исходник добавлен. Открой Claude Code для правок или отправь черновик на сборку.')
+  }
+  async function importMap(file) {
+    if (file.size > 256000) throw new Error('Монтажная карта слишком большая.')
+    await saveVersion(JSON.parse(await file.text()))
+  }
+  async function saveBrief(text) {
+    await http('projects/' + project.id + '/brief', { method: 'POST', body: { brief: text } })
+    setMessage('Задание сохранено.')
+    await refreshStudio().catch(() => {})
+  }
+  function openSettings() { showProjectDialog('rename') }
+  const actions = {
+    openClaude: () => run(openClaude),
+    saveVersion: () => run(() => saveVersion()),
+    addSource: () => run(addSource),
+    importMap: file => run(() => importMap(file)),
+    build: profile => run(() => build(profile)),
+    rebuild: () => run(rebuild),
+    saveBrief: text => run(() => saveBrief(text)),
+    openSettings,
+  }
   function titleOf(item) { return 'Версия ' + (versions.length - versions.indexOf(item)) }
 
   function openPreset(preset) {
@@ -305,23 +332,9 @@ export function Studio() {
               onClick={() => updateProject('restore', item)}>Восстановить</button>
           </li>)}</ul>}
       </section> : !project ? <ProjectsHome data={data} query={query} sync={sync} busy={busy}
-        onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())} /> : <>
-        <section className="project-top"><div className="project-heading">
-          <div><h1>{project.title}</h1><p>{selected ? titleOf(selected) + ' / ' + selected.author_name : 'Версий пока нет'}</p></div>
-          <button className="project-settings" disabled={busy} onClick={() => showProjectDialog('rename')}>Настройки проекта</button>
-        </div>
-          <div className="actions">{selected && <a className="button" href={catalogLink}>Добавить пресет</a>}{bridge ?
-            <>{!selected && <button disabled={busy} onClick={() => run(async () => {
-                const engine = currentEngine(data.workers)
-                if (!engine) withCurrentEngine({}, data.workers)
-                await bridge.addSource(project.id, engine); setMessage('Исходник добавлен. Открой Claude Code для правок или отправь черновик на сборку.')
-              })}>Добавить исходник</button>}
-              <button disabled={busy} onClick={() => run(openClaude)}>Открыть в Claude Code</button>
-              <button className="primary" disabled={busy} onClick={() => run(() => saveVersion())}>Сохранить версию и собрать</button></> :
-            <label className="button upload">Импортировать карту<input type="file" accept=".json,application/json" onChange={event => {
-              const file = event.currentTarget.files[0]; event.currentTarget.value = ''
-              if (file) run(async () => { if (file.size > 256000) throw new Error('Монтажная карта слишком большая.'); await saveVersion(JSON.parse(await file.text())) })
-            }} /></label>}</div></section>
+        onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())} /> :
+      <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} data={data} bridge={bridge}
+        busy={busy} actions={actions}>
         <div className="workspace">
           <section className="screen">
             <div className="screen-header"><span>Превью</span><span>{preview ? stages[preview.phase ?? preview.state] : 'Не собрано'}</span></div>
@@ -346,11 +359,6 @@ export function Studio() {
             {finalJob?.error && <p className="notice error">{finalJob.error}</p>}
           </section>
           <aside className="editor-side">
-            <BriefForm key={project.id} initial={project.brief ?? ''} busy={busy} onSave={text => run(async () => {
-              await http('projects/' + project.id + '/brief', { method: 'POST', body: { brief: text } })
-              setMessage('Задание сохранено.')
-              await refreshStudio().catch(() => {})
-            })} />
             <section className="versions"><h2>Версии</h2>{versions.length === 0 && <p className="muted">Здесь будет история монтажа.</p>}
               {versions.map(item => <a key={item.id} href={destination(project.id, item.id)}
                 className={item.id === selected?.id ? 'chosen' : ''}><b>{titleOf(item)}</b><span>{item.author_name} · {date(item.created_at)}</span></a>)}</section>
@@ -367,7 +375,7 @@ export function Studio() {
                 <p className="muted">Комментарии откроются после сборки превью.</p>}</section>
           </aside>
         </div>
-      </>}
+      </ProjectView>}
     </main>
     {projectDialog && <ProjectDialog key={projectDialog.kind} {...projectDialog} busy={busy} error={projectError}
       onClose={() => setProjectDialog(null)} onTrash={() => showProjectDialog('trash')}
@@ -393,15 +401,6 @@ function ApiKeyForm({ busy, run }) {
       <button type="button" disabled={busy || !saved} onClick={() => run(async () => { await bridge.clearApiKey(); setSaved(false) })}>Удалить ключ</button>
     </div>
   </form>
-}
-
-function BriefForm({ initial, busy, onSave }) {
-  const [text, setText] = useState(initial)
-  return <section className="brief"><form onSubmit={event => { event.preventDefault(); onSave(text) }}>
-    <label><h2>Задание для Claude</h2><textarea maxLength={4000} rows={4} value={text} onChange={event => setText(event.target.value)}
-      placeholder="Что хочет клиент: стиль, где титры, какие приёмы и на каких секундах." /></label>
-    <button disabled={busy || text === initial}>Сохранить задание</button>
-  </form></section>
 }
 
 function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit }) {
