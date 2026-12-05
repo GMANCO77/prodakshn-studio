@@ -16,8 +16,10 @@ begin
     raise exception 'Outsider archived project';
   exception when insufficient_privilege then null;
   end;
+  -- Отдельными командами: стабильная studio_state видит снимок на начало команды, без записи из той же команды.
   if (public.studio_set_brief(m1, project, E'Субтитры снизу,\nстиль VOX')->>'brief') <> E'Субтитры снизу,\nстиль VOX'
-    or public.studio_state(m2) #>> '{projects,0,brief}' is distinct from E'Субтитры снизу,\nстиль VOX'
+    then raise exception 'Project brief was not saved'; end if;
+  if public.studio_state(m2) #>> '{projects,0,brief}' is distinct from E'Субтитры снизу,\nстиль VOX'
     then raise exception 'Project brief was not shared'; end if;
   begin
     perform public.studio_set_brief(outsider, project, 'чужое');
