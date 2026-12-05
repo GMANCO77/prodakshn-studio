@@ -3,10 +3,11 @@ import { currentEngine, withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
 import { versionDetails } from './model.mjs'
-import { Brand, clock, date, onlineWorkers } from './parts.jsx'
+import { Brand, date, onlineWorkers, projectHref } from './parts.jsx'
 import { Player } from './Player.jsx'
 import { ProjectsHome } from './ProjectsHome.jsx'
 import { ProjectView } from './ProjectView.jsx'
+import { ReviewPanel } from './ReviewPanel.jsx'
 import { Sidebar } from './Sidebar.jsx'
 
 const bridge = globalThis.studioDesktop
@@ -14,9 +15,6 @@ const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [],
 
 function readSession() {
   try { return JSON.parse(sessionStorage.getItem('prodakshn-studio-session') ?? 'null') } catch { return null }
-}
-function destination(project, version) {
-  return '#/' + project + (version ? '/' + version : '')
 }
 
 export function Studio() {
@@ -42,7 +40,7 @@ export function Studio() {
   const [sync, setSync] = useState('loading')
   const [query, setQuery] = useState('')
   const stateGeneration = useRef(0)
-  const player = useRef(null)
+  const playerControl = useRef(null) // { seek(ms) } from the Player
   const commentRef = useRef(null)
   const [loadedMap, setLoadedMap] = useState(null)
 
@@ -172,7 +170,7 @@ export function Studio() {
     return () => { current = false }
   }, [selected?.id, origin])
 
-  function select(projectId, rev) { location.hash = destination(projectId, rev) }
+  function select(projectId, rev) { location.hash = projectHref(projectId, rev) }
 
   function showProjectDialog(kind) {
     setProjectError('')
@@ -247,6 +245,11 @@ export function Studio() {
     if (file.size > 256000) throw new Error('Монтажная карта слишком большая.')
     await saveVersion(JSON.parse(await file.text()))
   }
+  async function addComment() {
+    await http('revisions/' + selected.id + '/comments', { method: 'POST', body: { timeMs: playerTime, text: note } })
+    setNote('')
+    await refreshStudio().catch(() => {})
+  }
   async function saveBrief(text) {
     await http('projects/' + project.id + '/brief', { method: 'POST', body: { brief: text } })
     setMessage('Задание сохранено.')
@@ -261,6 +264,7 @@ export function Studio() {
     build: profile => run(() => build(profile)),
     rebuild: () => run(rebuild),
     saveBrief: text => run(() => saveBrief(text)),
+    addComment: () => run(addComment),
     openSettings,
   }
   const rebuildButton = wrongEngine &&
@@ -350,25 +354,12 @@ export function Studio() {
           <Player playback={playback} artifact={artifact} preview={preview} final={final} finalJob={finalJob}
             status={details.status} selected={selected} titleOf={titleOf} revisionMap={revisionMap} notes={notes}
             queuedHint={queuedHint} rebuildButton={rebuildButton} bridge={bridge} onTime={setPlayerTime}
-            playerRef={player} commentRef={commentRef} busy={busy}
+            controlRef={playerControl} commentRef={commentRef} busy={busy}
             onBuildPreview={() => actions.build('preview')} onExport={() => actions.build('final')}
             onVideoError={() => setError('Превью недоступно. Открой версию повторно или обнови страницу.')} />
-          <aside className="editor-side">
-            <section className="versions"><h2>Версии</h2>{versions.length === 0 && <p className="muted">Здесь будет история монтажа.</p>}
-              {versions.map(item => <a key={item.id} href={destination(project.id, item.id)}
-                className={item.id === selected?.id ? 'chosen' : ''}><b>{titleOf(item)}</b><span>{item.author_name} · {date(item.created_at)}</span></a>)}</section>
-            <section className="feedback"><h2>Комментарии <span>{notes.length}</span></h2>
-              {notes.map(item => <article key={item.id}><button className="time" onClick={() => {
-                if (player.current) player.current.currentTime = item.time_ms / 1000
-              }}>{clock(item.time_ms)}</button><div><b>{item.author_name}</b><p>{item.text}</p></div></article>)}
-              {artifact ? <form onSubmit={event => { event.preventDefault(); run(async () => {
-                await http('revisions/' + selected.id + '/comments', { method: 'POST', body: { timeMs: playerTime, text: note } })
-                setNote(''); await refreshStudio().catch(() => {})
-              }) }}><label>Комментарий на {clock(playerTime)}<textarea ref={commentRef} required maxLength={1000} rows={2} value={note}
-                onChange={event => setNote(event.target.value)} placeholder="Что нужно поправить?" /></label>
-              <button disabled={busy || !note.trim()}>Добавить</button></form> :
-                <p className="muted">Комментарии откроются после сборки превью.</p>}</section>
-          </aside>
+          <ReviewPanel project={project} versions={versions} selected={selected} titleOf={titleOf} notes={notes}
+            artifact={artifact} playerTime={playerTime} note={note} setNote={setNote} busy={busy} commentRef={commentRef}
+            onComment={actions.addComment} onSeek={ms => playerControl.current?.seek(ms)} data={data} />
         </div>
       </ProjectView>}
     </main>

@@ -27,6 +27,26 @@ export const onlineWorkers = workers => workers.filter(worker => Date.now() - Da
 
 export const catalogHref = (projectId, revisionId) =>
   '#/presets' + (projectId ? '/' + projectId : '') + (projectId && revisionId ? '/' + revisionId : '')
+export const projectHref = (projectId, revisionId) => '#/' + projectId + (revisionId ? '/' + revisionId : '')
+
+// A tab list: only the chosen tab is in the Tab order, ←/→ move between tabs.
+// preventDefault() tells the player's shortcuts to leave the arrow alone.
+// Tab `key` gets the id `<id><key>-tab` and controls the panel `<id><key>-panel`.
+export function Tabs({ id, label, tabs, current, onChoose, className }) {
+  function keyDown(event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    const index = tabs.findIndex(tab => tab.key === current)
+    const { key } = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
+    onChoose(key)
+    document.getElementById(id + key + '-tab')?.focus()
+  }
+  return <div className={className} role="tablist" aria-label={label}>
+    {tabs.map(tab => <button key={tab.key} type="button" id={id + tab.key + '-tab'} role="tab"
+      aria-selected={current === tab.key} aria-controls={id + tab.key + '-panel'} tabIndex={current === tab.key ? 0 : -1}
+      onKeyDown={keyDown} onClick={() => onChoose(tab.key)}>{tab.label}</button>)}
+  </div>
+}
 
 export function Brand() {
   return <div className="brand">Production <span>Studio</span></div>

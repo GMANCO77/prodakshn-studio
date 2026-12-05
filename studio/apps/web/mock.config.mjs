@@ -46,8 +46,10 @@ const state = {
     { id: 'art-long', revision_id: rev(long, 1), profile: 'preview', duration_ms: 38000 }
   ],
   comments: [
-    { id: 'c1', revision_id: rev(review, 3), time_ms: 12000, author_name: 'Анна', text: 'Цифру можно крупнее и подержать на секунду дольше.' },
-    { id: 'c2', revision_id: rev(review, 3), time_ms: 31500, author_name: 'Автор', text: 'Тут пауза затянута, подрежь.' }
+    { id: 'c1', revision_id: rev(review, 3), time_ms: 12000, author_name: 'Анна', created_at: ago(10),
+      text: 'Цифру можно крупнее и подержать на секунду дольше.' },
+    { id: 'c2', revision_id: rev(review, 3), time_ms: 31500, author_name: 'Автор', created_at: ago(8),
+      text: 'Тут пауза затянута, подрежь.' }
   ],
   presetsEnabled: true,
   stylesEnabled: true
@@ -117,7 +119,7 @@ async function handle(req, res, path) {
   if (commentRoute && method === 'POST') {
     const data = await readBody(req)
     const comment = { id: 'c' + (state.comments.length + 1), revision_id: commentRoute[1], time_ms: data.timeMs,
-      author_name: state.displayName, text: data.text }
+      author_name: state.displayName, created_at: new Date().toISOString(), text: data.text }
     state.comments.push(comment)
     return send(res, comment, 201)
   }

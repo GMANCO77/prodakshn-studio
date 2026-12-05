@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from 'react'
 import { projectSteps, splitTitle } from './model.mjs'
-import { catalogHref, clock, icon, icons } from './parts.jsx'
+import { catalogHref, clock, icon, icons, Tabs } from './parts.jsx'
 
-const tabs = [['review', 'Превью и правки'], ['brief', 'Задание']]
+const tabs = [{ key: 'review', label: 'Превью и правки' }, { key: 'brief', label: 'Задание' }]
 const briefLimit = 4000
 const longTitle = 60 // characters; longer titles get a smaller heading so the header stays compact
 
@@ -28,15 +28,6 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
     // Both panels stay mounted (the brief keeps its draft), so stop the preview from playing out of sight.
     if (name !== 'review') reviewPanel.current?.querySelectorAll('video').forEach(video => video.pause())
     setTab(name)
-  }
-  // ←/→ move between tabs. preventDefault tells the player's shortcuts to leave this key alone.
-  function tabKey(event) {
-    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-    event.preventDefault()
-    const index = tabs.findIndex(([key]) => key === tab)
-    const [next] = tabs[(index + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
-    choose(next)
-    document.getElementById(ids + next + '-tab')?.focus()
   }
 
   return <section className="project-view">
@@ -75,11 +66,7 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
       </li>)}
     </ol>
 
-    <div className="project-tabs" role="tablist" aria-label="Разделы проекта">
-      {tabs.map(([key, label]) => <button key={key} id={ids + key + '-tab'} role="tab" aria-selected={tab === key}
-        aria-controls={ids + key + '-panel'} tabIndex={tab === key ? 0 : -1} onKeyDown={tabKey}
-        onClick={() => choose(key)}>{label}</button>)}
-    </div>
+    <Tabs className="project-tabs" id={ids} label="Разделы проекта" tabs={tabs} current={tab} onChoose={choose} />
     <div className="project-panel" id={ids + 'review-panel'} role="tabpanel" aria-labelledby={ids + 'review-tab'}
       hidden={tab !== 'review'} ref={reviewPanel}>{children}</div>
     <div className="project-panel" id={ids + 'brief-panel'} role="tabpanel" aria-labelledby={ids + 'brief-tab'}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { commentMarkers, hotkey, stages, timecode, timelineLanes } from './model.mjs'
 import { clock, icon, icons, StatusBadge } from './parts.jsx'
 
@@ -8,9 +8,11 @@ const lanePosition = item => ({ left: item.left + '%', width: item.width + '%' }
 
 // The preview of the selected version: video with its own controls, comment markers, the cut at a glance,
 // keyboard shortcuts, and the build / export buttons. Without a preview it shows the build state instead.
+// `controlRef.current.seek(ms)` moves the video from outside (the comment cards of the review panel).
 export function Player({ playback, artifact, preview, final, finalJob, status, selected, titleOf, revisionMap, notes,
-  queuedHint, rebuildButton, bridge, onTime, playerRef, commentRef, busy, onBuildPreview, onExport, onVideoError }) {
+  queuedHint, rebuildButton, bridge, onTime, controlRef, commentRef, busy, onBuildPreview, onExport, onVideoError }) {
   const root = useRef(null)
+  const playerRef = useRef(null)
   const [time, setTime] = useState(0)
   const [videoDuration, setVideoDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -34,11 +36,12 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
   }
   function seek(ms) {
     const video = playerRef.current
-    if (!video) return
-    const end = Number.isFinite(video.duration) ? video.duration * 1000 : Infinity
+    if (!video || !Number.isFinite(ms)) return // a comment without time_ms must not throw
+    const end = Number.isFinite(video.duration) ? video.duration * 1000 : (durationMs || Infinity)
     video.currentTime = Math.min(Math.max(0, ms), end) / 1000
     report(video)
   }
+  useImperativeHandle(controlRef, () => ({ seek }))
   function toggle() {
     const video = playerRef.current
     if (!video) return
@@ -57,7 +60,8 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
       dialogOpen: Boolean(document.querySelector('dialog[open]')) })
     if (!action) return
     if (action.type === 'comment') {
-      if (!commentRef.current) return
+      // No field (no preview yet) or it sits on a hidden tab («Версии»): leave the key alone.
+      if (!commentRef.current || commentRef.current.closest('[hidden]')) return
       event.preventDefault()
       commentRef.current.focus()
       return
@@ -128,7 +132,8 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
               aria-label={['Комментарий', marker.author, clock(marker.timeMs)].filter(Boolean).join(' ')}
               onClick={() => seek(marker.timeMs)}><span aria-hidden="true">{marker.initial}</span></button>)}
           </div>
-          <input type="range" className="player-range" aria-label="Позиция" min={0} max={durationMs / 1000} step={frame}
+          <input type="range" className="player-range" aria-label="Позиция" aria-valuetext={timecode(time)}
+            min={0} max={durationMs / 1000} step={frame}
             value={Math.min(time, durationMs) / 1000} style={{ '--progress': progress + '%' }}
             onChange={event => seek(Number(event.currentTarget.value) * 1000)} />
         </div>
