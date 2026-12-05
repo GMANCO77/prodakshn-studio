@@ -36,9 +36,10 @@ export function ProjectsHome({ data, query, sync, busy, onCreate, onRetry }) {
         onClick={() => setFilter(key)}>{label} · {summary[key]}</button>)}
       <button className="accent-button" disabled={busy} onClick={onCreate}>{icon(icons.add, 16)}Новый проект</button>
     </div>
-    {shown.length === 0 ? <p className="home-none" role="status">{!query.trim() ? 'Таких проектов сейчас нет.' :
+    <p className="home-none live-region" role="status">{shown.length > 0 ? '' : !query.trim() ? 'Таких проектов сейчас нет.' :
       (filter === 'all' ? 'Ничего не нашлось' : 'С этим фильтром ничего не нашлось') +
-      ' по запросу «' + query.trim() + '».'}</p> :
+      ' по запросу «' + query.trim() + '».'}</p>
+    {shown.length > 0 &&
       <div className="project-grid">{shown.map(project => <ProjectCard key={project.id} project={project} data={data} />)}</div>}
   </section>
 }

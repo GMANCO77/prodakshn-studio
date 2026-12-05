@@ -310,7 +310,7 @@ export function Studio() {
         const url = new FormData(event.currentTarget).get('address')
         run(async () => { const value = await bridge.setServer(url); setLogin(null); setOrigin(value); setConfiguration(false) })
       }}><label>Адрес студии<input name="address" type="url" placeholder="https://studio.example" defaultValue={origin ?? ''} required /></label>
-        <button className="primary" disabled={busy}>Подключить</button>
+        <button className="cream-button" disabled={busy}>Подключить</button>
         {session && <button type="button" className="text-button" onClick={() => setConfiguration(false)}>Назад к проектам</button>}</form> :
         <form onSubmit={event => {
           event.preventDefault()
@@ -320,7 +320,7 @@ export function Studio() {
         }}>
           <label>Почта<input name="email" type="email" autoComplete="username" required /></label>
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
-          <button className="primary" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</button>
+          <button className="cream-button" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</button>
         </form>}
       {bridge && configuration && <ApiKeyForm busy={busy} run={run} />}
       {bridge && !configuration && <button className="text-button" onClick={() => setConfiguration(true)}>Изменить адрес студии</button>}
@@ -334,7 +334,7 @@ export function Studio() {
       onSignOut={() => { bridge?.signOut().catch(() => {}); setLogin(null) }} />
     <main>
       {error && <p className="notice error" role="alert">{error}</p>}
-      {message && <p className="notice" role="status">{message}</p>}
+      <div className="live-region" role="status">{message && <p className="notice">{message}</p>}</div>
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} readLibrary={() => http('styles/library')} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
@@ -422,7 +422,7 @@ function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit 
       <div className="dialog-actions">
         {kind === 'rename' && <button className="text-button danger-link" type="button" disabled={busy} onClick={onTrash}>Удалить проект…</button>}
         <button className="dialog-cancel" type="button" disabled={busy} data-dialog-focus={removing ? '' : undefined} onClick={onClose}>Отмена</button>
-        <button className={removing ? 'danger-button' : 'primary'} type="submit" disabled={busy}>
+        <button className={removing ? 'danger-button' : 'cream-button'} type="submit" disabled={busy}>
           {removing ? 'Переместить в корзину' : creating ? 'Создать' : 'Сохранить название'}
         </button>
       </div>

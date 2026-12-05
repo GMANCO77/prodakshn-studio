@@ -41,7 +41,7 @@ export function Sidebar({ data, current, sync, query, setQuery, busy, onCreate, 
         </a>
       })}
     </nav>
-    {query.trim() && projects.length === 0 && <p className="sidebar-none" role="status">Ничего не найдено</p>}
+    <p className="sidebar-none live-region" role="status">{query.trim() && projects.length === 0 ? 'Ничего не найдено' : ''}</p>
     <button className="sidebar-new" disabled={busy} onClick={onCreate}>{icon(icons.add, 16)}Новый проект</button>
     <div className="sidebar-foot">
       <div className="machine">
