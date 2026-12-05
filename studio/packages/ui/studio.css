@@ -1147,6 +1147,7 @@ button:disabled {
 .step-number {
   font-family: var(--mono);
   font-size: 11px;
+  font-weight: 500; /* Martian Mono ships 400 and 500 only */
 }
 .project-steps .step-done {
   background: var(--s1);
@@ -1381,7 +1382,12 @@ button:disabled {
   display: grid;
   place-items: center;
   aspect-ratio: 16 / 9;
+  max-height: 65vh; /* the controls stay on screen; the video keeps its own proportions (object-fit) and stays centred */
   background: var(--bg);
+}
+.player-frame:fullscreen {
+  max-height: none;
+  aspect-ratio: auto;
 }
 .player-frame video {
   width: 100%;
@@ -1468,6 +1474,25 @@ button:disabled {
 }
 .player-time span {
   color: var(--muted);
+}
+.player-tools {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.player-icon-button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  color: var(--text);
+}
+.player-icon-button:hover:not(:disabled) {
+  border-color: var(--text2);
+}
+.player-icon-button[aria-pressed="true"] {
+  background: var(--text);
+  border-color: var(--text);
+  color: var(--bg);
 }
 
 /* Markers sit in a row just above the position slider; both span the same width. */

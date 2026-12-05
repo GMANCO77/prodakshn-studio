@@ -123,12 +123,14 @@ export function timelineLanes(revision) {
     offset += (end - start) * 1000
     return { left, width: percent((end - start) * 1000 / durationMs * 100) }
   })
+  // Events anchored to the source video have no fixed place on the edited timeline, so they are not drawn.
+  const onTimeline = item => item.anchor !== 'source'
   const lane = item => ({ left: percent(item.startMs / durationMs * 100), width: percent((item.endMs - item.startMs) / durationMs * 100) })
   return {
     durationMs, cuts,
-    inserts: (revision.inserts ?? []).map(item => ({ ...lane(item),
+    inserts: (revision.inserts ?? []).filter(onTimeline).map(item => ({ ...lane(item),
       label: findTechnique(item.presetId)?.code ?? findPreset(item.presetId)?.title ?? 'Вставка' })),
-    captions: (revision.captions ?? []).map(lane),
+    captions: (revision.captions ?? []).filter(onTimeline).map(lane),
   }
 }
 
@@ -149,5 +151,7 @@ export function hotkey({ key, shiftKey, ctrlKey, metaKey, altKey, targetTag, edi
   if (key === 'ArrowLeft' || key === 'ArrowRight')
     return { type: 'seek', deltaMs: (key === 'ArrowLeft' ? -1 : 1) * (shiftKey ? 1000 : 33) }
   if (['c', 'C', 'с', 'С'].includes(key)) return { type: 'comment' }
+  if (['f', 'F', 'а', 'А'].includes(key)) return { type: 'fullscreen' }
+  if (['m', 'M', 'ь', 'Ь'].includes(key)) return { type: 'mute' }
   return null
 }

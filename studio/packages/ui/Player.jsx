@@ -3,7 +3,7 @@ import { commentMarkers, hotkey, stages, timecode, timelineLanes } from './model
 import { clock, icon, icons, StatusBadge } from './parts.jsx'
 
 const frame = 1 / 30 // seconds: one step of the position slider
-const keysHint = 'Пробел — пауза · ← → — кадр · Shift — секунда · C — комментарий'
+const keysHint = 'Пробел — пауза · ← → — кадр · Shift — секунда · C — комментарий · F — во весь экран · M — звук'
 const lanePosition = item => ({ left: item.left + '%', width: item.width + '%' })
 
 // The preview of the selected version: video with its own controls, comment markers, the cut at a glance,
@@ -12,7 +12,10 @@ const lanePosition = item => ({ left: item.left + '%', width: item.width + '%' }
 export function Player({ playback, artifact, preview, final, finalJob, status, selected, titleOf, revisionMap, notes,
   queuedHint, rebuildButton, bridge, onTime, controlRef, onCommentKey, busy, onBuildPreview, onExport, onVideoError }) {
   const root = useRef(null)
+  const frameRef = useRef(null)
   const playerRef = useRef(null)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [muted, setMuted] = useState(false)
   const [time, setTime] = useState(0)
   const [videoDuration, setVideoDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
@@ -41,13 +44,32 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
     video.currentTime = Math.min(Math.max(0, ms), end) / 1000
     report(video)
   }
-  useImperativeHandle(controlRef, () => ({ seek }))
+  // Called from outside (a comment's timecode): when the review panel sits under the player, bring the player into view.
+  useImperativeHandle(controlRef, () => ({
+    seek(ms) {
+      root.current?.scrollIntoView({ block: 'nearest' })
+      seek(ms)
+    },
+  }))
   function toggle() {
     const video = playerRef.current
     if (!video) return
     if (video.paused || video.ended) video.play().catch(() => {})
     else video.pause()
   }
+  function toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
+    else frameRef.current?.requestFullscreen().catch(() => {})
+  }
+  function toggleMute() {
+    const video = playerRef.current
+    if (video) video.muted = !video.muted
+  }
+  useEffect(() => {
+    const change = () => setFullscreen(Boolean(frameRef.current) && document.fullscreenElement === frameRef.current)
+    document.addEventListener('fullscreenchange', change)
+    return () => document.removeEventListener('fullscreenchange', change)
+  }, [])
 
   // The window listener always calls the latest handler, so it sees current props.
   const keydown = useRef(null)
@@ -68,6 +90,8 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
     if (!video) return
     event.preventDefault()
     if (action.type === 'toggle') { if (!event.repeat) toggle() }
+    else if (action.type === 'fullscreen') { if (!event.repeat) toggleFullscreen() }
+    else if (action.type === 'mute') { if (!event.repeat) toggleMute() }
     else seek(video.currentTime * 1000 + action.deltaMs)
   }
   useEffect(() => {
@@ -94,7 +118,7 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
   }
 
   return <section className="player" aria-label="Плеер" ref={root}>
-    <div className="player-frame">
+    <div className="player-frame" ref={frameRef}>
       {playback ? <video ref={playerRef} src={playback} preload="metadata" playsInline onClick={toggle}
         onPlay={() => setPlaying(true)}
         onPause={event => { setPlaying(false); report(event.currentTarget) }}
@@ -102,6 +126,7 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
         onTimeUpdate={event => report(event.currentTarget)}
         onSeeked={event => report(event.currentTarget)}
         onLoadedMetadata={readDuration} onDurationChange={readDuration}
+        onVolumeChange={event => setMuted(event.currentTarget.muted)}
         onError={onVideoError} /> :
         <div className="monitor-empty">{icon(icons.film, 34)}
           <strong>{artifact ? 'Загружаем превью' : preview ? stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
@@ -122,6 +147,13 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
           <button type="button" className="play-button" aria-label={playing ? 'Пауза' : 'Воспроизвести'} onClick={toggle}>
             {icon(playing ? icons.pause : icons.play, 16)}</button>
           <span className="player-time">{timecode(time)} <span>/ {timecode(durationMs)}</span></span>
+          <div className="player-tools">
+            <button type="button" className="player-icon-button" aria-label="Без звука" title="Без звука" aria-pressed={muted}
+              onClick={toggleMute}>{icon(muted ? icons.soundOff : icons.sound, 18)}</button>
+            <button type="button" className="player-icon-button" aria-label={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+              title={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+              onClick={toggleFullscreen}>{icon(fullscreen ? icons.shrink : icons.expand, 18)}</button>
+          </div>
         </div>
         <div className="player-scrub">
           <div className="player-markers">

@@ -13,7 +13,11 @@ export const icons = {
   check: 'M5 12.5l4.5 4.5L19 7',
   settings: 'M4 7h9m4 0h3M4 17h3m4 0h9M15 5v4M9 15v4',
   play: 'M8 5.5v13l10.5-6.5z',
-  pause: 'M7 5h3v14H7zM14 5h3v14h-3z'
+  pause: 'M7 5h3v14H7zM14 5h3v14h-3z',
+  sound: 'M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
+  soundOff: 'M4 9h4l5-4v14l-5-4H4zM17 9.5l5 5M22 9.5l-5 5',
+  expand: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  shrink: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'
 }
 
 export const clock = ms => {

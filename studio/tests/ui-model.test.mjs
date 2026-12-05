@@ -155,6 +155,25 @@ test('hotkeys never fire while typing or in a dialog', () => {
     assert.equal(hotkey(e), null)
 })
 
+test('F toggles fullscreen and M toggles sound, on Latin and Cyrillic layouts, with the same guards', () => {
+  for (const key of ['f', 'F', 'а', 'А']) assert.deepEqual(hotkey({ key, targetTag: 'DIV' }), { type: 'fullscreen' })
+  for (const key of ['m', 'M', 'ь', 'Ь']) assert.deepEqual(hotkey({ key, targetTag: 'DIV' }), { type: 'mute' })
+  for (const key of ['f', 'а', 'm', 'ь']) {
+    for (const e of [{ targetTag: 'TEXTAREA' }, { targetTag: 'INPUT' }, { targetTag: 'SELECT' }, { targetTag: 'DIV', editable: true },
+      { targetTag: 'DIV', dialogOpen: true }, { targetTag: 'DIV', ctrlKey: true }, { targetTag: 'DIV', metaKey: true },
+      { targetTag: 'DIV', altKey: true }])
+      assert.equal(hotkey({ key, ...e }), null, key + ' ' + JSON.stringify(e))
+  }
+})
+
+test('timeline lanes skip inserts and captions anchored to the source', () => {
+  const lanes = timelineLanes({ cut: { segments: [{ start: 0, end: 4 }] },
+    inserts: [{ startMs: 0, endMs: 1000, anchor: 'source' }, { startMs: 1000, endMs: 2000, anchor: 'timeline' }],
+    captions: [{ startMs: 0, endMs: 1000, anchor: 'source' }, { startMs: 2000, endMs: 3000 }] })
+  assert.deepEqual(lanes.inserts.map(i => [i.left, i.width]), [[25, 25]])
+  assert.deepEqual(lanes.captions, [{ left: 50, width: 25 }])
+})
+
 test('timecode shows minutes, seconds and hundredths', () => {
   assert.equal(timecode(12080), '00:12.08')
   assert.equal(timecode(47000), '00:47.00')

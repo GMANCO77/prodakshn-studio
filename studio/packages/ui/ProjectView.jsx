@@ -22,7 +22,9 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
   const { artifact, final, finalJob, notes } = details
   const steps = projectSteps({ project, selected, preview: artifact, final, finalJob, notes })
   const [head, tail] = splitTitle(project.title)
-  const eyebrow = (revisionMap?.styleId || 'без стиля') + ' · ' + (artifact ? clock(artifact.duration_ms) : 'нет превью')
+  // The style is known only once the version's map has loaded; until then (or if it fails) the eyebrow leaves it out.
+  const style = revisionMap ? revisionMap.styleId || 'без стиля' : null
+  const eyebrow = [style, artifact ? clock(artifact.duration_ms) : 'нет превью'].filter(Boolean).join(' · ')
 
   function choose(name) {
     // Both panels stay mounted (the brief keeps its draft), so stop the preview from playing out of sight.
