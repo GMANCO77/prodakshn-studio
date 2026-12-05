@@ -39,16 +39,16 @@ const state = {
     { revision_id: rev(long, 1), profile: 'preview', state: 'succeeded' }
   ],
   artifacts: [
-    { id: 'art-review-3', revision_id: rev(review, 3), profile: 'preview', duration_ms: 47000 },
-    { id: 'art-review-2', revision_id: rev(review, 2), profile: 'preview', duration_ms: 52000 },
-    { id: 'art-final-prev', revision_id: rev(final, 2), profile: 'preview', duration_ms: 45000 },
+    { id: 'art-review-3', revision_id: rev(review, 3), profile: 'preview', duration_ms: 2800 },
+    { id: 'art-review-2', revision_id: rev(review, 2), profile: 'preview', duration_ms: 2800 },
+    { id: 'art-final-prev', revision_id: rev(final, 2), profile: 'preview', duration_ms: 2800 },
     { id: 'art-final', revision_id: rev(final, 2), profile: 'final', drive_id: '1AbCdEfGhIjKlMnOpQrStUvWxYz' },
-    { id: 'art-long', revision_id: rev(long, 1), profile: 'preview', duration_ms: 38000 }
+    { id: 'art-long', revision_id: rev(long, 1), profile: 'preview', duration_ms: 2800 }
   ],
   comments: [
-    { id: 'c1', revision_id: rev(review, 3), time_ms: 12000, author_name: 'Анна', created_at: ago(10),
+    { id: 'c1', revision_id: rev(review, 3), time_ms: 700, author_name: 'Анна', created_at: ago(10),
       text: 'Цифру можно крупнее и подержать на секунду дольше.' },
-    { id: 'c2', revision_id: rev(review, 3), time_ms: 31500, author_name: 'Автор', created_at: ago(8),
+    { id: 'c2', revision_id: rev(review, 3), time_ms: 1900, author_name: 'Автор', created_at: ago(8),
       text: 'Тут пауза затянута, подрежь.' }
   ],
   presetsEnabled: true,
@@ -72,22 +72,23 @@ const styleLibrary = {
   cases: [{ title: 'Demo', description: 'Первое пробное превью' }, { title: 'Demo v2', description: 'Пробный монтаж с превью' }]
 }
 
-// 47 s of speech: two segments of 20 s and 27 s.
+// The mock preview (presets/vox-big-number.mp4) is 2.8 s long, so the map fits in 2.8 s too:
+// two pieces of 1.2 s and 1.6 s, and the comments above sit inside the video.
 const revisionBody = id => ({
   schemaVersion: 1,
   projectId: state.revisions.find(item => item.id === id)?.project_id ?? review,
   parentRevisionId: null, engineReleaseId: engine, compositionId: 'studio-vox', styleId: 'vox',
   sourceAssetId: uid(900), transcriptAssetId: null,
   assets: [{ id: uid(900), path: 'source.mp4', sha256: 'a'.repeat(64), size: 1 }],
-  cut: { segments: [{ start: 0, end: 20 }, { start: 31, end: 58, note: 'убрана пауза' }], words_per_caption: 3, replacements: {} },
+  cut: { segments: [{ start: 0, end: 1.2 }, { start: 2, end: 3.6, note: 'убрана пауза' }], words_per_caption: 3, replacements: {} },
   captions: [
-    { startMs: 500, endMs: 3000, anchor: 'timeline', text: 'Всем привет' },
-    { startMs: 3000, endMs: 6500, anchor: 'timeline', text: 'Сегодня про рост подписчиков' },
-    { startMs: 22000, endMs: 26000, anchor: 'timeline', text: 'Втрое за три месяца' }
+    { startMs: 100, endMs: 900, anchor: 'timeline', text: 'Всем привет' },
+    { startMs: 900, endMs: 1700, anchor: 'timeline', text: 'Сегодня про рост подписчиков' },
+    { startMs: 1900, endMs: 2700, anchor: 'timeline', text: 'Втрое за три месяца' }
   ],
   inserts: [
-    { startMs: 12000, endMs: 15500, anchor: 'timeline', text: 'Цифра ×3', assetId: null, presetId: 'vox-v08' },
-    { startMs: 30000, endMs: 34000, anchor: 'timeline', text: 'Большая цифра', assetId: null, presetId: 'vox-big-number' }
+    { startMs: 500, endMs: 1300, anchor: 'timeline', text: 'Цифра ×3', assetId: null, presetId: 'vox-v08' },
+    { startMs: 1700, endMs: 2600, anchor: 'timeline', text: 'Большая цифра', assetId: null, presetId: 'vox-big-number' }
   ],
   audioCues: []
 })
