@@ -249,7 +249,7 @@ app.on('web-contents-created', (_event, contents) => {
       // Старые сборки ссылались на ветку разработки, новые — на main.
       const presetSource = link.hostname === 'github.com' &&
         ['/GMANCO77/prodakshn-studio/blob/main/', '/GMANCO77/prodakshn-studio/blob/feat/prodakshn-studio/'].some(prefix => link.pathname.startsWith(prefix))
-      if (link.protocol === 'https:' && (presetSource || ['drive.google.com', 'library.example.invalid'].includes(link.hostname))) {
+      if (link.protocol === 'https:' && (presetSource || ['drive.google.com', 'library.example.invalid', 'studio.example.invalid'].includes(link.hostname))) {
         shell.openExternal(link.toString()).catch(() => {})
       }
     } catch {}

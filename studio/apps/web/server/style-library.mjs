@@ -2,8 +2,8 @@ import { styleTechniques } from '../../../packages/contracts/style-techniques.mj
 
 const repository = 'https://github.com/GMANCO77/prodakshn-studio/blob/main/'
 const source = path => repository + encodeURI(path)
-// Кадр приёма в студии, собранный editor/scripts/studio-demos.mjs; ссылка на сайт открывается и в программе.
-const frame = code => 'https://library.example.invalid/techniques/' + code + '.jpg'
+// Кадр приёма в студии, собранный editor/scripts/studio-demos.mjs и лежащий на сайте студии (apps/web/public/techniques).
+const frame = code => 'https://studio.example.invalid/techniques/' + code + '.jpg'
 
 const techniques = styleTechniques.map(({ code, title, component }) => ({
   id: code, title, component,

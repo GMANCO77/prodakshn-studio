@@ -31,7 +31,7 @@ test('the style library keeps all original VOX entries behind studio sign-in', a
   assert.ok(demo.storyboard)
   // У каждого приёма — кадр, собранный движком студии (editor/scripts/studio-demos.mjs) и лежащий на сайте.
   for (const entry of vox.groups.flatMap(group => group.entries)) {
-    assert.equal(entry.frame, 'https://library.example.invalid/techniques/' + entry.id + '.jpg')
+    assert.equal(entry.frame, 'https://studio.example.invalid/techniques/' + entry.id + '.jpg')
     assert.ok(existsSync(new URL('../apps/web/public/techniques/' + entry.id + '.jpg', import.meta.url)), entry.id)
   }
   // Ссылки на правила и код — на основную ветку, а не на старую ветку разработки.
