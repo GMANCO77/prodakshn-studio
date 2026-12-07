@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { revision } from '../../packages/contracts/revision.mjs'
+import { engineRelease } from './engine-release.mjs'
 
 const [mediaRoot, projectId, draftPath, option] = process.argv.slice(2)
 if (!mediaRoot || !projectId || !draftPath || (option && option !== '--presets')) {
@@ -20,7 +21,7 @@ execFileSync(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-n', '-f', 'lavfi'
   '-c:v', 'libx264', '-c:a', 'aac', input])
 const bytes = await readFile(input)
 const assetId = randomUUID()
-const engineReleaseId = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+const engineReleaseId = engineRelease(process.cwd())
 const value = revision({ schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId, compositionId: 'studio-demo',
   sourceAssetId: assetId, assets: [{ id: assetId, path: 'studio-test/' + name,
     sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }],

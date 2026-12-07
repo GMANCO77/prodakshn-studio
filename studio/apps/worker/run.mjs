@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { revision, uuid } from '../../packages/contracts/revision.mjs'
+import { engineRelease } from './engine-release.mjs'
 
 function configuration(env) {
   const root = resolve(env.STUDIO_REPO_ROOT ?? process.cwd())
@@ -18,7 +19,7 @@ function configuration(env) {
   return {
     root, origin: url.origin, token: env.STUDIO_WORKER_TOKEN, media: resolve(env.STUDIO_MEDIA_ROOT),
     python: env.STUDIO_PYTHON ?? join(root, 'tools', 'venv', 'bin', 'python'),
-    engine: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+    engine: engineRelease(root),
     env
   }
 }

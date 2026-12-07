@@ -1,5 +1,6 @@
 {
   "framework": "vite",
+  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- ':/' ':(top,exclude)*.md' ':(top,exclude).obsidian' ':(top,exclude)Вложения'",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
