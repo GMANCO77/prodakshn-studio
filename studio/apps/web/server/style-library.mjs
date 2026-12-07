@@ -1,12 +1,13 @@
 import { styleTechniques } from '../../../packages/contracts/style-techniques.mjs'
 
-const repository = 'https://github.com/GMANCO77/prodakshn-studio/blob/feat/prodakshn-studio/'
+const repository = 'https://github.com/GMANCO77/prodakshn-studio/blob/main/'
 const source = path => repository + encodeURI(path)
-const frames = new Set(['V01', 'V02', 'V03', 'V04', 'V05', 'V06', 'V07', 'V08', 'V09', 'V10', 'V11', 'V12', 'V13', 'V14', 'V15', 'V16', 'T01', 'T03'])
+// Кадр приёма в студии, собранный editor/scripts/studio-demos.mjs; ссылка на сайт открывается и в программе.
+const frame = code => 'https://library.example.invalid/techniques/' + code + '.jpg'
 
 const techniques = styleTechniques.map(({ code, title, component }) => ({
   id: code, title, component,
-  frame: frames.has(code) ? source(`Стили/vox/библиотека/${code}.jpg`) : null
+  frame: frame(code)
 }))
 
 export const styleLibrary = {

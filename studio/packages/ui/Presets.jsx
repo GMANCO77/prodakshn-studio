@@ -5,7 +5,7 @@ import { styles } from '../contracts/style-techniques.mjs'
 import { StyleLibrary } from './StyleLibrary.jsx'
 
 const demoPath = file => import.meta.env.BASE_URL + 'presets/' + file
-const sourcePath = 'https://github.com/GMANCO77/prodakshn-studio/blob/feat/prodakshn-studio/'
+const sourcePath = 'https://github.com/GMANCO77/prodakshn-studio/blob/main/'
 const stylePath = sourcePath + encodeURI('Стили/vox/STYLE.md')
 
 function PresetRelations({ preset }) {

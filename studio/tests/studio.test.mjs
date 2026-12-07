@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import { revision, mediaPath, StudioError } from '../packages/contracts/revision.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
@@ -28,6 +29,15 @@ test('the style library keeps all original VOX entries behind studio sign-in', a
   assert.deepEqual(ids, styleTechniques.map(item => item.code))
   assert.equal(vox.demos.length, 7)
   assert.ok(demo.storyboard)
+  // У каждого приёма — кадр, собранный движком студии (editor/scripts/studio-demos.mjs) и лежащий на сайте.
+  for (const entry of vox.groups.flatMap(group => group.entries)) {
+    assert.equal(entry.frame, 'https://library.example.invalid/techniques/' + entry.id + '.jpg')
+    assert.ok(existsSync(new URL('../apps/web/public/techniques/' + entry.id + '.jpg', import.meta.url)), entry.id)
+  }
+  // Ссылки на правила и код — на основную ветку, а не на старую ветку разработки.
+  for (const href of [vox.rules, vox.library, vox.reference, vox.assets, demo.rules, demo.storyboard]) {
+    assert.ok(href.startsWith('https://github.com/GMANCO77/prodakshn-studio/blob/main/'), href)
+  }
 })
 
 test('whole-video styles and image techniques create compatible child revisions', async () => {

@@ -246,8 +246,9 @@ app.on('web-contents-created', (_event, contents) => {
   contents.setWindowOpenHandler(({ url }) => {
     try {
       const link = new URL(url)
+      // Старые сборки ссылались на ветку разработки, новые — на main.
       const presetSource = link.hostname === 'github.com' &&
-        link.pathname.startsWith('/GMANCO77/prodakshn-studio/blob/feat/prodakshn-studio/')
+        ['/GMANCO77/prodakshn-studio/blob/main/', '/GMANCO77/prodakshn-studio/blob/feat/prodakshn-studio/'].some(prefix => link.pathname.startsWith(prefix))
       if (link.protocol === 'https:' && (presetSource || ['drive.google.com', 'library.example.invalid'].includes(link.hostname))) {
         shell.openExternal(link.toString()).catch(() => {})
       }
