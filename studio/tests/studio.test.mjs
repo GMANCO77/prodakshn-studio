@@ -173,6 +173,29 @@ test('preset requests require access, a released engine and a valid timeline', a
   assert.equal((await dispatch(presetRequest(), denied, presetEnv)).status, 403)
 })
 
+test('quick inserts keep a chosen place; techniques and unknown places are rejected', () => {
+  const insert = { presetId: 'vox-big-number', text: '25%', startMs: 100, endMs: 1000 }
+  for (const placement of ['auto', 'top', 'bottom', 'left', 'right']) {
+    assert.equal(revision({ ...draft, inserts: [{ ...insert, placement }] }).inserts[0].placement, placement)
+  }
+  assert.equal('placement' in revision({ ...draft, inserts: [insert] }).inserts[0], false, 'без выбора — авто, поле не пишется')
+  for (const invalid of [{ placement: 'middle' }, { placement: 3 }, { presetId: 'vox-v08', placement: 'top' }, { presetId: undefined, placement: 'top' }]) {
+    assert.throws(() => revision({ ...draft, inserts: [{ ...insert, ...invalid }] }))
+  }
+})
+
+test('applying a quick preset passes the chosen place to the new version', async () => {
+  const saves = []
+  const store = { user: async () => ({ id: sourceId }), rpc: async (name, params) => {
+    if (name === 'studio_revision_body') return draft
+    saves.push(params)
+    return { revisionId: sourceId, jobId: projectId }
+  } }
+  assert.equal((await dispatch(presetRequest({ ...presetInput, placement: 'left' }), store, presetEnv)).status, 201)
+  assert.equal(saves[0].body.inserts.at(-1).placement, 'left')
+  assert.equal((await dispatch(presetRequest({ ...presetInput, operationId: sourceId, placement: 'middle' }), store, presetEnv)).status, 400)
+})
+
 test('manually imported insertions preserve known timeline presets and reject unsupported combinations', () => {
   const insert = { presetId: 'vox-torn-label', text: 'Центр города', startMs: 100, endMs: 1000 }
   assert.equal(revision({ ...draft, inserts: [insert] }).inserts[0].presetId, insert.presetId)

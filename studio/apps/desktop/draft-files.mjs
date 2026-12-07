@@ -123,6 +123,8 @@ export function guideMarkdown() {
 - \`captions\` — титры: \`startMs\`, \`endMs\` по монтажу, \`text\`.
 - Вставка приёма: \`presetId\` вида \`vox-v08\`, \`anchor\` \`timeline\`, \`startMs\`/\`endMs\` по монтажу,
   \`text\`, \`assetId\` null, \`parameters\` — по команде \`technique\`. Картинки в \`parameters\` — id из \`add-file\`.
+- Быстрая вставка (\`vox-big-number\`, \`vox-torn-label\`) — без \`parameters\`, место в \`placement\`: \`auto\` (где нет лица),
+  \`top\`, \`bottom\`, \`left\`, \`right\`.
 - \`audioCues\` — звуки: \`assetId\`, \`startMs\`, \`volume\` от 0 до 1.
 - Не меняй \`projectId\`, \`engineReleaseId\` и id ассетов.
 `

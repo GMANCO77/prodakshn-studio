@@ -64,6 +64,9 @@ export function timelineDurationMs(segments) {
   return Math.round(segments.reduce((sum, { start, end }) => sum + end - start, 0) * 1000)
 }
 
+// Место быстрой вставки: «Авто» — по лицу в кадре (ищет сборщик на Маке), остальное — ручной выбор.
+export const placements = ['auto', 'top', 'bottom', 'left', 'right']
+
 export const isImagePath = path => typeof path === 'string' && /\.(png|jpe?g|webp)$/i.test(path)
 
 function numeric(value, field, min, max) {
@@ -155,12 +158,16 @@ export function revision(value) {
     inserts: array(data.inserts ?? [], 'вставки', 80).map(value => {
       const event = checkTimeline(timed(value, 'вставка'), 'вставка')
       const assetId = value.assetId == null ? null : resolveAsset(value.assetId)
+      // Место быстрой вставки (верх / низ / слева / справа / авто по лицу) — только у быстрых пресетов.
+      if (value.placement !== undefined && (value.presetId === undefined || !findPreset(value.presetId) ||
+          !placements.includes(value.placement))) invalid('место вставки')
       if (value.presetId === undefined) return { ...event, assetId }
       const technique = findTechnique(value.presetId)
       if ((!findPreset(value.presetId) && !technique) || event.anchor !== 'timeline' || event.endMs > durationMs || assetId !== null) {
         invalid('вставка с пресетом')
       }
       return { ...event, assetId, presetId: value.presetId,
+        ...(value.placement === undefined ? {} : { placement: value.placement }),
         ...(technique ? { parameters: techniqueParameters(technique, value.parameters, assetIds) } : {}) }
     }),
     audioCues: array(data.audioCues ?? [], 'звук', 80).map(value => {

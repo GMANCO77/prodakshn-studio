@@ -19,7 +19,9 @@ export function catalogText(styleId) {
   const show = id => !styles.some(style => style.id === styleId) || styleId === id
   if (show('vox')) {
     blocks.push(['Быстрые вставки VOX (presetId · название · для чего · поле text):',
-      ...presets.map(preset => preset.id + ' · ' + preset.title + ' · ' + preset.use)].join('\n'))
+      ...presets.map(preset => preset.id + ' · ' + preset.title + ' · ' + preset.use),
+      'Место — поле placement: auto (по умолчанию, где нет лица), top, bottom, left, right. ' +
+      'Если человек сказал, что вставка закрыла лицо, — поставь место вручную.'].join('\n'))
     blocks.push(['Приёмы VOX (presetId = vox-<код>; подробно — команда technique <код>):',
       ...styleTechniques.map(item => item.code + ' · ' + item.title + ' · ' + item.use + ' · поля: ' + fieldsText(item.fields))].join('\n'))
   }

@@ -4,6 +4,10 @@ import { isImagePath, timelineDurationMs } from '../contracts/revision.mjs'
 import { styles } from '../contracts/style-techniques.mjs'
 import { StyleLibrary } from './StyleLibrary.jsx'
 
+// Место быстрой вставки; «Авто» — по лицу в кадре (ищет сборщик на Маке).
+const placementOptions = [['auto', 'Авто — не закрывать лицо'], ['top', 'Сверху'], ['bottom', 'Снизу, над субтитрами'],
+  ['left', 'Слева'], ['right', 'Справа']]
+
 const demoPath = file => import.meta.env.BASE_URL + 'presets/' + file
 const sourcePath = 'https://github.com/GMANCO77/prodakshn-studio/blob/main/'
 const stylePath = sourcePath + encodeURI('Стили/vox/STYLE.md')
@@ -121,7 +125,11 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
     if (preset.wholeVideo) { onSubmit({}); return }
     const fields = new FormData(event.currentTarget)
     const timing = { startMs: Math.round(Number(fields.get('start')) * 1000), endMs: Math.round(Number(fields.get('end')) * 1000) }
-    if (!preset.fields) { onSubmit({ ...timing, text: fields.get('text').trim() }); return }
+    if (!preset.fields) {
+      const placement = fields.get('placement')
+      onSubmit({ ...timing, text: fields.get('text').trim(), ...(placement && placement !== 'auto' ? { placement } : {}) })
+      return
+    }
     const parameters = {}
     for (const field of preset.fields) {
       const value = String(fields.get(field.key) ?? '').trim()
@@ -156,6 +164,10 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
         preset.wholeVideo ? <p>Стиль будет применён ко всей новой версии ролика.</p> :
         <>
           {!preset.fields && <label>Текст вставки<input name="text" required maxLength={200} placeholder={preset.exampleText} disabled={busy} /></label>}
+          {!preset.fields && <label>Место<select name="placement" defaultValue="auto" disabled={busy}>
+            {placementOptions.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
+          </select></label>}
+          {!preset.fields && <p className="preset-guidance">«Авто» ставит вставку туда, где нет лица. Если всё же закрыла — выбери место вручную.</p>}
           {preset.fields?.map(field => field.type === 'image' ? <div className="preset-image-field" key={field.key}>
             <label>{field.label}<select name={field.key} required={field.required} disabled={busy || picking}
               value={selected[field.key] ?? ''} onChange={event => setSelected(current => ({ ...current, [field.key]: event.target.value }))}>

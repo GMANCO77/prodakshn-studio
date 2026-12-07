@@ -1,4 +1,4 @@
-import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs, isImagePath } from '../../../packages/contracts/revision.mjs'
+import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs, isImagePath, placements } from '../../../packages/contracts/revision.mjs'
 import { findPreset } from '../../../packages/contracts/presets.mjs'
 import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { styleLibrary } from './style-library.mjs'
@@ -86,6 +86,10 @@ async function applyPreset(request, store, actor, projectId, presetEngine, style
   const endMs = integer(input.endMs, 'конец вставки', startMs + 1, duration)
     const insert = { presetId: input.presetId, text: technique?.title ?? label(input.text, 'текст вставки'),
       startMs, endMs, anchor: 'timeline' }
+    if (input.placement !== undefined) {
+      if (technique || !placements.includes(input.placement)) throw new StudioError(400, 'Выбери место вставки из списка.')
+      insert.placement = input.placement
+    }
     if (technique) {
       const extra = input.assets ?? []
       if (!Array.isArray(extra) || extra.length > 3 ||

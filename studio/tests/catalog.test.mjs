@@ -20,6 +20,7 @@ test('the VOX catalog lists techniques with their fields and both quick presets'
   assert.match(v08, /region \(регион, можно пропустить\)/)
   assert.match(text, /vox-torn-label/)
   assert.match(text, /vox-big-number/)
+  assert.match(text, /placement: auto .*top, bottom, left, right/, 'Claude знает про место быстрой вставки')
   assert.ok(text.length < 6000, 'каталог раздулся: ' + text.length)
 })
 
