@@ -5,8 +5,8 @@ import { timelineDurationMs } from '../contracts/revision.mjs'
 export const stages = { queued: 'В очереди', preparing: 'Подготовка', rendering: 'Рендер', uploading: 'Загрузка',
   running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' }
 
-export const palette = { bg: '#0F1F17', s1: '#1A2920', s2: '#212F26', s3: '#2A372E', line: '#27352C', line2: '#3B463D',
-  text: '#EDE4D3', text2: '#C1BDAD', muted: '#949588', acc: '#FF7A59', onAcc: '#0F1F17', ok: '#9BD67A' }
+export const palette = { bg: '#F3F3F2', s1: '#FFFFFF', s2: '#F8F8F7', s3: '#E9E9E7', line: '#E2E2DF', line2: '#CFCFCB',
+  text: '#1A1B1D', text2: '#45474C', muted: '#686A70', acc: '#2F57D9', onAcc: '#FFFFFF', ok: '#23794A' }
 
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)

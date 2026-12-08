@@ -1,6 +1,6 @@
 /* Colours and fonts come from theme.css. */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   font-family: var(--sans);
   font-size: 14px;
   background: var(--bg);
@@ -37,8 +37,8 @@ h1 {
   line-height: 1.08;
 }
 h1 em {
-  color: var(--acc);
-  font-style: italic;
+  color: var(--text2);
+  font-style: normal;
 }
 h2 {
   font-size: 14px;
@@ -579,10 +579,10 @@ button:disabled {
   white-space: nowrap;
 }
 .brand span {
-  color: var(--acc);
+  color: var(--text2);
   font-family: var(--serif);
   font-size: 20px;
-  font-style: italic;
+  font-style: normal;
   font-weight: 500;
 }
 
@@ -882,8 +882,8 @@ button:disabled {
   line-height: 1;
 }
 .home-title h1 em {
-  color: var(--acc);
-  font-style: italic;
+  color: var(--text2);
+  font-style: normal;
 }
 .home-counters {
   display: flex;
@@ -967,10 +967,10 @@ button:disabled {
   max-width: calc(100% - 40px);
   padding: 0 .1em;
   overflow: hidden;
-  color: var(--acc);
+  color: var(--muted);
   font-family: var(--serif);
   font-size: 52px;
-  font-style: italic;
+  font-style: normal;
   font-weight: 500;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -1092,8 +1092,8 @@ button:disabled {
   line-height: 1.15;
 }
 .project-title h1 em {
-  color: var(--acc);
-  font-style: italic;
+  color: var(--text2);
+  font-style: normal;
 }
 .project-meta {
   display: flex;

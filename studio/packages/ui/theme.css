@@ -1,17 +1,20 @@
+/* Светлая нейтральная тема: серый фон, белые панели, один акцент (кобальт) — только у действий и статусов.
+   Выбрал Автор 2026-12-08 из трёх макетов: «3. Светлый + кобальт» (просьба: «сделать дизайн менее ярким и более
+   профессиональным… всё плюс минус монохромное с акцентом»). Значения совпадают с palette в model.mjs. */
 :root {
-  --bg: #0F1F17;
-  --s1: #1A2920;
-  --s2: #212F26;
-  --s3: #2A372E;
-  --line: #27352C;
-  --line2: #3B463D;
-  --text: #EDE4D3;
-  --text2: #C1BDAD;
-  --muted: #949588; /* только на --bg, --s1, --s2; на --s3 контраст 4,10 — там --text2 */
-  --acc: #FF7A59;
-  --on-acc: #0F1F17;
-  --ok: #9BD67A;
-  --serif: 'Spectral', Georgia, 'Times New Roman', serif;
+  --bg: #F3F3F2;
+  --s1: #FFFFFF;
+  --s2: #F8F8F7;
+  --s3: #E9E9E7;
+  --line: #E2E2DF;
+  --line2: #CFCFCB;
+  --text: #1A1B1D;
+  --text2: #45474C;
+  --muted: #686A70; /* только на --bg, --s1, --s2; на --s3 контраст 4,45 — там --text2 */
+  --acc: #2F57D9;
+  --on-acc: #FFFFFF;
+  --ok: #23794A;
+  --serif: var(--sans); /* заголовки тоже Golos: без засечек и курсива спокойнее */
   --sans: 'Golos Text', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: 'Martian Mono', ui-monospace, Menlo, Consolas, monospace;
 }
