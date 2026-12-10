@@ -14,4 +14,4 @@ let diagnostics
 if (!globalThis.studioDesktop) {
   try { diagnostics = createBrowserDiagnostics(globalThis) } catch {}
 }
-createRoot(document.getElementById('root')).render(<Studio request={diagnostics?.request} />)
+createRoot(document.getElementById('root')).render(<Studio request={diagnostics?.request} diagnostics={diagnostics} />)

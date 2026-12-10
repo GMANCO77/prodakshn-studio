@@ -163,7 +163,7 @@ export async function dispatch(request, store, env = process.env) {
     const styleEngine = engine(env.STUDIO_STYLE_LIBRARY_ENGINE_RELEASE)
     if (path === 'state' && request.method === 'GET') {
       const state = await store.rpc('studio_state', { actor })
-      return json({ ...state, presetsEnabled: Boolean(styleEngine ?? presetEngine),
+      return json({ ...state, diagnosticsEnabled: true, presetsEnabled: Boolean(styleEngine ?? presetEngine),
         stylesEnabled: Boolean(styleEngine), sourceChecksEnabled: Array.isArray(state?.sources) })
     }
     if (path === 'projects' && request.method === 'POST') {

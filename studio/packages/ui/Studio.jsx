@@ -10,6 +10,7 @@ import { ProjectsHome } from './ProjectsHome.jsx'
 import { ProjectView } from './ProjectView.jsx'
 import { ReviewPanel } from './ReviewPanel.jsx'
 import { Sidebar } from './Sidebar.jsx'
+import { DiagnosticCenter } from './DiagnosticCenter.jsx'
 
 const bridge = globalThis.studioDesktop
 const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [], sources: [] }
@@ -27,7 +28,7 @@ function sourceStatus(status, workerOnline) {
   return 'Ждём синхронизацию исходника с Mac'
 }
 
-export function Studio({ request = globalThis.fetch } = {}) {
+export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
   const [origin, setOrigin] = useState(bridge ? null : '')
   const [configuration, setConfiguration] = useState(false)
   const [mediaFolder, setMediaFolder] = useState('')
@@ -62,6 +63,7 @@ export function Studio({ request = globalThis.fetch } = {}) {
     sessionRef.current = next
     setSession(next)
     if (!next) {
+      diagnostics?.clear()
       stateGeneration.current++
       setData(empty)
       setSync('loading')
@@ -145,7 +147,8 @@ export function Studio({ request = globalThis.fetch } = {}) {
   }, [Boolean(session), origin])
 
   // Routes: '' or '#/' — all projects; '#/<id>[/<rev>]' — project; '#/trash'; '#/presets[/<id>[/<rev>]]'.
-  const route = path[0] === 'trash' ? 'trash' : path[0] === 'presets' ? 'presets' : path[0] ? 'project' : 'home'
+  const sections = ['trash', 'presets', 'diagnostics']
+  const route = sections.includes(path[0]) ? path[0] : path[0] ? 'project' : 'home'
   const showingCatalog = route === 'presets'
   const trash = data.trash ?? []
   const projectId = showingCatalog ? path[1] : route === 'project' ? path[0] : undefined
@@ -411,7 +414,9 @@ export function Studio({ request = globalThis.fetch } = {}) {
         project={project} selected={selected} onApply={openPreset} readLibrary={() => http('styles/library')} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
-      </section> : view === 'trash' ? <section className="trash-view">
+      </section> : view === 'diagnostics' && data.diagnosticsEnabled ?
+        <DiagnosticCenter projects={data.projects} workers={data.workers} request={http} localSnapshot={diagnostics?.snapshot} /> :
+        view === 'trash' ? <section className="trash-view">
         <h1>Корзина</h1>
         {trash.length === 0 ? <p>Здесь будут проекты, которые можно восстановить.</p> :
           <ul>{trash.map(item => <li key={item.id}>

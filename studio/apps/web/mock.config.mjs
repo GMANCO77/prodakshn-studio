@@ -10,6 +10,11 @@ const review = uid(1), building = uid(2), final = uid(3), empty = uid(4), long =
 const projectNumber = new Map([[review, 1], [building, 2], [final, 3], [empty, 4], [long, 5]])
 const rev = (project, n) => '00000000-0000-4000-9000-' + String(projectNumber.get(project) * 100 + n).padStart(12, '0')
 let nextProject = 100 // counter for projects created through the API; never reused
+const diagnosticEvents = new Map([[
+  uid(501), { schema_version: 1, event_id: uid(501), timestamp: ago(2), component: 'worker',
+    level: 'WARN', event: 'source.check.observed', session_id: uid(502), sequence: 1,
+    project_id: building, attributes: { status: 'waiting', platform: 'darwin' } }
+]])
 
 const state = {
   displayName: 'Автор',
@@ -110,7 +115,22 @@ async function handle(req, res, path) {
   if (path === 'session/refresh') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' })
   if (path === 'state') {
     const workers = [{ name: 'Mac редактора', lastSeen: new Date().toISOString(), engineReleaseId: engine }]
-    return send(res, { ...state, workers })
+    return send(res, { ...state, workers, diagnosticsEnabled: true })
+  }
+  if (path === 'diagnostics/events' && method === 'POST') {
+    const { events } = await readBody(req)
+    let stored = 0
+    for (const event of events ?? []) {
+      if (diagnosticEvents.has(event.event_id)) continue
+      diagnosticEvents.set(event.event_id, event)
+      stored++
+    }
+    return send(res, { stored, duplicates: (events?.length ?? 0) - stored }, 202)
+  }
+  if (path === 'diagnostics/recent' && method === 'POST') {
+    const { projectId, limit } = await readBody(req)
+    const events = [...diagnosticEvents.values()].reverse().filter(event => !projectId || event.project_id === projectId)
+    return send(res, { events: events.slice(0, limit ?? 100) })
   }
   if (path === 'styles/library') return send(res, styleLibrary)
   if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './presets/vox-big-number.mp4' })

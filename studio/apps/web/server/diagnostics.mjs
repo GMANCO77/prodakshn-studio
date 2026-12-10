@@ -3,7 +3,7 @@ import { diagnosticTraceId } from '../../../packages/contracts/diagnostic-event.
 import { createDiagnosticLogger } from '../../../packages/observability/events.mjs'
 
 const traceHeader = 'x-studio-trace-id'
-const polling = /^(?:state|worker\/jobs\/claim|worker\/jobs\/[^/]+\/heartbeat)$/
+const polling = /^(?:state|diagnostics\/(?:events|recent)|worker\/(?:diagnostics\/events|jobs\/claim|jobs\/[^/]+\/heartbeat))$/
 
 export function withApiDiagnostics(handle, write = line => console.info(line.trimEnd())) {
   const log = createDiagnosticLogger({ component: 'api', deviceId: randomUUID(), sessionId: randomUUID(), write })

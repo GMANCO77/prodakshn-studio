@@ -15,6 +15,7 @@ export function createBrowserDiagnostics(browser, { capacity = 100 } = {}) {
     else browser.localStorage.setItem(deviceKey, deviceId)
   } catch {}
   const lines = []
+  let generation = 0
   const log = createDiagnosticLogger({
     component: 'web', deviceId, sessionId, randomId, write: line => {
       lines.push(line)
@@ -29,14 +30,20 @@ export function createBrowserDiagnostics(browser, { capacity = 100 } = {}) {
 
   return {
     snapshot: () => lines.slice(),
+    clear() {
+      generation++
+      lines.length = 0
+    },
     async request(url, options) {
+      const current = generation
+      const collect = typeof url !== 'string' || !url.startsWith('/api/v1/diagnostics/')
       const traceId = randomId()
       const headers = new Headers(options?.headers)
       headers.set(traceHeader, traceId)
       const started = performance.now()
       try {
         const response = await browser.fetch(url, { ...options, headers })
-        if (!response.ok || options?.method === 'POST') {
+        if (collect && current === generation && (!response.ok || options?.method === 'POST')) {
           record(response.ok ? 'INFO' : 'WARN', 'request.completed', {
             trace_id: diagnosticTraceId(response.headers.get(traceHeader)) ?? traceId,
             duration_ms: Math.round(performance.now() - started),
@@ -45,7 +52,7 @@ export function createBrowserDiagnostics(browser, { capacity = 100 } = {}) {
         }
         return response
       } catch (error) {
-        record('WARN', 'request.failed', {
+        if (collect && current === generation) record('WARN', 'request.failed', {
           trace_id: traceId, duration_ms: Math.round(performance.now() - started),
           error: { code: error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK', operation: 'request', retryable: true }
         })
