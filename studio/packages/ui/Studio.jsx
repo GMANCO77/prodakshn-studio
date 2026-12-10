@@ -27,7 +27,7 @@ function sourceStatus(status, workerOnline) {
   return 'Ждём синхронизацию исходника с Mac'
 }
 
-export function Studio() {
+export function Studio({ request = globalThis.fetch } = {}) {
   const [origin, setOrigin] = useState(bridge ? null : '')
   const [configuration, setConfiguration] = useState(false)
   const [mediaFolder, setMediaFolder] = useState('')
@@ -82,7 +82,7 @@ export function Studio() {
     const authorization = !anonymous && sessionRef.current ? 'Bearer ' + sessionRef.current.accessToken : undefined
     const payload = body === undefined ? undefined : JSON.stringify(body)
     const response = bridge ? await bridge.request(pathname, { method, body: payload, authorization }) :
-      await fetch('/api/v1/' + pathname, {
+      await request('/api/v1/' + pathname, {
         method, cache: 'no-store', headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}) },
         body: payload
       })

@@ -216,7 +216,6 @@ export async function dispatch(request, store, env = process.env) {
     throw new StudioError(404, 'Операция не найдена.')
   } catch (error) {
     if (error instanceof StudioError) return json({ error: error.message }, error.status)
-    console.error('Studio request failed', error?.name ?? 'Error')
     return json({ error: 'Студия временно недоступна.' }, 503)
   }
 }

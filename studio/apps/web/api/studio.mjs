@@ -1,5 +1,8 @@
 import { dispatch } from '../server/dispatch.mjs'
 import { supabase } from '../server/supabase.mjs'
+import { withApiDiagnostics } from '../server/diagnostics.mjs'
+
+const handle = withApiDiagnostics(request => dispatch(request, supabase()))
 
 export default {
   async fetch(request) {
@@ -10,6 +13,6 @@ export default {
       url.searchParams.delete('studioPath')
       request = new Request(url, request)
     }
-    return dispatch(request, supabase())
+    return handle(request)
   }
 }
