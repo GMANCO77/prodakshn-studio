@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { currentEngine, withCurrentEngine } from '../contracts/engine.mjs'
+import { withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
+import { sourceOf } from '../contracts/source-media.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
 import { versionDetails } from './model.mjs'
 import { Brand, date, onlineWorkers, projectHref } from './parts.jsx'
@@ -11,15 +12,25 @@ import { ReviewPanel } from './ReviewPanel.jsx'
 import { Sidebar } from './Sidebar.jsx'
 
 const bridge = globalThis.studioDesktop
-const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [] }
+const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [], sources: [] }
 
 function readSession() {
   try { return JSON.parse(sessionStorage.getItem('prodakshn-studio-session') ?? 'null') } catch { return null }
 }
 
+function sourceStatus(status, workerOnline) {
+  if (status === 'ready') return 'Исходник готов на Mac'
+  if (!workerOnline) return 'Mac не в сети. Проверка продолжится после подключения.'
+  if (status === 'checking') return 'Проверяем исходник на Mac'
+  if (status === 'changed') return 'Файл на Mac отличается. Проверь исходник в общей папке.'
+  if (status === 'unavailable') return 'Mac не смог прочитать файл. Проверь общую папку Google Drive на Mac.'
+  return 'Ждём синхронизацию исходника с Mac'
+}
+
 export function Studio() {
   const [origin, setOrigin] = useState(bridge ? null : '')
   const [configuration, setConfiguration] = useState(false)
+  const [mediaFolder, setMediaFolder] = useState('')
   const [session, setSession] = useState(readSession)
   const sessionRef = useRef(session)
   const refreshRef = useRef()
@@ -44,6 +55,8 @@ export function Studio() {
   const commentRef = useRef(null)
   const reviewControl = useRef(null) // { focusComment() } from the ReviewPanel
   const [loadedMap, setLoadedMap] = useState(null)
+  const [localSource, setLocalSource] = useState(null)
+  const [importProgress, setImportProgress] = useState(null)
 
   function setLogin(next) {
     sessionRef.current = next
@@ -54,6 +67,8 @@ export function Studio() {
       setSync('loading')
       setProjectDialog(null)
       setPresetDialog(null)
+      setLocalSource(null)
+      setImportProgress(null)
       presetOperation.current = null
     }
     try {
@@ -108,6 +123,7 @@ export function Studio() {
   useEffect(() => {
     bridge?.getServer().then(value => { setOrigin(value ?? ''); setConfiguration(!value) })
       .catch(failure => { setError(failure.message); setOrigin(''); setConfiguration(true) })
+    bridge?.getMediaFolder?.().then(setMediaFolder).catch(() => {})
     const change = () => setPath(location.hash.slice(2).split('/'))
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
@@ -147,10 +163,32 @@ export function Studio() {
   const setNote = value => setNotesDraft(current => ({ ...current, [selected.id]: value }))
   const online = onlineWorkers(data.workers)
   const worker = online[0]
+  const sources = (data.sources ?? []).filter(item => item.project_id === project?.id)
+  const localAsset = localSource?.projectId === project?.id ? localSource?.asset : null
+  const currentAsset = selected ? sourceOf(revisionMap) : localAsset
+  const registeredSource = currentAsset
+    ? sources.find(item => item.asset.id === currentAsset.id)
+    : selected ? null : sources[0]
+  const unsentSource = !selected && data.sourceChecksEnabled && localAsset && !registeredSource
+  const sourceWait = registeredSource && registeredSource.status !== 'ready'
+  const progress = importProgress?.projectId === project?.id ? importProgress : null
   const wrongEngine = worker && selected?.engineReleaseId &&
     !online.some(item => item.engineReleaseId === selected.engineReleaseId)
   const queuedHint = !worker ? 'Mac не в сети. Сборка начнётся, когда он подключится.' :
-    wrongEngine ? 'Версия собрана для другого движка. Нажми „Пересобрать на текущем движке“.' : 'Задание в очереди.'
+    wrongEngine ? 'Версия собрана для другого движка. Нажми „Пересобрать на текущем движке“.' :
+    sourceWait ? 'Сборка начнётся после проверки исходника на Mac.' : 'Задание в очереди.'
+
+  useEffect(() => {
+    if (bridge?.onSourceProgress) return bridge.onSourceProgress(setImportProgress)
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    if (bridge && project?.id && !selected) bridge.loadDraft(project.id, true).then(draft => {
+      if (active && draft) setLocalSource({ projectId: project.id, asset: sourceOf(draft) })
+    }).catch(() => {})
+    return () => { active = false }
+  }, [project?.id, Boolean(selected), origin])
 
   useEffect(() => {
     let current = true
@@ -208,11 +246,14 @@ export function Studio() {
     if (selected) {
       const value = await http('revisions/' + selected.id)
       if (await bridge.openClaude({ projectId: project.id, parentId: selected.id, draft: value.revision }) === false) return
-    } else if (await bridge.openClaude({ projectId: project.id, parentId: null }) === false) return
+    } else {
+      await prepareFirstDraft()
+      if (await bridge.openClaude({ projectId: project.id, parentId: null }) === false) return
+    }
     setMessage('Проект открыт. После правки сохрани версию в студии.')
   }
   async function saveVersion(fromFile) {
-    const source = fromFile ?? await bridge.loadDraft(project.id)
+    const source = fromFile ?? await (selected ? bridge.loadDraft(project.id) : prepareFirstDraft())
     const next = revision({ ...withCurrentEngine(source, data.workers), projectId: project.id,
       parentRevisionId: Object.hasOwn(source, 'parentRevisionId') ? source.parentRevisionId : selected?.id ?? null })
     const snapshot = JSON.stringify(next)
@@ -238,9 +279,35 @@ export function Studio() {
     await refreshStudio().catch(() => {})
   }
   async function addSource() {
-    const engine = currentEngine(data.workers)
-    if (!engine) withCurrentEngine({}, data.workers)
-    await bridge.addSource(project.id, engine); setMessage('Исходник добавлен. Открой Claude Code для правок или отправь черновик на сборку.')
+    try {
+      const { engineReleaseId } = withCurrentEngine({}, data.workers)
+      const draft = await bridge.addSource(project.id, engineReleaseId)
+      if (!draft) return
+      const asset = sourceOf(draft)
+      setLocalSource({ projectId: project.id, asset })
+      await registerSource(asset)
+      setMessage('Исходник добавлен.')
+    } finally {
+      setImportProgress(null)
+    }
+  }
+  async function registerSource(asset) {
+    if (!data.sourceChecksEnabled || sources.some(item => item.asset.id === asset.id)) return
+    const saved = await http('projects/' + project.id + '/source', { method: 'POST', body: asset })
+    stateGeneration.current++
+    setData(current => ({ ...current, sources: [saved, ...(current.sources ?? []).filter(item =>
+      item.project_id !== saved.project_id || item.asset.id !== saved.asset.id)] }))
+  }
+  async function prepareFirstDraft() {
+    let draft = await bridge.loadDraft(project.id, true)
+    if (!draft && registeredSource) {
+      const { engineReleaseId } = withCurrentEngine({}, data.workers)
+      draft = await bridge.useProjectSource(project.id, engineReleaseId, registeredSource.asset)
+    }
+    if (!draft) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
+    const asset = sourceOf(draft)
+    if (asset) await registerSource(asset)
+    return draft
   }
   async function importMap(file) {
     if (file.size > 256000) throw new Error('Монтажная карта слишком большая.')
@@ -261,6 +328,7 @@ export function Studio() {
     openClaude: () => run(openClaude),
     saveVersion: () => run(() => saveVersion()),
     addSource: () => run(addSource),
+    registerSource: () => run(() => registerSource(localAsset)),
     importMap: file => run(() => importMap(file)),
     build: profile => run(() => build(profile)),
     rebuild: () => run(rebuild),
@@ -322,6 +390,11 @@ export function Studio() {
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
           <button className="cream-button" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</button>
         </form>}
+      {configuration && bridge?.pickMediaFolder && session && <div>
+        {mediaFolder && <p>{mediaFolder}</p>}
+        <button type="button" className="text-button" disabled={busy}
+          onClick={() => run(async () => setMediaFolder(await bridge.pickMediaFolder()))}>Изменить общую папку медиа</button>
+      </div>}
       {bridge && !configuration && <button className="text-button" onClick={() => setConfiguration(true)}>Изменить адрес студии</button>}
     </div>
   </div>
@@ -350,6 +423,14 @@ export function Studio() {
         onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())} /> :
       <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} details={details} bridge={bridge}
         busy={busy} actions={actions} revisionMap={revisionMap}>
+        {progress ? <p className="notice" role="status">
+          {progress.phase === 'copying' ? 'Копируем исходник в общую папку' : 'Читаем исходник'} · {progress.percent}%
+        </p> : unsentSource ? <p className="notice" role="status">
+          Исходник сохранён. <button type="button" className="text-button" disabled={busy}
+            onClick={actions.registerSource}>Отправить на проверку Mac</button>
+        </p> : registeredSource && <p className="notice" role="status">
+          <strong>{registeredSource.asset.path.split('/').at(-1)}</strong> · {sourceStatus(registeredSource.status, Boolean(worker))}
+        </p>}
         <div className="workspace">
           <Player playback={playback} artifact={artifact} preview={preview} final={final} finalJob={finalJob}
             status={details.status} selected={selected} titleOf={titleOf} revisionMap={revisionMap} notes={notes}

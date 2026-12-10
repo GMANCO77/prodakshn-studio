@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { revision, uuid } from '../../packages/contracts/revision.mjs'
 import { engineRelease } from './engine-release.mjs'
+import { verifyPendingSource } from './source-check.mjs'
 
 function configuration(env) {
   const root = resolve(env.STUDIO_REPO_ROOT ?? process.cwd())
@@ -175,8 +176,9 @@ const request = api(config)
 console.info('Исполнитель готов. Версия движка:', config.engine)
 while (true) {
   try {
-    const { job } = await request('claim', { engineReleaseId: config.engine })
+    const { job, sourceCheck } = await request('claim', { engineReleaseId: config.engine, sourceChecks: true })
     if (job) await renderJob(config, request, job)
+    else if (sourceCheck) await verifyPendingSource(config.media, request, sourceCheck)
     else await delay(5000)
   } catch (error) {
     console.warn('Очередь недоступна:', error.message)

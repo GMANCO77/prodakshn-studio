@@ -10,6 +10,8 @@ import { CommandError, createCommands, inside, NotSignedIn, readObject, writeAto
 import { macClaudeProbe, refreshDraftSessions, writeClaudeFiles } from './draft-files.mjs'
 import { createSignIn } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
+import { importSource } from './import-source.mjs'
+import { sourceAsset, sourceExtensions } from './contracts.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
@@ -35,8 +37,8 @@ async function remember(change) {
   await writeAtomically(file, JSON.stringify(next, null, 2))
   settings = next
 }
-async function pickFolder(message) {
-  const chosen = await dialog.showOpenDialog(window, { title: message, properties: ['openDirectory'] })
+async function pickFolder(message, defaultPath) {
+  const chosen = await dialog.showOpenDialog(window, { title: message, defaultPath, properties: ['openDirectory'] })
   if (chosen.canceled) throw new Error('Выбор папки отменён.')
   return realpath(chosen.filePaths[0])
 }
@@ -64,12 +66,20 @@ async function copyLegacyDraft(id, directory) {
     await copyFile(join(legacy, name), join(directory, name)).catch(error => { if (error.code !== 'ENOENT') throw error })
   }
 }
-async function chooseMedia(title, name, extensions, maxSize) {
+async function mediaFolder() {
   let media = typeof settings.media === 'string' ? await realpath(settings.media).catch(() => null) : null
   if (!media || !await stat(media).then(path => path.isDirectory(), () => false)) {
-    media = await pickFolder('Выбери общую папку медиа из Google Drive')
-    await remember({ media })
+    media = await selectMediaFolder()
   }
+  return media
+}
+async function selectMediaFolder() {
+  const media = await pickFolder('Выбери общую папку медиа из Google Drive', settings.media)
+  await remember({ media })
+  return media
+}
+async function chooseMedia(title, name, extensions, maxSize) {
+  const media = await mediaFolder()
   const chosen = await dialog.showOpenDialog(window, { title, defaultPath: media,
     properties: ['openFile'], filters: [{ name, extensions }] })
   if (chosen.canceled) throw new Error('Выбор файла отменён.')
@@ -83,24 +93,39 @@ async function chooseMedia(title, name, extensions, maxSize) {
   for await (const buffer of createReadStream(path)) hash.update(buffer)
   return { id: randomUUID(), path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size: info.size }
 }
-async function chooseSource(projectId, engineReleaseId) {
+async function saveSourceDraft(directory, projectId, engineReleaseId, asset) {
   if (typeof engineReleaseId !== 'string' || !/^[0-9a-f]{40}$/i.test(engineReleaseId)) throw new Error('Проверь поле версия движка.')
   const engine = engineReleaseId.toLowerCase()
-  const directory = await draftFolder(projectId)
-  const asset = await chooseMedia('Выбери исходник из общей папки', 'Видео', ['mp4', 'mov', 'm4v', 'webm', 'mkv'], 100 * 1024 ** 3)
   const draft = { schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: engine,
     compositionId: 'studio-demo', sourceAssetId: asset.id, assets: [asset],
     cut: { segments: [{ start: 0, end: 1 }] }, captions: [], inserts: [], audioCues: [] }
+  await writeObject(directory, 'studio-revision.json', draft)
+  await writeObject(directory, 'cut.json', draft.cut)
+  return draft
+}
+async function chooseSource(projectId, engineReleaseId) {
+  const directory = await draftFolder(projectId)
+  const media = await mediaFolder()
+  const chosen = await dialog.showOpenDialog(window, { title: 'Выбери исходник', defaultPath: media,
+    properties: ['openFile'], filters: [{ name: 'Видео', extensions: sourceExtensions }] })
+  if (chosen.canceled) return null
   const existing = await readDraft(directory)
   if (existing) {
     const answer = await dialog.showMessageBox(window, { type: 'question', message: 'Заменить исходник локального черновика?',
       buttons: ['Отмена', 'Заменить'], defaultId: 0, cancelId: 0 })
-    if (answer.response !== 1) throw new Error('Выбор исходника отменён.')
-    await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', existing)
+    if (answer.response !== 1) return null
   }
-  await writeObject(directory, 'studio-revision.json', draft)
-  await writeObject(directory, 'cut.json', draft.cut)
-  return draft
+  const sender = window.webContents
+  const asset = await importSource(media, chosen.filePaths[0], projectId, progress => {
+    if (!sender.isDestroyed()) sender.send('studio:source-progress', { projectId, ...progress })
+  }).catch(error => {
+    if (error.code === 'ENOSPC') throw new Error('В общей папке не хватает места для исходника.')
+    if (['EPERM', 'EACCES', 'EROFS'].includes(error.code)) throw new Error('Проверь доступ Studio на чтение и запись в общую папку медиа.')
+    if (error.code === 'ENOENT') throw new Error('Исходник или общая папка недоступны. Проверь Google Drive.')
+    throw error
+  })
+  if (existing) await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', existing)
+  return saveSourceDraft(directory, projectId, engineReleaseId, asset)
 }
 async function startClaude(directory) {
   if (process.platform === 'win32') {
@@ -136,6 +161,15 @@ bind('sign-out', () => {
   return true
 })
 bind('add-source', chooseSource)
+bind('get-media-folder', () => settings.media ?? '')
+bind('pick-media-folder', selectMediaFolder)
+bind('use-project-source', async (projectId, release, asset) => {
+  const directory = await draftFolder(projectId)
+  const existing = await readDraft(directory)
+  if (existing) return existing
+  await mediaFolder()
+  return await readDraft(directory) ?? saveSourceDraft(directory, projectId, release, sourceAsset(asset))
+})
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {
   if (!settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||
@@ -211,9 +245,9 @@ async function readDraft(directory) {
   }
   return document
 }
-bind('load-draft', async projectId => {
+bind('load-draft', async (projectId, optional) => {
   const draft = await readDraft(await draftFolder(projectId))
-  if (!draft) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
+  if (!draft && optional !== true) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
   return draft
 })
 bind('open-claude', async value => {

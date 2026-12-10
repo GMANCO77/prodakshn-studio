@@ -5,8 +5,16 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   setServer: value => ipcRenderer.invoke('studio:set-server', value),
   request: (path, request) => ipcRenderer.invoke('studio:request', path, request),
   openClaude: request => ipcRenderer.invoke('studio:open-claude', request),
-  loadDraft: projectId => ipcRenderer.invoke('studio:load-draft', projectId),
+  loadDraft: (projectId, optional) => ipcRenderer.invoke('studio:load-draft', projectId, optional),
   addSource: (projectId, engineReleaseId) => ipcRenderer.invoke('studio:add-source', projectId, engineReleaseId),
+  getMediaFolder: () => ipcRenderer.invoke('studio:get-media-folder'),
+  pickMediaFolder: () => ipcRenderer.invoke('studio:pick-media-folder'),
+  useProjectSource: (projectId, release, asset) => ipcRenderer.invoke('studio:use-project-source', projectId, release, asset),
+  onSourceProgress: callback => {
+    const handler = (_event, progress) => callback(progress)
+    ipcRenderer.on('studio:source-progress', handler)
+    return () => ipcRenderer.off('studio:source-progress', handler)
+  },
   pickStyleImage: () => ipcRenderer.invoke('studio:pick-style-image'),
   signOut: () => ipcRenderer.invoke('studio:sign-out')
 })

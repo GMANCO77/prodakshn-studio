@@ -2,6 +2,7 @@ import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs, i
 import { findPreset } from '../../../packages/contracts/presets.mjs'
 import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { styleLibrary } from './style-library.mjs'
+import { sourceAsset, sourceResults } from '../../../packages/contracts/source-media.mjs'
 
 const maxPreview = 50_000_000
 
@@ -33,7 +34,17 @@ async function workerRoutes(request, path, store) {
   if (path === 'worker/jobs/claim') {
     const data = await bodyOf(request)
     const release = hex(data.engineReleaseId, 40, 'версия движка')
-    return json({ job: await store.rpc('studio_claim', { worker_id: worker.id, engine_release: release }) })
+    const args = { worker_id: worker.id, engine_release: release }
+    if (data.sourceChecks === true) return json(await store.rpc('studio_worker_next', args))
+    return json({ job: await store.rpc('studio_claim', args) })
+  }
+  if (path === 'worker/jobs/source-report') {
+    const data = await bodyOf(request)
+    if (!sourceResults.includes(data.result)) throw new StudioError(400, 'Неизвестный результат проверки исходника.')
+    return json(required(await store.rpc('studio_report_source', {
+      worker_id: worker.id, proj: uuid(data.projectId), source_id: uuid(data.sourceId),
+      attempt_id: uuid(data.attemptId), result: data.result
+    })))
   }
   const match = /^worker\/jobs\/([^/]+)\/(heartbeat|upload|complete|fail)$/.exec(path)
   if (!match) throw new StudioError(404, 'Операция не найдена.')
@@ -136,12 +147,20 @@ export async function dispatch(request, store, env = process.env) {
     const presetEngine = engine(env.STUDIO_PRESET_ENGINE_RELEASE)
     const styleEngine = engine(env.STUDIO_STYLE_LIBRARY_ENGINE_RELEASE)
     if (path === 'state' && request.method === 'GET') {
-      return json({ ...await store.rpc('studio_state', { actor }), presetsEnabled: Boolean(styleEngine ?? presetEngine),
-        stylesEnabled: Boolean(styleEngine) })
+      const state = await store.rpc('studio_state', { actor })
+      return json({ ...state, presetsEnabled: Boolean(styleEngine ?? presetEngine),
+        stylesEnabled: Boolean(styleEngine), sourceChecksEnabled: Array.isArray(state?.sources) })
     }
     if (path === 'projects' && request.method === 'POST') {
       const data = await bodyOf(request)
       return json(await store.rpc('studio_create_project', { actor, title: label(data.title, 'название проекта', 100) }), 201)
+    }
+    const source = /^projects\/([^/]+)\/source$/.exec(path)
+    if (source && request.method === 'POST') {
+      const asset = sourceAsset(await bodyOf(request))
+      return json(await store.rpc('studio_register_source', {
+        actor, proj: uuid(source[1]), source_id: asset.id, source_asset: asset
+      }), 201)
     }
     const change = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
     if (change && request.method === 'POST') {

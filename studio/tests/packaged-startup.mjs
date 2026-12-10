@@ -14,6 +14,8 @@ const userId = '791ef3fa-e37d-4b22-a206-b645c7560c70'
 const revisionId = '5d415031-dffc-4a62-9dde-7d3c849c9113'
 const projects = []
 const revisions = new Map()
+const sources = new Map()
+let revisionBody
 const operations = []
 let failNextState = false
 let observedStateFailure = false
@@ -41,10 +43,19 @@ const store = {
         return { displayName: 'Тестовый монтажёр', projects: projects.filter(project => !project.archived_at),
           trash: projects.filter(project => project.archived_at), revisions: projects.some(project => !project.archived_at) ? [...revisions.values()] : [],
           jobs: [], artifacts: [], comments: [],
+          sources: [...sources.values()].filter(item => projects.some(project => project.id === item.project_id && !project.archived_at)),
           workers: [{ name: 'Mac', lastSeen: new Date().toISOString(), engineReleaseId: 'c'.repeat(40) }] }
       case 'studio_create_project':
         projects.push({ id: projectId, title: params.title })
         return { id: projectId }
+      case 'studio_register_source': {
+        assert.equal(params.proj, projectId)
+        const existing = sources.get(params.source_id)
+        if (existing) return existing
+        const source = { project_id: projectId, asset: params.source_asset, status: 'waiting' }
+        sources.set(params.source_id, source)
+        return source
+      }
       case 'studio_change_project': {
         const project = projects.find(project => project.id === params.proj)
         assert.ok(project)
@@ -59,10 +70,14 @@ const store = {
         assert.equal(params.body.engineReleaseId, 'c'.repeat(40), 'The engine must come from the Mac worker')
         assert.equal(params.enqueue_preview, true)
         operations.push(params.op)
+        revisionBody = params.body
         if (operations.length === 1) failNextState = true
         revisions.set(params.op, { id: revisionId, project_id: projectId, author_name: 'Тестовый монтажёр',
           created_at: new Date().toISOString() })
         return { revisionId }
+      case 'studio_revision_body':
+        assert.equal(params.rev, revisionId)
+        return revisionBody
       default:
         throw new Error('Unexpected RPC: ' + name)
     }
@@ -205,6 +220,10 @@ try {
   assert.equal(operations.length, 2)
   assert.equal(operations[0], operations[1], 'A retry of the same draft must reuse its operation ID')
   assert.equal(revisions.size, 1)
+  assert.equal(sources.size, 1)
+  await hasText('Ждём синхронизацию исходника с Mac')
+  sources.get(userId).status = 'ready'
+  await hasText('Исходник готов на Mac')
   await click('Настройки проекта')
   await submit({ title: 'Проект после переименования' })
   await hasText('Название обновлено.')
@@ -231,7 +250,7 @@ try {
   ))
   assert.equal(projects[0].archived_at, null)
   assert.equal(revisions.size, 1)
-  console.log('Packaged client passed setup, login, draft retry and project management checks.')
+  console.log('Packaged client passed setup, login, source readiness, draft retry and project management checks.')
 } catch (error) {
   console.error(errors)
   throw error

@@ -9,7 +9,8 @@ const base = existsSync(fileURLToPath(new URL('revision.mjs', source))) ? source
 const load = name => import(new URL(name, base).href)
 
 export const contractsBase = base.href
-export const { revision, mediaPath, StudioError } = await load('revision.mjs')
+export const { revision, mediaPath, StudioError, uuid } = await load('revision.mjs')
+export const { sourceAsset, sourceExtensions, maxSourceSize } = await load('source-media.mjs')
 export const { currentEngine, withCurrentEngine } = await load('engine.mjs')
 export const { catalogText, techniqueText } = await load('catalog.mjs')
 export const { explainRevision } = await load('explain.mjs')
