@@ -9,7 +9,7 @@ const longTitle = 60 // characters; longer titles get a smaller heading so the h
 // The project screen: header, the five-step path, and the «Превью и правки» / «Задание» tabs.
 // `children` is the content of «Превью и правки»; `actions` are the Studio handlers, already wrapped in run();
 // `details` is versionDetails() of the selected version.
-export function ProjectView({ project, versions, selected, titleOf, details, bridge, busy, actions, revisionMap, children }) {
+export function ProjectView({ project, versions, selected, titleOf, details, bridge, sharedDraftEnabled, busy, actions, revisionMap, children }) {
   const [tab, setTab] = useState('review')
   const [tabProject, setTabProject] = useState(project.id)
   if (tabProject !== project.id) {
@@ -74,6 +74,10 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
     <div className="project-panel" id={ids + 'brief-panel'} role="tabpanel" aria-labelledby={ids + 'brief-tab'}
       hidden={tab !== 'brief'}>
       <BriefForm key={project.id} initial={project.brief ?? ''} busy={busy} onSave={actions.saveBrief} />
+      {sharedDraftEnabled && bridge?.syncDraft && <div className="project-actions" aria-label="Общий черновик">
+        <button type="button" className="outline-button" disabled={busy} onClick={actions.saveSharedDraft}>Сохранить общий черновик</button>
+        <button type="button" className="outline-button" disabled={busy} onClick={actions.openSharedDraft}>Открыть общий в Claude Code</button>
+      </div>}
     </div>
   </section>
 }

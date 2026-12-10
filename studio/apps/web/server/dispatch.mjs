@@ -148,7 +148,7 @@ export async function dispatch(request, store, env = process.env) {
     const styleEngine = engine(env.STUDIO_STYLE_LIBRARY_ENGINE_RELEASE)
     if (path === 'state' && request.method === 'GET') {
       const state = await store.rpc('studio_state', { actor })
-      return json({ ...state, presetsEnabled: Boolean(styleEngine ?? presetEngine),
+      return json({ ...state, sharedDraftEnabled: true, presetsEnabled: Boolean(styleEngine ?? presetEngine),
         stylesEnabled: Boolean(styleEngine), sourceChecksEnabled: Array.isArray(state?.sources) })
     }
     if (path === 'projects' && request.method === 'POST') {
@@ -176,6 +176,21 @@ export async function dispatch(request, store, env = process.env) {
     if (briefRoute && request.method === 'POST') {
       const data = await bodyOf(request)
       return json(await store.rpc('studio_set_brief', { actor, proj: uuid(briefRoute[1]), new_brief: brief(data.brief) }))
+    }
+    const sharedDraft = /^projects\/([^/]+)\/draft$/.exec(path)
+    if (sharedDraft && request.method === 'GET') {
+      return json({ draft: await store.rpc('studio_shared_draft_read', { actor, proj: uuid(sharedDraft[1]) }) })
+    }
+    if (sharedDraft && request.method === 'POST') {
+      const proj = uuid(sharedDraft[1])
+      const data = await bodyOf(request)
+      const card = revision(data.revision)
+      if (card.projectId !== proj) throw new StudioError(400, 'Карта относится к другому проекту.')
+      return json(await store.rpc('studio_shared_draft_save', {
+        actor, proj, expected_generation: integer(data.expectedGeneration, 'версия черновика', 0, 2147483646),
+        op: uuid(data.operationId), body: card,
+        target_ms: data.targetDurationMs == null ? null : integer(data.targetDurationMs, 'длительность', 1, 1200000)
+      }))
     }
     const save = /^projects\/([^/]+)\/revisions$/.exec(path)
     const apply = /^projects\/([^/]+)\/presets\/apply$/.exec(path)

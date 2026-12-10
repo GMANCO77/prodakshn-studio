@@ -324,7 +324,22 @@ export function Studio() {
     await refreshStudio().catch(() => {})
   }
   function openSettings() { showProjectDialog('rename') }
+  function sharedDraft(action) {
+    return run(async () => {
+      const result = await bridge.syncDraft(project.id, action)
+      if (result.status === 'opened') {
+        setLocalSource({ projectId: project.id, asset: sourceOf(result.revision) })
+        setMessage('Общий черновик открыт. Версия черновика ' + result.generation + '.')
+        await bridge.openClaude({ projectId: project.id, parentId: null })
+      }
+      if (result.status === 'saved') setMessage('Общий черновик сохранён. Версия черновика ' + result.generation + '.')
+      if (result.status === 'missing') setMessage('У проекта пока нет общего черновика.')
+    })
+  }
+
   const actions = {
+    saveSharedDraft: () => sharedDraft('push'),
+    openSharedDraft: () => sharedDraft('pull'),
     openClaude: () => run(openClaude),
     saveVersion: () => run(() => saveVersion()),
     addSource: () => run(addSource),
@@ -422,6 +437,7 @@ export function Studio() {
       </section> : !project ? <ProjectsHome data={data} query={query} sync={sync} busy={busy}
         onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())} /> :
       <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} details={details} bridge={bridge}
+        sharedDraftEnabled={data.sharedDraftEnabled}
         busy={busy} actions={actions} revisionMap={revisionMap}>
         {progress ? <p className="notice" role="status">
           {progress.phase === 'copying' ? 'Копируем исходник в общую папку' : 'Читаем исходник'} · {progress.percent}%

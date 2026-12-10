@@ -58,7 +58,7 @@ const names = 'catalog, technique, brief, transcript, files, add-file, duration,
 // Claude Code часто запускает команды параллельно. Команды одного черновика идут по очереди,
 // иначе два add-file прочитают карту одновременно и один файл потеряется.
 const queues = new Map()
-function serial(key, task) {
+export function withDraftLock(key, task) {
   const previous = queues.get(key) ?? Promise.resolve()
   const next = previous.catch(() => {}).then(task)
   const tail = next.catch(() => {})
@@ -258,6 +258,6 @@ export function createCommands({ draftDir, mediaRoot, projectId, api }) {
   return async function runCommand(name, args = []) {
     const command = Object.hasOwn(commands, name) ? commands[name] : null
     if (!command) throw new CommandError('Неизвестная команда: ' + name + '. Команды: ' + names + '.')
-    return serial(draftDir, () => command(Array.isArray(args) ? args.map(String) : []))
+    return withDraftLock(draftDir, () => command(Array.isArray(args) ? args.map(String) : []))
   }
 }

@@ -6,13 +6,14 @@ import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { CommandError, createCommands, inside, NotSignedIn, readObject, writeAtomically, writeObject } from './commands.mjs'
+import { CommandError, createCommands, inside, NotSignedIn, readObject, withDraftLock, writeAtomically, writeObject } from './commands.mjs'
 import { macClaudeProbe, refreshDraftSessions, writeClaudeFiles } from './draft-files.mjs'
 import { createSignIn } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
 import { sourceAsset, sourceExtensions } from './contracts.mjs'
 import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.mjs'
+import { syncSharedDraft } from './draft-sync.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
@@ -253,6 +254,23 @@ bind('load-draft', async (projectId, optional) => {
   const draft = await readDraft(await draftFolder(projectId))
   if (!draft && optional !== true) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
   return draft
+})
+bind('sync-draft', async (value, action) => {
+  if (!['push', 'pull'].includes(action)) throw new CommandError('Неизвестная операция с черновиком.')
+  const projectId = uuid(value)
+  const directory = await draftFolder(projectId)
+  return withDraftLock(directory, () => syncSharedDraft({
+    action, directory, projectId, origin: settings.server, api: studioApi, loadLocal: readDraft,
+    confirm: async () => {
+      const choice = await dialog.showMessageBox(window, {
+        type: 'question', title: 'Открыть общий черновик?',
+        message: 'Открыть общий черновик в рабочей папке этого проекта?',
+        detail: 'Текущая локальная карта и цель длительности сохранятся в отдельном файле.',
+        buttons: ['Отмена', 'Открыть'], defaultId: 0, cancelId: 0
+      })
+      return choice.response === 1
+    }
+  }))
 })
 bind('open-claude', async value => {
   const directory = await draftFolder(value.projectId)
