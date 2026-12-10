@@ -149,7 +149,7 @@ export async function dispatch(request, store, env = process.env) {
     if (path === 'state' && request.method === 'GET') {
       const state = await store.rpc('studio_state', { actor })
       return json({ ...state, presetsEnabled: Boolean(styleEngine ?? presetEngine),
-        stylesEnabled: Boolean(styleEngine), sourceChecksEnabled: Array.isArray(state?.sources) })
+        stylesEnabled: Boolean(styleEngine), sourceChecksEnabled: Array.isArray(state?.sources), projectPurgeEnabled: true })
     }
     if (path === 'projects' && request.method === 'POST') {
       const data = await bodyOf(request)
@@ -161,6 +161,41 @@ export async function dispatch(request, store, env = process.env) {
       return json(await store.rpc('studio_register_source', {
         actor, proj: uuid(source[1]), source_id: asset.id, source_asset: asset
       }), 201)
+    }
+    const purge = /^projects\/([^/]+)\/purge$/.exec(path)
+    if (purge && request.method === 'POST') {
+      const projectId = uuid(purge[1])
+      const data = await bodyOf(request)
+      if (data.confirm !== true || typeof data.archivedAt !== 'string' ||
+          data.archivedAt.length > 64 || !Number.isFinite(Date.parse(data.archivedAt))) {
+        throw new StudioError(400, 'Подтверди окончательное удаление проекта из корзины.')
+      }
+      // Preserve the original PostgreSQL timestamp (including microseconds) for the stale-dialog fence.
+      const result = await store.rpc('studio_purge_project', {
+        actor, proj: projectId, expected_archived_at: data.archivedAt
+      })
+      console.info(JSON.stringify({ event: 'project.purged', project_id: projectId,
+        replay: result.alreadyDeleted, preview_cleanup_pending: result.previewCleanupPending }))
+      return json(result)
+    }
+    if (path === 'trash/preview-cleanup' && request.method === 'POST') {
+      const data = await bodyOf(request)
+      if (data.confirm !== true) throw new StudioError(400, 'Подтверди очистку превью удалённых проектов.')
+      const next = await store.rpc('studio_preview_cleanup_next', { actor })
+      if (!next.jobId) return json({ status: next.pending ? 'waiting' : 'empty', pending: next.pending })
+      const jobId = uuid(next.jobId)
+      try {
+        const result = await store.removePreviewBatch(jobId)
+        if (result.complete) await store.rpc('studio_preview_cleanup_ack', { actor, target_job: jobId })
+        const remaining = await store.rpc('studio_preview_cleanup_next', { actor })
+        console.info(JSON.stringify({ event: 'project.preview_cleanup', job_id: jobId,
+          complete: result.complete, pending: remaining.pending }))
+        return json({ status: remaining.pending ? 'pending' : 'empty', pending: remaining.pending })
+      } catch (error) {
+        console.warn(JSON.stringify({ event: 'project.preview_cleanup_failed', job_id: jobId,
+          error_type: error?.name ?? 'Error' }))
+        throw new StudioError(503, 'Очистка превью не завершилась. Очередь сохранена, повтори позже.')
+      }
     }
     const change = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
     if (change && request.method === 'POST') {

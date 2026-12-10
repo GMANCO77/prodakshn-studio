@@ -211,35 +211,51 @@ export function Studio() {
 
   function select(projectId, rev) { location.hash = projectHref(projectId, rev) }
 
-  function showProjectDialog(kind) {
+  function showProjectDialog(kind, item = project) {
     setProjectError('')
-    setProjectDialog({ kind, project })
+    setProjectDialog({ kind, project: item })
   }
 
   async function updateProject(kind, item, title) {
     if (kind !== 'restore') setProjectError('')
     await run(async () => {
       const route = kind === 'create' ? 'projects' : 'projects/' + item.id + '/' + kind
-      const result = await http(route, { method: 'POST', body: title === undefined ? undefined : { title } })
+      const body = kind === 'purge' ? { confirm: true, archivedAt: item.archived_at } : title === undefined ? undefined : { title }
+      const result = await http(route, { method: 'POST', body })
+      if (kind === 'purge' && (result?.purged !== true || result.id !== item.id)) throw new Error('Сервер не подтвердил удаление проекта.')
       stateGeneration.current++
       setData(current => {
         const without = entries => entries.filter(entry => entry.id !== result.id)
         const active = current.projects
         const archived = without(current.trash ?? [])
         if (kind === 'trash') return { ...current, projects: without(active), trash: [result, ...archived] }
+        if (kind === 'purge') return { ...current, projects: without(active), trash: archived }
         if (kind === 'rename') {
           return { ...current, projects: active.map(entry => entry.id === result.id ? { ...entry, title: result.title } : entry) }
         }
         return { ...current, projects: [{ id: result.id, title: result.title ?? title }, ...without(active)], trash: archived }
       })
       setProjectDialog(null)
-      if (kind === 'trash') select('trash')
+      if (kind === 'trash' || kind === 'purge') select('trash')
       else if (kind !== 'rename') select(result.id)
       const messages = { create: 'Проект создан.', rename: 'Название обновлено.',
-        trash: 'Проект перемещён в корзину.', restore: 'Проект восстановлен.' }
+        trash: 'Проект перемещён в корзину.', restore: 'Проект восстановлен.',
+        purge: result.previewCleanupPending ? 'Проект удалён. Очистка превью доступна через 24 часа.' : 'Проект удалён навсегда.' }
       setMessage(messages[kind])
       await refreshStudio().catch(() => {})
     }, kind === 'restore' ? setError : setProjectError)
+  }
+
+  async function cleanupPurgedPreviews() {
+    await run(async () => {
+      const result = await http('trash/preview-cleanup', { method: 'POST', body: { confirm: true } })
+      const messages = {
+        empty: 'Нет оставшихся превью удалённых проектов.',
+        waiting: 'Очистка пока недоступна. Она открывается через 24 часа после удаления; защищённые файлы остаются в очереди.',
+        pending: 'Проверка очистки выполнена. Осталось групп превью: ' + result.pending + '. Повтори при необходимости.'
+      }
+      setMessage(messages[result.status] ?? 'Статус очистки неизвестен.')
+    })
   }
 
   async function openClaude() {
@@ -416,9 +432,15 @@ export function Studio() {
         {trash.length === 0 ? <p>Здесь будут проекты, которые можно восстановить.</p> :
           <ul>{trash.map(item => <li key={item.id}>
             <div><strong>{item.title}</strong><span>В корзине с {date(item.archived_at)}</span></div>
-            <button disabled={busy} aria-label={'Восстановить ' + item.title}
+            <button disabled={busy || sync !== 'ready'} aria-label={'Восстановить ' + item.title}
               onClick={() => updateProject('restore', item)}>Восстановить</button>
+            {data.projectPurgeEnabled && <button className="danger-button" type="button" disabled={busy || sync !== 'ready'}
+              aria-label={'Удалить навсегда ' + item.title} onClick={() => showProjectDialog('purge', item)}>Удалить навсегда</button>}
           </li>)}</ul>}
+        {data.projectPurgeEnabled && <div>
+          <p>Превью удалённых проектов можно безопасно очистить спустя 24 часа. Исходники и финалы на Google Drive сохраняются.</p>
+          <button type="button" disabled={busy || sync !== 'ready'} onClick={cleanupPurgedPreviews}>Очистить превью удалённых проектов</button>
+        </div>}
       </section> : !project ? <ProjectsHome data={data} query={query} sync={sync} busy={busy}
         onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())} /> :
       <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} details={details} bridge={bridge}
@@ -465,18 +487,26 @@ function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit 
     }
   }, [])
 
-  const removing = kind === 'trash'
+  const purging = kind === 'purge'
+  const removing = kind === 'trash' || purging
   const creating = kind === 'create'
-  const titles = { create: 'Новый проект', rename: 'Настройки проекта', trash: 'Переместить в корзину?' }
+  const [confirmed, setConfirmed] = useState(false)
+  const titles = { create: 'Новый проект', rename: 'Настройки проекта', trash: 'Переместить в корзину?', purge: 'Удалить проект навсегда?' }
   return <dialog className="project-dialog" ref={modal} aria-labelledby="project-dialog-title"
     onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
     <form onSubmit={event => {
       event.preventDefault()
       const title = removing ? undefined : new FormData(event.currentTarget).get('title').trim()
+      if (busy || (purging && !confirmed)) return
       if (removing || title) onSubmit(title)
     }}>
       <h2 id="project-dialog-title">{titles[kind]}</h2>
-      {removing ? <p>Проект «{project.title}» исчезнет из списка у всех участников.
+      {purging ? <>
+        <p>Проект «{project.title}», его монтажные версии, комментарии и задания будут удалены у всех участников. Восстановить проект будет нельзя.</p>
+        <p>Превью будут поставлены в очередь отложенной очистки. Исходники и финалы в Google Drive, общие ассеты и локальные черновики останутся.</p>
+        <label><input type="checkbox" checked={confirmed} required disabled={busy}
+          onChange={event => setConfirmed(event.target.checked)} /> Понимаю, что проект нельзя восстановить.</label>
+      </> : removing ? <p>Проект «{project.title}» исчезнет из списка у всех участников.
         Его можно восстановить вместе с версиями и комментариями.</p> :
         <label>Название проекта<input name="title" data-dialog-focus defaultValue={creating ? '' : project.title}
           maxLength={100} required /></label>}
@@ -484,8 +514,8 @@ function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit 
       <div className="dialog-actions">
         {kind === 'rename' && <button className="text-button danger-link" type="button" disabled={busy} onClick={onTrash}>Удалить проект…</button>}
         <button className="dialog-cancel" type="button" disabled={busy} data-dialog-focus={removing ? '' : undefined} onClick={onClose}>Отмена</button>
-        <button className={removing ? 'danger-button' : 'cream-button'} type="submit" disabled={busy}>
-          {removing ? 'Переместить в корзину' : creating ? 'Создать' : 'Сохранить название'}
+        <button className={removing ? 'danger-button' : 'cream-button'} type="submit" disabled={busy || (purging && !confirmed)}>
+          {purging ? 'Удалить навсегда' : removing ? 'Переместить в корзину' : creating ? 'Создать' : 'Сохранить название'}
         </button>
       </div>
     </form>

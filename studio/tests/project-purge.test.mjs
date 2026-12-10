@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { dispatch } from '../apps/web/server/dispatch.mjs'
+import { supabase } from '../apps/web/server/supabase.mjs'
+import { StudioError } from '../packages/contracts/revision.mjs'
+
+const actor = '791ef3fa-e37d-4b22-a206-b645c7560c70'
+const project = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
+const job = '67b4ce42-010f-4a1d-aab4-e35c572206bb'
+const filename = '10fdcab6-7417-44ca-abe7-e41e73ea4c21.mp4'
+const archivedAt = '2026-12-10T16:37:54.670311+00:00'
+const req = (path, body, authenticated = true) => new Request('https://studio.example/api/v1/' + path, {
+  method: 'POST', headers: authenticated ? { authorization: 'Bearer fixture' } : {}, body: JSON.stringify(body)
+})
+const purge = 'projects/' + project + '/purge'
+
+test('purge requires authenticated explicit confirmation and preserves timestamp precision', async () => {
+  const calls = []
+  const store = {
+    user: async () => ({ id: actor }),
+    rpc: async (name, params) => {
+      calls.push({ name, params })
+      return { id: project, purged: true, alreadyDeleted: false, previewCleanupPending: 1 }
+    }
+  }
+  assert.equal((await dispatch(req(purge,{ confirm:true, archivedAt }, false),store)).status,401)
+  assert.equal((await dispatch(req(purge,{ archivedAt }),store)).status,400)
+  assert.equal((await dispatch(req(purge,{ confirm:true, archivedAt:'bad' }),store)).status,400)
+  assert.equal(calls.length,0)
+  const response=await dispatch(req(purge,{ confirm:true, archivedAt }),store)
+  assert.equal(response.status,200)
+  assert.equal((await response.json()).purged,true)
+  assert.deepEqual(calls,[{ name:'studio_purge_project',params:{ actor,proj:project,expected_archived_at:archivedAt } }])
+})
+
+test('purge propagates forbidden and stale or active project errors', async () => {
+  for (const status of [403,400]) {
+    const store={user:async()=>({id:actor}),rpc:async()=>{throw new StudioError(status,'Not allowed')}}
+    assert.equal((await dispatch(req(purge,{confirm:true,archivedAt}),store)).status,status)
+  }
+})
+
+test('cleanup uses server-selected job and acknowledges only verified empty storage', async () => {
+  const calls=[]
+  let completed=false
+  const store={
+    user:async()=>({id:actor}),
+    rpc:async(name,params)=>{
+      calls.push({name,params})
+      if(name==='studio_preview_cleanup_ack'){completed=true;return true}
+      return completed?{jobId:null,pending:0}:{jobId:job,pending:1}
+    },
+    removePreviewBatch:async id=>{assert.equal(id,job);return {complete:true}}
+  }
+  assert.equal((await dispatch(req('trash/preview-cleanup',{}),store)).status,400)
+  const res=await dispatch(req('trash/preview-cleanup',{confirm:true,jobId:project}),store)
+  assert.deepEqual(await res.json(),{status:'empty',pending:0})
+  assert.deepEqual(calls,[
+    {name:'studio_preview_cleanup_next',params:{actor}},
+    {name:'studio_preview_cleanup_ack',params:{actor,target_job:job}},
+    {name:'studio_preview_cleanup_next',params:{actor}}
+  ])
+})
+
+test('cleanup failure leaves durable work pending and no acknowledgement is sent', async () => {
+  const calls=[]
+  const store={
+    user:async()=>({id:actor}),
+    rpc:async name=>{calls.push(name);return {jobId:job,pending:1}},
+    removePreviewBatch:async()=>{throw new Error('synthetic storage failure')}
+  }
+  assert.equal((await dispatch(req('trash/preview-cleanup',{confirm:true}),store)).status,503)
+  assert.deepEqual(calls,['studio_preview_cleanup_next'])
+})
+
+test('cleanup reports deferred work without accessing storage', async () => {
+  const store={user:async()=>({id:actor}),rpc:async()=>({jobId:null,pending:1})}
+  const res=await dispatch(req('trash/preview-cleanup',{confirm:true}),store)
+  assert.deepEqual(await res.json(),{status:'waiting',pending:1})
+})
+
+const env={SUPABASE_URL:'https://supabase.example',SUPABASE_SERVICE_ROLE_KEY:'fixture',SUPABASE_ANON_KEY:'fixture'}
+test('Storage API deletes only exact job filenames, then confirms empty listing',async()=>{
+  const calls=[]
+  const store=supabase(env,async(url,init)=>{
+    calls.push({url,method:init.method,body:JSON.parse(init.body)})
+    if(calls.length===1)return Response.json([{id:'fixture-object',name:filename}])
+    return Response.json([])
+  })
+  assert.deepEqual(await store.removePreviewBatch(job),{complete:true})
+  assert.deepEqual(calls.map(x=>x.method),['POST','DELETE','POST'])
+  assert.equal(calls[0].body.prefix,job)
+  assert.equal(calls[1].url,'https://supabase.example/storage/v1/object/studio-previews')
+  assert.deepEqual(calls[1].body,{prefixes:[job+'/'+filename]})
+})
+test('Storage cleanup refuses unexpected object names and invalid job namespace',async()=>{
+  let count=0
+  const store=supabase(env,async()=>{
+    count++
+    return Response.json([{id:'fixture',name:'../../other.mp4'}])
+  })
+  await assert.rejects(store.removePreviewBatch('../unsafe'))
+  assert.equal(count,0)
+  await assert.rejects(store.removePreviewBatch(job))
+  assert.equal(count,1)
+})
+test('Storage cleanup cannot acknowledge remaining objects',async()=>{
+  const store=supabase(env,async(url,init)=>Response.json(init.method==='DELETE'?[]:[{id:'fixture',name:filename}]))
+  assert.deepEqual(await store.removePreviewBatch(job),{complete:false})
+})

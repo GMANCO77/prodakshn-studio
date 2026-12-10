@@ -110,7 +110,7 @@ async function handle(req, res, path) {
   if (path === 'session/refresh') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' })
   if (path === 'state') {
     const workers = [{ name: 'Mac редактора', lastSeen: new Date().toISOString(), engineReleaseId: engine }]
-    return send(res, { ...state, workers })
+    return send(res, { ...state, workers, projectPurgeEnabled: true })
   }
   if (path === 'styles/library') return send(res, styleLibrary)
   if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './presets/vox-big-number.mp4' })
@@ -136,6 +136,27 @@ async function handle(req, res, path) {
     const project = state.projects.find(item => item.id === briefRoute[1])
     if (project) project.brief = data.brief ?? ''
     return send(res, { id: briefRoute[1], brief: project?.brief ?? '' })
+  }
+  const purgeRoute = /^projects\/([^/]+)\/purge$/.exec(path)
+  if (purgeRoute && method === 'POST') {
+    const id = purgeRoute[1]
+    const data = await readBody(req)
+    const archived = state.trash.find(item => item.id === id)
+    if (!archived || data.confirm !== true || data.archivedAt !== archived.archived_at) {
+      return send(res, { error: 'Подтверди удаление проекта из корзины.' }, 400)
+    }
+    const revs = new Set(state.revisions.filter(item => item.project_id === id).map(item => item.id))
+    for (const key of ['jobs', 'artifacts', 'comments']) {
+      state[key] = state[key].filter(item => !revs.has(item.revision_id))
+    }
+    state.revisions = state.revisions.filter(item => !revs.has(item.id))
+    state.trash = state.trash.filter(item => item.id !== id)
+    return send(res, { id, purged: true, alreadyDeleted: false, previewCleanupPending: 0 })
+  }
+  if (path === 'trash/preview-cleanup' && method === 'POST') {
+    const data = await readBody(req)
+    if (data.confirm !== true) return send(res, { error: 'Подтверди очистку.' }, 400)
+    return send(res, { status: 'empty', pending: 0 })
   }
   const changeRoute = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
   if (changeRoute && method === 'POST') {
