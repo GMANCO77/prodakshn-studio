@@ -9,14 +9,16 @@ const statuses = [
 const errorCodes = new Set([
   'ABORTED', 'AUTH_REQUIRED', 'CONFLICT', 'ENGINE_MISMATCH', 'FORBIDDEN', 'HASH_MISMATCH',
   'INTERNAL', 'INVALID_INPUT', 'LEASE_EXPIRED', 'MEDIA_CHANGED', 'MEDIA_UNAVAILABLE',
-  'NETWORK', 'NOT_FOUND', 'RATE_LIMITED', 'SOURCE_WAITING', 'STORAGE', 'TIMEOUT', 'UNAVAILABLE'
+  'NETWORK', 'NOT_FOUND', 'RATE_LIMITED', 'SOURCE_WAITING', 'STORAGE', 'TIMEOUT', 'UNAVAILABLE',
+  'HTTP_ERROR', 'LEASE_LOST', 'RENDER_EXIT', 'RENDER_VALIDATION'
 ])
 const operations = new Set([
   'boot', 'request', 'refresh', 'import', 'read', 'write', 'sync', 'probe',
   'claim', 'heartbeat', 'render', 'upload', 'export', 'cleanup'
 ])
 const counts = ['attempt', 'count', 'dropped_count', 'size_bytes', 'source_duration_ms',
-  'target_duration_ms', 'timeline_duration_ms', 'exported_duration_ms']
+  'target_duration_ms', 'timeline_duration_ms', 'exported_duration_ms',
+  'bytes', 'duration_ms', 'dropped', 'queue_dropped', 'write_dropped', 'retry_delay_ms']
 const semver = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/
 
 function safeAttributes(input) {

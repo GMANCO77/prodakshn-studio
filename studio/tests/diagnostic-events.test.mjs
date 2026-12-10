@@ -19,6 +19,15 @@ test('preserves the shared Worker envelope, including UTC and correlation fields
   assert.deepEqual(prepareDiagnosticEvent({ ...fixture, error, attributes }), { ...fixture, error, attributes })
 })
 
+test('accepts Worker JSONL when queue context has no device ID', () => {
+  const { device_id, ...worker } = fixture
+  const trace_id = '421afaf903934f53be3e388824a49169'
+  const attributes = { profile: 'preview', bytes: 10240, duration_ms: 1000 }
+  const entry = prepareDiagnosticEvent({ ...worker, trace_id, attributes, error: null })
+  assert.deepEqual(entry, { ...worker, trace_id, attributes })
+  assert.equal(prepareDiagnosticEvent({ ...worker, component: 'desktop' }), null)
+})
+
 test('projects into a closed data shape before serializing to the sink', async () => {
   const lines = []
   const logger = createDiagnosticLogger({

@@ -2,7 +2,7 @@ export const diagnosticSchemaVersion = 1
 export const diagnosticComponents = Object.freeze(['desktop', 'web', 'api', 'worker'])
 export const diagnosticLevels = Object.freeze(['TRACE', 'DEBUG', 'INFO', 'WARN', 'ERROR'])
 export const diagnosticCorrelationFields = Object.freeze([
-  'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id'
+  'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id', 'source_id'
 ])
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
@@ -14,6 +14,10 @@ function id(value) {
   return typeof value === 'string' && uuid.test(value) ? value.toLowerCase() : undefined
 }
 
+export function diagnosticTraceId(value) {
+  return id(value) ?? (typeof value === 'string' && /^[0-9a-f]{32}$/i.test(value) ? value.toLowerCase() : undefined)
+}
+
 // Copy only the envelope fields. The observability package handles error and attributes.
 export function diagnosticEnvelope(input) {
   if (!input || input.schema_version !== diagnosticSchemaVersion) return null
@@ -21,7 +25,8 @@ export function diagnosticEnvelope(input) {
   const deviceId = id(input.device_id)
   const sessionId = id(input.session_id)
   const { timestamp, component, level, event, sequence } = input
-  if (!eventId || !deviceId || !sessionId || !Number.isSafeInteger(sequence) || sequence < 1 ||
+  if (!eventId || !sessionId || (!deviceId && (component !== 'worker' || input.device_id != null)) ||
+      !Number.isSafeInteger(sequence) || sequence < 1 ||
       !diagnosticComponents.includes(component) || !diagnosticLevels.includes(level) ||
       typeof event !== 'string' || !eventName.test(event) ||
       typeof timestamp !== 'string' || !utcTime.test(timestamp)) return null
@@ -30,11 +35,11 @@ export function diagnosticEnvelope(input) {
   if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 19) !== timestamp.slice(0, 19)) return null
   const result = {
     schema_version: diagnosticSchemaVersion, event_id: eventId, timestamp,
-    component, level, event, device_id: deviceId, session_id: sessionId, sequence
+    component, level, event, ...(deviceId ? { device_id: deviceId } : {}), session_id: sessionId, sequence
   }
   for (const key of diagnosticCorrelationFields) {
     if (input[key] == null) continue
-    const value = id(input[key])
+    const value = key === 'trace_id' ? diagnosticTraceId(input[key]) : id(input[key])
     if (!value) return null
     result[key] = value
   }
