@@ -10,7 +10,7 @@ import { verifyPendingSource } from './source-check.mjs'
 import { createTransport } from './transport.mjs'
 import { createDiagnostics, diagnosticsConfig, elapsed } from './diagnostics/logger.mjs'
 import { heartbeatObserver } from './diagnostics/heartbeat.mjs'
-import { captureProcessLogs, captureToolLifecycle } from './diagnostics/process-logs.mjs'
+import { captureProcessLogs, captureToolLifecycle, observeRemotionProgress } from './diagnostics/process-logs.mjs'
 
 function configuration(env) {
   const root = resolve(env.STUDIO_REPO_ROOT ?? process.cwd())
@@ -43,9 +43,13 @@ function renderChild(config, args, signal, log, context) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted()
     const grouped = process.platform !== 'win32'
+    const env = {
+      ...config.env, STUDIO_RENDER_DIAGNOSTICS_FD: '3',
+      STUDIO_RENDER_DIAGNOSTICS_DETAIL: log.enabled('TRACE') ? '1' : '0'
+    }
+    for (const key of ['STUDIO_WORKER_TOKEN', 'STUDIO_DRIVE_CLIENT_SECRET', 'STUDIO_DRIVE_REFRESH_TOKEN']) delete env[key]
     const child = spawn(config.python, args, {
-      cwd: config.root, stdio: ['ignore', 'pipe', 'pipe', 'pipe'], detached: grouped,
-      env: { ...config.env, STUDIO_RENDER_DIAGNOSTICS_FD: '3' }
+      cwd: config.root, stdio: ['ignore', 'pipe', 'pipe', 'pipe'], detached: grouped, env
     })
     let spawnError
     child.once('error', error => { spawnError = error })
@@ -59,19 +63,25 @@ function renderChild(config, args, signal, log, context) {
       }
     }
     signal.addEventListener('abort', stop, { once: true })
+    const progress = observeRemotionProgress(log, context)
     const finishOutput = captureProcessLogs(child, log, context, line => {
+      if (progress.output(line)) return false
       if (!validationError && validationMessage.test(line)) validationError = line
       if (!mediaError && mediaMessage.test(line)) mediaError = line
     })
-    const finishTools = captureToolLifecycle(child.stdio[3], log, context)
+    const finishTools = captureToolLifecycle(child.stdio[3], log, context, progress.stage)
     child.once('spawn', () => log.emit('INFO', 'render.process.started', { context, attributes: renderProcess }))
     // close follows both process exit and closure of the stdio streams.
     child.once('close', (code, exitSignal) => {
       signal.removeEventListener('abort', stop)
       finishOutput()
       finishTools()
+      const processOutcome = signal.aborted ? 'cancelled' : spawnError?.code === 'ENOENT' ? 'executable_missing'
+        : spawnError ? 'spawn_failed' : exitSignal ? 'signalled' : code === 0 ? 'succeeded' : 'exit_nonzero'
       log.emit('DEBUG', 'render.process.exited', {
-        context, durationMs: elapsed(start), attributes: { ...renderProcess, exit_code: code, signal: exitSignal }
+        context, durationMs: elapsed(start), attributes: {
+          ...renderProcess, exit_code: code, signal: exitSignal, process_outcome: processOutcome
+        }
       })
       if (code === 0 && !signal.aborted && !spawnError) {
         resolve()
@@ -79,7 +89,7 @@ function renderChild(config, args, signal, log, context) {
       }
       const error = spawnError ?? Object.assign(
         new Error(mediaError ?? ('Движок завершился с ошибкой ' + (code ?? exitSignal) + '. Журнал на Mac содержит подробности.')),
-        { code: 'RENDER_EXIT' }
+        { code: signal.aborted ? 'RENDER_CANCELLED' : exitSignal ? 'RENDER_PROCESS_SIGNAL' : 'RENDER_EXIT' }
       )
       if (validationError && !signal.aborted) {
         log.emit('ERROR', 'render.validation.failed', {
@@ -191,13 +201,21 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
     stage = 'rendering'
     const rendering = performance.now()
     await renderChild(config, [join(config.root, 'tools', 'studio_render.py'), input, config.media, folder, job.profile], signal, log, context)
+    const readStarted = performance.now()
+    log.emit('DEBUG', 'render.result.read.started', { context })
     let metadata
+    let reason = 'result_unreadable'
     try {
-      metadata = JSON.parse(await readFile(join(folder, 'result.json'), 'utf8'))
+      const raw = await readFile(join(folder, 'result.json'), 'utf8')
+      reason = 'result_invalid_json'
+      metadata = JSON.parse(raw)
     } catch (error) {
-      log.emit('ERROR', 'render.validation.failed', { context, error })
+      const attributes = { technical_reason: error.code === 'ENOENT' ? 'result_missing' : reason }
+      log.emit('ERROR', 'render.result.read.failed', { context, attributes, error, durationMs: elapsed(readStarted) })
+      log.emit('ERROR', 'render.validation.failed', { context, attributes, error })
       throw error
     }
+    log.emit('DEBUG', 'render.result.read.completed', { context, durationMs: elapsed(readStarted) })
     log.emit('INFO', 'render.completed', {
       context, durationMs: elapsed(rendering), attributes: { ...attributes, bytes: metadata?.size, duration_ms: metadata?.durationMs }
     })

@@ -1,4 +1,5 @@
 import { constants } from 'node:os'
+import { renderBooleans, renderDigests, renderEnums, renderNumbers, signedRenderNumbers } from './render-events.mjs'
 
 const concealed = '[скрыто]'
 const vocabulary = new Set((
@@ -15,12 +16,13 @@ const vocabulary = new Set((
 ).split(/\s+/u))
 const errorNames = new Set(['Error', 'TypeError', 'RangeError', 'SyntaxError', 'AbortError', 'TimeoutError', 'AggregateError', 'StudioError'])
 const systemCodes = new Set(Object.keys(constants.errno))
-const errorCodes = /^(?:ERR_(?:INVALID_ARG_(?:TYPE|VALUE)|OUT_OF_RANGE|INVALID_URL|CHILD_PROCESS_STDIO_MAXBUFFER|STREAM_PREMATURE_CLOSE|STREAM_DESTROYED)|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT|SOCKET|ABORTED|HTTP_STATUS_CODE)|ABORT_ERR|HTTP_ERROR|RENDER_EXIT|RENDER_VALIDATION|LEASE_LOST)$/
+const errorCodes = /^(?:ERR_(?:INVALID_ARG_(?:TYPE|VALUE)|OUT_OF_RANGE|INVALID_URL|CHILD_PROCESS_STDIO_MAXBUFFER|STREAM_PREMATURE_CLOSE|STREAM_DESTROYED)|UND_ERR_(?:CONNECT_TIMEOUT|HEADERS_TIMEOUT|BODY_TIMEOUT|SOCKET|ABORTED|HTTP_STATUS_CODE)|ABORT_ERR|HTTP_ERROR|RENDER_EXIT|RENDER_VALIDATION|RENDER_CANCELLED|RENDER_PROCESS_SIGNAL|LEASE_LOST)$/
 const syscalls = /^(?:open|close|read|write|stat|lstat|fstat|realpath|mkdir|rmdir|unlink|rename|spawn|kill|connect|getaddrinfo|listen|send|recv|uv_spawn)$/
 const stackLocation = /(?:^|[/\\])((?:run|source-check|engine-release|transport|logger|storage|redact|process-logs|revision)\.mjs):(\d{1,6}):(\d{1,6})\)?$/
 const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 const sensitiveText = /\b(?:authorization|cookie|set-cookie|bearer|(?:access|refresh|worker|auth|api)[ _-]?(?:token|key)|client[ _-]?secret|password|passwd|credentials?|token|secret|signature|supabase[ _-]?(?:anon|service)|x-amz-[a-z-]+|x-goog-[a-z-]+)\b|(?:^|\W)\.env\b|-----BEGIN /i
 const allowedWords = {
+  ...renderEnums,
   operation: new Set(['claim', 'heartbeat', 'source-report', 'upload', 'complete', 'fail', 'storage.put', 'drive.oauth', 'drive.start', 'drive.put']),
   stage: new Set(['preparing', 'rendering', 'uploading', 'source-check']),
   profile: new Set(['preview', 'final']),
@@ -28,18 +30,19 @@ const allowedWords = {
   stream: new Set(['stdout', 'stderr']),
   process: new Set(['python', 'remotion', 'ffmpeg', 'ffprobe', 'swiftc', 'vision']),
   command: new Set(['python tools/studio_render.py <revision> <media> <workspace> <profile>',
-    'ffprobe <image metadata>', 'ffprobe <video metadata>', 'ffmpeg <face detection frame>', 'swiftc <face detector>',
+    'ffmpeg <studio cut>', 'ffprobe <image metadata>', 'ffprobe <video metadata>', 'ffmpeg <face detection frame>', 'swiftc <face detector>',
     'faces <frames>', 'python tools/render_cut.py <cut> --out <output>', 'remotion render <composition> <output>']),
   result: new Set(['job', 'source-check', 'empty', 'ready', 'waiting', 'changed', 'unavailable', 'valid', 'cancelled']),
   reason: new Set(['signal', 'fatal', 'normal', 'queue_limit', 'write_failed', 'line_limit', 'output_limit', 'lease_rejected', 'heartbeat_timeout', 'invalid_job', 'media_root', 'resolve_source', 'media_boundary', 'stat_before', 'stat_after', 'not_file', 'size_smaller', 'size_larger', 'read_hash', 'changed_during_read', 'hash_mismatch']),
   signal: new Set(['SIGINT', 'SIGTERM', 'SIGKILL', 'SIGHUP', 'SIGPIPE', 'SIGABRT', 'SIGSEGV'])
 }
 const numberFields = new Set([
+  ...renderNumbers,
   'http_status', 'timeout_ms', 'retry_delay_ms', 'consecutive_failures',
   'exit_code', 'process_index', 'bytes', 'expected_bytes', 'dropped', 'queue_dropped', 'write_dropped', 'oversized_lines', 'duration_ms'
 ])
-const boolFields = new Set(['retryable', 'timed_out', 'drive_configured', 'truncated'])
-const idFields = ['device_id', 'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id', 'source_id']
+const boolFields = new Set([...renderBooleans, 'retryable', 'timed_out', 'drive_configured', 'truncated'])
+const idFields = ['device_id', 'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id', 'source_id', 'asset_id']
 
 export function createRedactor(secrets = []) {
   const known = [...new Set(secrets.filter(value => typeof value === 'string' && value.length > 0))]
@@ -98,9 +101,13 @@ export function createRedactor(secrets = []) {
     for (const key of [...numberFields, ...boolFields, ...Object.keys(allowedWords), 'line']) {
       const value = input?.[key]
       if (typeof value === 'boolean' && boolFields.has(key)) result[key] = value
-      if (Number.isSafeInteger(value) && (value >= 0 || key === 'exit_code') && numberFields.has(key)) result[key] = value
+      if (Number.isSafeInteger(value) && (value >= 0 || key === 'exit_code' || signedRenderNumbers.has(key)) && numberFields.has(key)) result[key] = value
       if (typeof value === 'string' && allowedWords[key]?.has(value)) result[key] = value
       if (key === 'line' && typeof value === 'string') result.line = text(value)
+    }
+    for (const key of renderDigests) {
+      const value = input?.[key]
+      if (typeof value === 'string' && /^[\da-f]{64}$/i.test(value) && !containsKnown(value)) result[key] = value
     }
     return result
   }

@@ -3,6 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { createRedactor } from './redact.mjs'
 import { JsonlStorage } from './storage.mjs'
+import { renderEventLevels } from './render-events.mjs'
 
 const MiB = 1024 * 1024
 const levels = Object.freeze({ TRACE: 0, DEBUG: 1, INFO: 2, WARN: 3, ERROR: 4 })
@@ -14,7 +15,7 @@ const eventNames = new Set((
   'render.completed render.validation.failed artifact.upload.started artifact.upload.completed artifact.upload.failed ' +
   'artifact.report.completed artifact.report.failed workspace.created workspace.cleanup.started workspace.cleanup.completed workspace.cleanup.failed ' +
   'api.request.completed api.request.failed source.check.started source.check.observed source.check.completed source.check.failed source.check.aborted'
-).trim().split(/\s+/))
+).trim().split(/\s+/).concat(Object.keys(renderEventLevels)))
 
 const defaults = {
   maxFileBytes: 10 * MiB,
