@@ -253,10 +253,12 @@ export async function runWorker({
       log.setEngineRelease(config.engine)
       execFileSync('git', ['diff', '--quiet', 'HEAD', '--', 'editor', 'tools', 'studio'], { cwd: config.root })
       log.emit('DEBUG', 'worker.configuration.checked', {
-        durationMs: elapsed(started), attributes: { result: 'valid', drive_configured: Boolean(env.STUDIO_DRIVE_FOLDER_ID) }
+        durationMs: elapsed(started), attributes: { result: 'valid', drive_configured: Boolean(env.STUDIO_DRIVE_FOLDER_ID), root_configured: Boolean(env.STUDIO_MEDIA_ROOT) }
       })
     } catch (error) {
-      log.emit('ERROR', 'worker.configuration.checked', { error, durationMs: elapsed(started) })
+      log.emit('ERROR', 'worker.configuration.checked', {
+        error, durationMs: elapsed(started), attributes: { root_configured: Boolean(env.STUDIO_MEDIA_ROOT) }
+      })
       throw error
     }
     const transport = createTransport(config, log, fetcher)

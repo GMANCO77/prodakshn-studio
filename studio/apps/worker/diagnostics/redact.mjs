@@ -32,13 +32,28 @@ const allowedWords = {
     'faces <frames>', 'python tools/render_cut.py <cut> --out <output>', 'remotion render <composition> <output>']),
   result: new Set(['job', 'source-check', 'empty', 'ready', 'waiting', 'changed', 'unavailable', 'valid', 'cancelled']),
   reason: new Set(['signal', 'fatal', 'normal', 'queue_limit', 'write_failed', 'line_limit', 'output_limit', 'lease_rejected', 'heartbeat_timeout', 'invalid_job', 'media_root', 'resolve_source', 'media_boundary', 'stat_before', 'stat_after', 'not_file', 'size_smaller', 'size_larger', 'read_hash', 'changed_during_read', 'hash_mismatch']),
+  source_step: new Set(['root_realpath', 'root_stat', 'source_realpath', 'source_stat_before', 'source_read',
+    'source_stat_after', 'source_hash', 'source_report', 'source_heartbeat']),
+  source_reason: new Set([
+    'MEDIA_ROOT_MISSING', 'MEDIA_ROOT_INACCESSIBLE', 'MEDIA_ROOT_NOT_DIRECTORY', 'SOURCE_NOT_FOUND',
+    'SOURCE_ACCESS_DENIED', 'SOURCE_NOT_REGULAR_FILE', 'SOURCE_OUTSIDE_MEDIA_ROOT', 'SOURCE_PATH_FAILED',
+    'SOURCE_STAT_FAILED', 'SOURCE_SIZE_INCOMPLETE', 'SOURCE_SIZE_MISMATCH', 'SOURCE_READ_INCOMPLETE',
+    'SOURCE_READ_FAILED', 'SOURCE_READ_TIMEOUT', 'SOURCE_CHANGED_DURING_READ', 'SOURCE_HASH_MISMATCH',
+    'SOURCE_CHECK_ABORTED', 'SOURCE_LEASE_LOST', 'SOURCE_CHECK_READY'
+  ]),
+  outcome: new Set(['started', 'ok', 'failed', 'aborted']),
+  comparison: new Set(['smaller', 'equal', 'larger']),
   signal: new Set(['SIGINT', 'SIGTERM', 'SIGKILL', 'SIGHUP', 'SIGPIPE', 'SIGABRT', 'SIGSEGV'])
 }
 const numberFields = new Set([
   'http_status', 'timeout_ms', 'retry_delay_ms', 'consecutive_failures',
-  'exit_code', 'process_index', 'bytes', 'expected_bytes', 'dropped', 'queue_dropped', 'write_dropped', 'oversized_lines', 'duration_ms'
+  'exit_code', 'process_index', 'bytes', 'expected_bytes', 'actual_bytes', 'read_bytes', 'dropped', 'queue_dropped', 'write_dropped', 'oversized_lines', 'duration_ms'
 ])
-const boolFields = new Set(['retryable', 'timed_out', 'drive_configured', 'truncated'])
+const boolFields = new Set([
+  'retryable', 'timed_out', 'drive_configured', 'truncated', 'root_configured', 'root_is_directory', 'inside_media_root',
+  'is_regular_file', 'read_incomplete', 'read_aborted', 'hash_matches', 'size_changed', 'mtime_changed', 'file_id_changed'
+])
+const digestFields = ['expected_sha256', 'actual_sha256']
 const idFields = ['device_id', 'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id', 'source_id']
 
 export function createRedactor(secrets = []) {
@@ -101,6 +116,10 @@ export function createRedactor(secrets = []) {
       if (Number.isSafeInteger(value) && (value >= 0 || key === 'exit_code') && numberFields.has(key)) result[key] = value
       if (typeof value === 'string' && allowedWords[key]?.has(value)) result[key] = value
       if (key === 'line' && typeof value === 'string') result.line = text(value)
+    }
+    for (const key of digestFields) {
+      const value = input?.[key]
+      if (typeof value === 'string' && /^[\da-f]{64}$/i.test(value) && !containsKnown(value)) result[key] = value
     }
     return result
   }

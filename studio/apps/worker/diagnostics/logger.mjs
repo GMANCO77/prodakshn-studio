@@ -13,7 +13,9 @@ const eventNames = new Set((
   'render.preparing render.process.started render.process.exited render.process.failed render.process.output render.process.output_truncated ' +
   'render.completed render.validation.failed artifact.upload.started artifact.upload.completed artifact.upload.failed ' +
   'artifact.report.completed artifact.report.failed workspace.created workspace.cleanup.started workspace.cleanup.completed workspace.cleanup.failed ' +
-  'api.request.completed api.request.failed source.check.started source.check.observed source.check.completed source.check.failed source.check.aborted'
+  'api.request.completed api.request.failed source.check.started source.check.observed source.check.resolved source.check.stage ' +
+  'source.check.completed source.check.failed source.check.aborted source.check.lease_lost source.read.started source.read.progress ' +
+  'source.read.completed source.read.failed source.hash.compared source.report.started source.report.completed source.report.failed'
 ).trim().split(/\s+/))
 
 const defaults = {
