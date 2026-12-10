@@ -66,6 +66,9 @@ export function supabase(env = process.env, request = fetch) {
       if (payload?.code === '42501') throw denied()
       if (payload?.code === '23505') throw new StudioError(409, payload.message)
       if (payload?.code === '22023') throw new StudioError(400, payload.message)
+      if (payload?.code === 'PGRST202' && /^(studio_purge_project|studio_preview_cleanup_(next|finish))$/.test(name)) {
+        throw new StudioError(503, 'Сервер ещё не подключил окончательное удаление и очистку превью.')
+      }
       throw new Error('Database operation failed: ' + name)
     },
     async signPlayback(key) {

@@ -166,15 +166,17 @@ async function handle(req, res, path) {
     const archived = state.trash.find(item => item.id === id)
     if (action === 'rename' && active) active.title = String(data.title).trim()
     if (action === 'trash' && active) {
+      const result = { id, title: active.title, archived_at: new Date().toISOString() }
       state.projects = state.projects.filter(item => item !== active)
-      state.trash.unshift({ id, title: active.title, archived_at: new Date().toISOString() })
+      state.trash.unshift({ ...active, ...result })
+      return send(res, result)
     }
     if (action === 'restore' && archived) {
       state.trash = state.trash.filter(item => item !== archived)
-      state.projects.unshift({ id, title: archived.title, brief: '' })
+      state.projects.unshift({ id, title: archived.title, brief: archived.brief ?? '' })
     }
     const project = active ?? archived
-    return send(res, { id, title: project?.title ?? '', archived_at: action === 'trash' ? new Date().toISOString() : null })
+    return send(res, { id, title: project?.title ?? '', archived_at: null })
   }
   return send(res, { error: 'mock: ' + method + ' ' + path }, 404)
 }

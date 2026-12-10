@@ -3,7 +3,7 @@ declare
   member_id uuid := gen_random_uuid(); colleague uuid := gen_random_uuid(); outsider uuid := gen_random_uuid();
   ws uuid; other_ws uuid; project uuid; other_project uuid; worker uuid; rev uuid; child uuid; other_rev uuid;
   job uuid; final_job uuid; attempt_id uuid := gen_random_uuid(); artifact uuid; src uuid := gen_random_uuid();
-  archived timestamptz; result jsonb; body jsonb; other_body jsonb;
+  archived timestamptz; result jsonb; body jsonb; other_body jsonb; claim uuid; next_claim uuid;
 begin
   insert into auth.users values (member_id), (colleague), (outsider);
   insert into public.studio_workspaces(name) values ('Purge test') returning id into ws;
@@ -57,6 +57,12 @@ begin
     raise exception 'Cross-project parent ignored';
   exception when invalid_parameter_value then null; end;
   update public.studio_revisions set parent_id=null where id=other_rev;
+  update public.studio_artifacts set object_key=final_job::text || '/' || attempt_id::text || '.mp4' where id=artifact;
+  begin
+    perform public.studio_purge_project(member_id,project,archived);
+    raise exception 'Mismatched preview key ignored';
+  exception when invalid_parameter_value then null; end;
+  update public.studio_artifacts set object_key=job::text || '/' || attempt_id::text || '.mp4' where id=artifact;
   perform public.studio_change_project(member_id,project,'restore');
   begin
     perform public.studio_purge_project(member_id,project,archived);
@@ -87,18 +93,36 @@ begin
     perform public.studio_purge_project(outsider,project,archived);
     raise exception 'Outsider read receipt';
   exception when insufficient_privilege then null; end;
-  if public.studio_preview_cleanup_next(member_id)->>'jobId' is not null
-    or public.studio_preview_cleanup_ack(member_id,job) then raise exception 'Cleanup ran before drain'; end if;
+  if public.studio_preview_cleanup_next(member_id,true)->>'jobId' is not null
+    then raise exception 'Cleanup ran before drain'; end if;
   update public.studio_preview_cleanup set not_before=now()-interval '1 second' where job_id=job;
-  if public.studio_preview_cleanup_next(outsider)->>'jobId' is not null
-    or public.studio_preview_cleanup_ack(outsider,job) then raise exception 'Outsider cleanup allowed'; end if;
-  if public.studio_preview_cleanup_next(colleague)->>'jobId' is distinct from job::text
-    or not public.studio_preview_cleanup_ack(colleague,job) then raise exception 'Authorized cleanup failed'; end if;
+  if public.studio_preview_cleanup_next(outsider,true)->>'jobId' is not null
+    then raise exception 'Outsider cleanup allowed'; end if;
+  result := public.studio_preview_cleanup_next(colleague,true);
+  claim := (result->>'claimId')::uuid;
+  if result->>'jobId' is distinct from job::text or claim is null then raise exception 'Cleanup claim failed'; end if;
+  if public.studio_preview_cleanup_next(member_id,true)->>'jobId' is not null
+    or public.studio_preview_cleanup_finish(outsider,job,claim,'complete')
+    then raise exception 'Cleanup claim is not exclusive or workspace-scoped'; end if;
+  if not public.studio_preview_cleanup_finish(colleague,job,claim,'failed')
+    or public.studio_preview_cleanup_next(member_id,true)->>'jobId' is not null
+    then raise exception 'Failed cleanup did not back off'; end if;
+  update public.studio_preview_cleanup set not_before=now()-interval '1 second' where job_id=job;
+  claim := (public.studio_preview_cleanup_next(colleague,true)->>'claimId')::uuid;
+  update public.studio_preview_cleanup set claimed_until=now()-interval '1 second' where job_id=job;
+  next_claim := (public.studio_preview_cleanup_next(member_id,true)->>'claimId')::uuid;
+  if claim is null or next_claim is null or next_claim = claim
+    or public.studio_preview_cleanup_finish(colleague,job,claim,'complete')
+    then raise exception 'Expired claim could complete a new cleanup'; end if;
+  if not public.studio_preview_cleanup_finish(member_id,job,next_claim,'complete')
+    then raise exception 'Authorized cleanup failed'; end if;
   if public.studio_purge_project(member_id,project,archived)->>'previewCleanupPending' is distinct from '0'
     then raise exception 'Cleanup acknowledgement lost'; end if;
   if has_function_privilege('authenticated','public.studio_purge_project(uuid,uuid,timestamptz)','execute')
-    or has_function_privilege('anon','public.studio_preview_cleanup_next(uuid)','execute')
-    or has_function_privilege('authenticated','public.studio_preview_cleanup_ack(uuid,uuid)','execute')
+    or has_function_privilege('anon','public.studio_preview_cleanup_next(uuid,boolean)','execute')
+    or has_function_privilege('authenticated','public.studio_preview_cleanup_finish(uuid,uuid,uuid,text)','execute')
+    or has_table_privilege('anon','public.studio_preview_cleanup','select')
+    or has_table_privilege('authenticated','public.studio_project_purges','select')
     or not has_function_privilege('service_role','public.studio_purge_project(uuid,uuid,timestamptz)','execute')
     then raise exception 'Invalid purge permissions'; end if;
 end $$;

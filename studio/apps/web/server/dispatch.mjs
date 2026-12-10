@@ -5,6 +5,14 @@ import { styleLibrary } from './style-library.mjs'
 import { sourceAsset, sourceResults } from '../../../packages/contracts/source-media.mjs'
 
 const maxPreview = 50_000_000
+const archiveTimestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/
+
+function validArchiveTimestamp(value) {
+  if (typeof value !== 'string' || !archiveTimestamp.test(value) || value.startsWith('0000') ||
+      !Number.isFinite(Date.parse(value))) return false
+  const date = value.slice(0, 10)
+  return new Date(date + 'T00:00:00Z').toISOString().startsWith(date + 'T')
+}
 
 function json(body, status = 200) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -166,8 +174,7 @@ export async function dispatch(request, store, env = process.env) {
     if (purge && request.method === 'POST') {
       const projectId = uuid(purge[1])
       const data = await bodyOf(request)
-      if (data.confirm !== true || typeof data.archivedAt !== 'string' ||
-          data.archivedAt.length > 64 || !Number.isFinite(Date.parse(data.archivedAt))) {
+      if (data.confirm !== true || !validArchiveTimestamp(data.archivedAt)) {
         throw new StudioError(400, 'Подтверди окончательное удаление проекта из корзины.')
       }
       // Preserve the original PostgreSQL timestamp (including microseconds) for the stale-dialog fence.
@@ -181,21 +188,26 @@ export async function dispatch(request, store, env = process.env) {
     if (path === 'trash/preview-cleanup' && request.method === 'POST') {
       const data = await bodyOf(request)
       if (data.confirm !== true) throw new StudioError(400, 'Подтверди очистку превью удалённых проектов.')
-      const next = await store.rpc('studio_preview_cleanup_next', { actor })
+      const next = await store.rpc('studio_preview_cleanup_next', { actor, take_claim: true })
       if (!next.jobId) return json({ status: next.pending ? 'waiting' : 'empty', pending: next.pending })
       const jobId = uuid(next.jobId)
+      const claimId = uuid(next.claimId)
+      const finish = outcome => store.rpc('studio_preview_cleanup_finish', {
+        actor, target_job: jobId, expected_claim: claimId, outcome
+      })
+      let result
       try {
-        const result = await store.removePreviewBatch(jobId)
-        if (result.complete) await store.rpc('studio_preview_cleanup_ack', { actor, target_job: jobId })
-        const remaining = await store.rpc('studio_preview_cleanup_next', { actor })
-        console.info(JSON.stringify({ event: 'project.preview_cleanup', job_id: jobId,
-          complete: result.complete, pending: remaining.pending }))
-        return json({ status: remaining.pending ? 'pending' : 'empty', pending: remaining.pending })
-      } catch (error) {
-        console.warn(JSON.stringify({ event: 'project.preview_cleanup_failed', job_id: jobId,
-          error_type: error?.name ?? 'Error' }))
+        result = await store.removePreviewBatch(jobId)
+      } catch {
+        await finish('failed').catch(() => {}) // If Postgres is unavailable, the claim expires on its own.
+        console.warn(JSON.stringify({ event: 'project.preview_cleanup_failed', job_id: jobId }))
         throw new StudioError(503, 'Очистка превью не завершилась. Очередь сохранена, повтори позже.')
       }
+      const finished = await finish(result.complete ? 'complete' : 'partial')
+      const remaining = await store.rpc('studio_preview_cleanup_next', { actor })
+      console.info(JSON.stringify({ event: 'project.preview_cleanup', job_id: jobId,
+        complete: result.complete && finished, pending: remaining.pending }))
+      return json({ status: remaining.pending ? 'pending' : 'empty', pending: remaining.pending })
     }
     const change = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
     if (change && request.method === 'POST') {

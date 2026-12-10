@@ -7,6 +7,7 @@ import { StudioError } from '../packages/contracts/revision.mjs'
 const actor = '791ef3fa-e37d-4b22-a206-b645c7560c70'
 const project = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
 const job = '67b4ce42-010f-4a1d-aab4-e35c572206bb'
+const claimId = 'acf1a91a-014b-4d80-964b-56d91d37b623'
 const filename = '10fdcab6-7417-44ca-abe7-e41e73ea4c21.mp4'
 const archivedAt = '2026-12-10T16:37:54.670311+00:00'
 const req = (path, body, authenticated = true) => new Request('https://studio.example/api/v1/' + path, {
@@ -26,6 +27,8 @@ test('purge requires authenticated explicit confirmation and preserves timestamp
   assert.equal((await dispatch(req(purge,{ confirm:true, archivedAt }, false),store)).status,401)
   assert.equal((await dispatch(req(purge,{ archivedAt }),store)).status,400)
   assert.equal((await dispatch(req(purge,{ confirm:true, archivedAt:'bad' }),store)).status,400)
+  assert.equal((await dispatch(req(purge,{ confirm:true, archivedAt:'2026-02-31T16:37:54Z' }),store)).status,400)
+  assert.equal((await dispatch(req(purge,{ confirm:true, archivedAt:'2026-12-10' }),store)).status,400)
   assert.equal(calls.length,0)
   const response=await dispatch(req(purge,{ confirm:true, archivedAt }),store)
   assert.equal(response.status,200)
@@ -47,8 +50,8 @@ test('cleanup uses server-selected job and acknowledges only verified empty stor
     user:async()=>({id:actor}),
     rpc:async(name,params)=>{
       calls.push({name,params})
-      if(name==='studio_preview_cleanup_ack'){completed=true;return true}
-      return completed?{jobId:null,pending:0}:{jobId:job,pending:1}
+      if(name==='studio_preview_cleanup_finish'){completed=true;return true}
+      return completed?{jobId:null,pending:0}:{jobId:job,claimId,pending:1}
     },
     removePreviewBatch:async id=>{assert.equal(id,job);return {complete:true}}
   }
@@ -56,8 +59,8 @@ test('cleanup uses server-selected job and acknowledges only verified empty stor
   const res=await dispatch(req('trash/preview-cleanup',{confirm:true,jobId:project}),store)
   assert.deepEqual(await res.json(),{status:'empty',pending:0})
   assert.deepEqual(calls,[
-    {name:'studio_preview_cleanup_next',params:{actor}},
-    {name:'studio_preview_cleanup_ack',params:{actor,target_job:job}},
+    {name:'studio_preview_cleanup_next',params:{actor,take_claim:true}},
+    {name:'studio_preview_cleanup_finish',params:{actor,target_job:job,expected_claim:claimId,outcome:'complete'}},
     {name:'studio_preview_cleanup_next',params:{actor}}
   ])
 })
@@ -66,11 +69,35 @@ test('cleanup failure leaves durable work pending and no acknowledgement is sent
   const calls=[]
   const store={
     user:async()=>({id:actor}),
-    rpc:async name=>{calls.push(name);return {jobId:job,pending:1}},
+    rpc:async (name, params)=>{
+      calls.push({ name, params })
+      return name === 'studio_preview_cleanup_next' ? { jobId: job, claimId, pending: 1 } : true
+    },
     removePreviewBatch:async()=>{throw new Error('synthetic storage failure')}
   }
   assert.equal((await dispatch(req('trash/preview-cleanup',{confirm:true}),store)).status,503)
-  assert.deepEqual(calls,['studio_preview_cleanup_next'])
+  assert.deepEqual(calls, [
+    { name: 'studio_preview_cleanup_next', params: { actor, take_claim: true } },
+    { name: 'studio_preview_cleanup_finish', params: { actor, target_job: job, expected_claim: claimId, outcome: 'failed' } }
+  ])
+})
+
+test('a partial Storage batch releases its claim without completing the queue item', async () => {
+  const outcomes = []
+  const store = {
+    user: async () => ({ id: actor }),
+    rpc: async (name, params) => {
+      if (name === 'studio_preview_cleanup_finish') {
+        outcomes.push(params.outcome)
+        return true
+      }
+      return params.take_claim ? { jobId: job, claimId, pending: 1 } : { jobId: null, pending: 1 }
+    },
+    removePreviewBatch: async () => ({ complete: false })
+  }
+  const result = await dispatch(req('trash/preview-cleanup', { confirm: true }), store)
+  assert.deepEqual(await result.json(), { status: 'pending', pending: 1 })
+  assert.deepEqual(outcomes, ['partial'])
 })
 
 test('cleanup reports deferred work without accessing storage', async () => {

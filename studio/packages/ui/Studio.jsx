@@ -240,7 +240,7 @@ export function Studio() {
       else if (kind !== 'rename') select(result.id)
       const messages = { create: 'Проект создан.', rename: 'Название обновлено.',
         trash: 'Проект перемещён в корзину.', restore: 'Проект восстановлен.',
-        purge: result.previewCleanupPending ? 'Проект удалён. Очистка превью доступна через 24 часа.' : 'Проект удалён навсегда.' }
+        purge: result.previewCleanupPending ? 'Проект удалён. Превью ожидают отложенной очистки.' : 'Проект удалён навсегда.' }
       setMessage(messages[kind])
       await refreshStudio().catch(() => {})
     }, kind === 'restore' ? setError : setProjectError)
@@ -251,7 +251,7 @@ export function Studio() {
       const result = await http('trash/preview-cleanup', { method: 'POST', body: { confirm: true } })
       const messages = {
         empty: 'Нет оставшихся превью удалённых проектов.',
-        waiting: 'Очистка пока недоступна. Она открывается через 24 часа после удаления; защищённые файлы остаются в очереди.',
+        waiting: 'Сейчас нет групп превью, готовых к очистке. В очереди: ' + result.pending + '.',
         pending: 'Проверка очистки выполнена. Осталось групп превью: ' + result.pending + '. Повтори при необходимости.'
       }
       setMessage(messages[result.status] ?? 'Статус очистки неизвестен.')
@@ -438,7 +438,7 @@ export function Studio() {
               aria-label={'Удалить навсегда ' + item.title} onClick={() => showProjectDialog('purge', item)}>Удалить навсегда</button>}
           </li>)}</ul>}
         {data.projectPurgeEnabled && <div>
-          <p>Превью удалённых проектов можно безопасно очистить спустя 24 часа. Исходники и финалы на Google Drive сохраняются.</p>
+          <p>Очистка превью доступна через 24 часа после удаления проекта. Исходники и финалы на Google Drive сохраняются.</p>
           <button type="button" disabled={busy || sync !== 'ready'} onClick={cleanupPurgedPreviews}>Очистить превью удалённых проектов</button>
         </div>}
       </section> : !project ? <ProjectsHome data={data} query={query} sync={sync} busy={busy}
