@@ -3,6 +3,7 @@ import { findPreset } from '../../../packages/contracts/presets.mjs'
 import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { styleLibrary } from './style-library.mjs'
 import { sourceAsset, sourceResults } from '../../../packages/contracts/source-media.mjs'
+import { diagnosticBatch } from './diagnostic-batch.mjs'
 
 const maxPreview = 50_000_000
 
@@ -31,6 +32,10 @@ function required(value) {
 async function workerRoutes(request, path, store) {
   const worker = await store.worker(bearer(request))
   if (request.method !== 'POST') throw new StudioError(405, 'Метод не поддерживается.')
+  if (path === 'worker/diagnostics/events') {
+    const batch = diagnosticBatch(await bodyOf(request), 'worker')
+    return json(await store.rpc('studio_diagnostic_ingest', { actor: null, sender_worker: worker.id, ...batch }), 202)
+  }
   if (path === 'worker/jobs/claim') {
     const data = await bodyOf(request)
     const release = hex(data.engineReleaseId, 40, 'версия движка')
@@ -143,6 +148,16 @@ export async function dispatch(request, store, env = process.env) {
     }
     const user = await store.user(bearer(request))
     const actor = user.id
+    if (path === 'diagnostics/events' && request.method === 'POST') {
+      const batch = diagnosticBatch(await bodyOf(request), 'user')
+      return json(await store.rpc('studio_diagnostic_ingest', { actor, sender_worker: null, ...batch }), 202)
+    }
+    if (path === 'diagnostics/recent' && request.method === 'POST') {
+      const data = await bodyOf(request)
+      const project = data.projectId == null ? null : uuid(data.projectId, 'идентификатор проекта')
+      const limit = integer(data.limit ?? 50, 'число событий', 1, 100)
+      return json({ events: await store.rpc('studio_diagnostic_recent', { actor, scope_project: project, row_limit: limit }) })
+    }
     if (path === 'styles/library' && request.method === 'GET') return json(styleLibrary)
     const presetEngine = engine(env.STUDIO_PRESET_ENGINE_RELEASE)
     const styleEngine = engine(env.STUDIO_STYLE_LIBRARY_ENGINE_RELEASE)

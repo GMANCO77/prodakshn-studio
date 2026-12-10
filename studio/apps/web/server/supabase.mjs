@@ -66,6 +66,7 @@ export function supabase(env = process.env, request = fetch) {
       if (payload?.code === '42501') throw denied()
       if (payload?.code === '23505') throw new StudioError(409, payload.message)
       if (payload?.code === '22023') throw new StudioError(400, payload.message)
+      if (payload?.code === 'PT429') throw new StudioError(429, 'Журнал занят. Повтори отправку позже.')
       throw new Error('Database operation failed: ' + name)
     },
     async signPlayback(key) {
