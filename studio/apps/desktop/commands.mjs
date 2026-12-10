@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { catalogText, explainRevision, mediaPath, StudioError, techniqueText, withCurrentEngine } from './contracts.mjs'
+import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds } from './duration.mjs'
 
 // Команды, которыми Claude Code работает с проектом через открытую студию.
 export class NotSignedIn extends Error {
@@ -53,8 +54,7 @@ const kinds = {
 }
 const kindOf = path => Object.keys(kinds).find(kind => kinds[kind].extensions.includes(extname(path).slice(1).toLowerCase())) ?? 'другое'
 const megabytes = size => (size / 1024 ** 2).toFixed(1).replace('.', ',')
-const seconds = ms => (ms / 1000).toFixed(1).replace('.', ',')
-const names = 'catalog, technique, brief, transcript, files, add-file, check, build'
+const names = 'catalog, technique, brief, transcript, files, add-file, duration, check, build'
 // Claude Code часто запускает команды параллельно. Команды одного черновика идут по очереди,
 // иначе два add-file прочитают карту одновременно и один файл потеряется.
 const queues = new Map()
@@ -185,12 +185,34 @@ export function createCommands({ draftDir, mediaRoot, projectId, api }) {
     try { card = await draft() } catch (error) { lines.push(error.message) }
     if (card) {
       const source = card.assets?.find(item => item?.id === card.sourceAssetId)
-      const segments = Array.isArray(card.cut?.segments) ? card.cut.segments : []
-      const total = segments.reduce((sum, item) => sum + (Number(item?.end) - Number(item?.start) || 0), 0)
+      const final = state.artifacts?.find(item => item.profile === 'final' && item.revision_id === card.parentRevisionId)
       lines.push('Черновик: стиль ' + (card.styleId ?? 'не выбран') + ', композиция ' + card.compositionId +
-        ', длительность монтажа ' + seconds(total * 1000) + ' с, исходник ' + (source?.path ?? 'не найден') + '.')
+        ', исходник ' + (source?.path ?? 'не найден') + '.', await durationSummary(card, final))
     }
     return lines.join('\n')
+  }
+
+  async function durationSummary(card, artifact) {
+    const [sourceTiming, preference] = await Promise.all([
+      readObject(draftDir, sourceTimingFile, true).catch(() => null),
+      readObject(draftDir, durationFile, true).catch(() => null)
+    ])
+    const values = describeDraftDurations(card, { sourceTiming, targetDurationMs: preference?.targetDurationMs, artifact })
+    const display = value => value === null ? 'неизвестно' : String(value / 1000).replace('.', ',') + ' с'
+    return 'Длительность исходника ' + display(values.sourceDurationMs) + ', цель ' + display(values.targetDurationMs) +
+      ', монтажная карта ' + display(values.timelineDurationMs) + ', финал базовой версии ' + display(values.exportedDurationMs) + '.'
+  }
+
+  async function duration(args) {
+    const [action, value] = args
+    const target = action === 'set' ? targetFromSeconds(value) : null
+    if (args.length && !(action === 'set' && args.length === 2 && target !== null) &&
+        !(action === 'clear' && args.length === 1)) {
+      throw new CommandError('Используй duration, duration set 30 или duration clear. Диапазон цели от 0,001 до 1200 с.')
+    }
+    const card = await draft()
+    if (args.length) await writeObject(draftDir, durationFile, { schemaVersion: 1, targetDurationMs: target })
+    return durationSummary(card)
   }
 
   async function build() {
@@ -229,7 +251,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api }) {
         throw new CommandError(error.message)
       }
     },
-    brief, transcript, files, build,
+    brief, transcript, files, build, duration,
     'add-file': addFile,
     check: async () => explainRevision(await draft()).text
   }

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { CommandError, createCommands, NotSignedIn } from '../apps/desktop/commands.mjs'
+import { durationFile, sourceTimingFile } from '../apps/desktop/duration.mjs'
 
 const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
 const sourceId = '791ef3fa-e37d-4b22-a206-b645c7560c70'
@@ -152,6 +153,22 @@ test('brief prints the project task and the draft summary', async () => {
   try {
     assert.match(await e.run('brief', []), /Задание пока пустое — спроси автора/)
   } finally { await e.done() }
+})
+
+test('Claude can set and clear the target duration without rewriting the montage', async () => {
+  const s = await setup()
+  try {
+    await writeFile(join(s.draftDir, sourceTimingFile), JSON.stringify({ sourceAssetId: sourceId, sourceDurationMs: 10_003 }))
+    assert.match(await s.run('duration', ['set', '8,125']), /исходника 10,003 с, цель 8,125 с, монтажная карта 2 с/)
+    assert.deepEqual(JSON.parse(await readFile(join(s.draftDir, durationFile), 'utf8')), {
+      schemaVersion: 1, targetDurationMs: 8125
+    })
+    assert.deepEqual(await s.readDraft(), draft)
+    assert.match(await s.run('duration'), /цель 8,125 с/)
+    await assert.rejects(s.run('duration', ['set', '1200.001']), CommandError)
+    assert.match(await s.run('duration', ['clear']), /цель неизвестно/)
+    assert.deepEqual(await s.readDraft(), draft)
+  } finally { await s.done() }
 })
 
 test('files lists the shared folder and the old api-key command is gone', async () => {

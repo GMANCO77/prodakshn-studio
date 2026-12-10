@@ -12,6 +12,7 @@ import { createSignIn } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
 import { sourceAsset, sourceExtensions } from './contracts.mjs'
+import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
@@ -93,14 +94,17 @@ async function chooseMedia(title, name, extensions, maxSize) {
   for await (const buffer of createReadStream(path)) hash.update(buffer)
   return { id: randomUUID(), path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size: info.size }
 }
-async function saveSourceDraft(directory, projectId, engineReleaseId, asset) {
+async function saveSourceDraft(directory, projectId, engineReleaseId, asset, probeResult) {
   if (typeof engineReleaseId !== 'string' || !/^[0-9a-f]{40}$/i.test(engineReleaseId)) throw new Error('Проверь поле версия движка.')
   const engine = engineReleaseId.toLowerCase()
+  const previous = await readObject(directory, durationFile, true).catch(() => null)
+  const { cut, sourceTiming } = initialSourceTiming(asset.id, probeResult, previous?.targetDurationMs)
   const draft = { schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: engine,
     compositionId: 'studio-demo', sourceAssetId: asset.id, assets: [asset],
-    cut: { segments: [{ start: 0, end: 1 }] }, captions: [], inserts: [], audioCues: [] }
+    cut, captions: [], inserts: [], audioCues: [] }
   await writeObject(directory, 'studio-revision.json', draft)
   await writeObject(directory, 'cut.json', draft.cut)
+  if (sourceTiming.sourceDurationMs !== null) await writeObject(directory, sourceTimingFile, sourceTiming)
   return draft
 }
 async function chooseSource(projectId, engineReleaseId) {
