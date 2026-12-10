@@ -12,6 +12,7 @@ import { createSignIn } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
 import { sourceAsset, sourceExtensions } from './contracts.mjs'
+import { createDesktopDiagnostics } from './diagnostics.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
@@ -19,6 +20,31 @@ const page = pathToFileURL(join(bundled, 'ui', 'index.html')).href
 const stateFile = () => join(app.getPath('userData'), 'studio-settings.json')
 let window
 let settings = {}
+let diagnostics
+
+function record(level, event, fields = {}) {
+  void diagnostics?.then(log => log.record(level, event, {
+    ...fields, attributes: { ...fields.attributes, platform: process.platform, app_version: app.getVersion() }
+  })).catch(() => {})
+}
+
+async function studioFetch(path, init) {
+  const started = performance.now()
+  try {
+    const response = await fetch(settings.server + '/api/v1/' + path, init)
+    if (!response.ok && response.status !== 401) record('WARN', 'request.rejected', {
+      duration_ms: Math.round(performance.now() - started),
+      attributes: { http_status: response.status }
+    })
+    return response
+  } catch (error) {
+    record('WARN', 'request.failed', {
+      duration_ms: Math.round(performance.now() - started),
+      error: { code: error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK', operation: 'request', retryable: true }
+    })
+    throw error
+  }
+}
 
 function uuid(value) {
   if (typeof value !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) throw new Error('Неизвестный проект.')
@@ -143,10 +169,25 @@ async function startClaude(directory) {
     '-e', 'activate', '-e', 'do script ("cd " & quoted form of (item 1 of argv) & " && claude")',
     '-e', 'end tell', '-e', 'end run', directory])
 }
-function bind(name, method) {
+function bind(name, method, operation) {
   ipcMain.handle('studio:' + name, async (event, ...args) => {
     if (event.senderFrame?.url.split('#')[0] !== page || event.sender !== window?.webContents) throw new Error('Недопустимый запрос.')
-    return method(...args)
+    if (!operation) return method(...args)
+    const project = name === 'open-claude' ? args[0]?.projectId : args[0]
+    const projectId = typeof project === 'string' && /^[0-9a-f-]{36}$/i.test(project) ? project : undefined
+    const started = performance.now()
+    try {
+      const result = await method(...args)
+      record('INFO', operation + '.finished', { project_id: projectId,
+        duration_ms: Math.round(performance.now() - started),
+        attributes: { status: result === false || result == null ? 'cancelled' : 'ok' } })
+      return result
+    } catch (error) {
+      record('ERROR', operation + '.failed', { project_id: projectId,
+        duration_ms: Math.round(performance.now() - started),
+        error: { code: 'INTERNAL', operation: operation === 'claude' ? 'boot' : 'import' } })
+      throw error
+    }
   })
 }
 bind('get-server', () => settings.server ?? '')
@@ -160,7 +201,7 @@ bind('sign-out', () => {
   signIn.clear()
   return true
 })
-bind('add-source', chooseSource)
+bind('add-source', chooseSource, 'source_import')
 bind('get-media-folder', () => settings.media ?? '')
 bind('pick-media-folder', selectMediaFolder)
 bind('use-project-source', async (projectId, release, asset) => {
@@ -169,7 +210,7 @@ bind('use-project-source', async (projectId, release, asset) => {
   if (existing) return existing
   await mediaFolder()
   return await readDraft(directory) ?? saveSourceDraft(directory, projectId, release, sourceAsset(asset))
-})
+}, 'source_use')
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {
   if (!settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||
@@ -181,7 +222,7 @@ bind('request', async (path, options) => {
   if (typeof options.authorization === 'string' && /^Bearer [A-Za-z0-9_.-]{1,4096}$/.test(options.authorization)) {
     headers.authorization = options.authorization
   }
-  const response = await fetch(settings.server + '/api/v1/' + path, {
+  const response = await studioFetch(path, {
     method: options.method, body: options.body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
   })
   // Команды Claude Code ходят на сервер от имени того, кто вошёл в окно: UI опрашивает state раз в 5 с.
@@ -192,7 +233,7 @@ const signIn = createSignIn()
 async function studioApi(path, init = {}) {
   const signedIn = signIn.header()
   if (!signedIn || !settings.server) throw new NotSignedIn()
-  const response = await fetch(settings.server + '/api/v1/' + path, {
+  const response = await studioFetch(path, {
     method: init.method ?? 'GET', headers: { 'content-type': 'application/json', authorization: signedIn },
     body: init.body === undefined ? undefined : JSON.stringify(init.body), redirect: 'error', signal: AbortSignal.timeout(30_000)
   })
@@ -271,7 +312,7 @@ bind('open-claude', async value => {
   await prepareClaude(directory, uuid(value.projectId))
   await startClaude(directory)
   return true
-})
+}, 'claude')
 
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event, url) => {
@@ -320,6 +361,8 @@ function handleWindowsInstaller() {
 if (!handleWindowsInstaller()) {
   // Electron emits ready only after the entry module finishes loading.
   app.whenReady().then(async () => {
+    diagnostics = createDesktopDiagnostics(app.getPath('userData'))
+    record('INFO', 'app.started')
     try {
       const saved = JSON.parse(await readFile(stateFile(), 'utf8'))
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) settings = saved
@@ -327,11 +370,16 @@ if (!handleWindowsInstaller()) {
     // Ключ Anthropic прежних версий больше не нужен: Claude Code работает со своим входом.
     if ('anthropicKey' in settings) await remember({ anthropicKey: undefined }).catch(() => {})
     show()
-    startCommandChannel().catch(error => console.error('Studio command channel failed:', error?.message))
+    startCommandChannel().then(() => record('INFO', 'command_channel.ready')).catch(() => {
+      record('ERROR', 'command_channel.failed', { error: { code: 'INTERNAL', operation: 'boot' } })
+      console.error('Studio command channel failed')
+    })
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) show() })
   }).catch(error => {
+    record('ERROR', 'app.start_failed', { error: { code: 'INTERNAL', operation: 'boot' } })
     dialog.showErrorBox('Продакшн Студио', error.message)
     app.exit(1)
   })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+  app.on('will-quit', () => { void diagnostics?.then(log => log.close()).catch(() => {}) })
 }
