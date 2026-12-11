@@ -53,7 +53,6 @@ const boolFields = new Set([
   'retryable', 'timed_out', 'drive_configured', 'truncated', 'root_configured', 'root_is_directory', 'inside_media_root',
   'is_regular_file', 'read_incomplete', 'read_aborted', 'hash_matches', 'size_changed', 'mtime_changed', 'file_id_changed'
 ])
-const digestFields = ['expected_sha256', 'actual_sha256']
 const idFields = ['device_id', 'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id', 'source_id']
 
 export function createRedactor(secrets = []) {
@@ -117,7 +116,7 @@ export function createRedactor(secrets = []) {
       if (typeof value === 'string' && allowedWords[key]?.has(value)) result[key] = value
       if (key === 'line' && typeof value === 'string') result.line = text(value)
     }
-    for (const key of digestFields) {
+    for (const key of ['expected_sha256', 'actual_sha256']) {
       const value = input?.[key]
       if (typeof value === 'string' && /^[\da-f]{64}$/i.test(value) && !containsKnown(value)) result[key] = value
     }
