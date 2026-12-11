@@ -51,6 +51,12 @@ try {
   const context = { project_id: project, job_id: job, attempt_id: attempt }
   try {
     render.emit('INFO', 'job.accepted', { context })
+    renderEvent(render, context, { event: 'render.media.probed', attributes: {
+      duration_source: 'container', media_duration_ms: 2090, frame_rate_num: 30, frame_rate_den: 1
+    } })
+    renderEvent(render, context, { event: 'render.timeline.calculated', attributes: {
+      requested_duration_ms: 2001, calculated_duration_ms: 2000, duration_delta_ms: -1
+    } })
     renderEvent(render, context, { event: 'render.remotion.started', attributes: { frame_count: 60, width: 1280, height: 720 } })
     renderEvent(render, context, { event: 'render.remotion.failed', duration_ms: 42, error: {
       process_outcome: 'exit_nonzero', code: 'RENDER_EXIT', exit_code: 1
@@ -91,6 +97,13 @@ try {
     row.attributes.source_reason === 'SOURCE_NOT_FOUND' && row.error?.code === 'ENOENT'))
   assert.ok(renderRows.some(row => row.event === 'render.remotion.failed' &&
     row.attributes.process_outcome === 'exit_nonzero' && row.error.code === 'RENDER_EXIT' && row.job_id === job))
+  const media = renderRows.find(row => row.event === 'render.media.probed')
+  assert.equal(media.attributes.duration_source, 'container')
+  assert.equal(media.attributes.media_duration_ms, 2090)
+  const timing = renderRows.find(row => row.event === 'render.timeline.calculated')
+  assert.equal(timing.attributes.requested_duration_ms, 2001)
+  assert.equal(timing.attributes.calculated_duration_ms, 2000)
+  assert.equal(timing.attributes.duration_delta_ms, -1)
   const versions = JSON.parse(read(withHealth.outputPath, 'versions.json'))
   assert.equal(versions.engine_release, release)
   assert.equal(versions.system_health_engine_release, 'd'.repeat(40))

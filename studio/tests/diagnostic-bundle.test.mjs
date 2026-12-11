@@ -304,3 +304,22 @@ test('concurrent exports to the same target publish only one complete archive', 
   verifyArchive(result)
   assert.deepEqual(await readdir(outputRoot), ['result.zip'])
 })
+
+test('render measurements and process correlation survive secondary redaction', async t => {
+  const { write, run } = await fixture(t)
+  const asset = uuid(43)
+  await write(event(1, { event: 'render.media.probed', asset_id: asset,
+    attributes: { media_duration_ms: 2090, duration_source: 'container', unapproved_field: 'private' } }),
+  event(2, { event: 'render.timeline.calculated',
+    attributes: { requested_duration_ms: 2001, calculated_duration_ms: 2000, duration_delta_ms: -1 } }),
+  event(3, { event: 'render.process.failed', level: 'WARN',
+    attributes: { emitter_pid: 123, process_index: 2, process_outcome: 'cancelled' },
+    error: { code: 'RENDER_CANCELLED', message: 'process terminated' } }))
+  const rows = timeline((await run()).outputPath)
+  assert.deepEqual(rows[0].attributes, { duration_source: 'container', media_duration_ms: 2090 })
+  assert.equal(rows[0].asset_id, asset)
+  assert.equal(rows[1].attributes.duration_delta_ms, -1)
+  assert.equal(rows[2].attributes.emitter_pid, 123)
+  assert.equal(rows[2].attributes.process_index, 2)
+  assert.equal(rows[2].error.code, 'RENDER_CANCELLED')
+})

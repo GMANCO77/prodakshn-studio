@@ -46,16 +46,25 @@ const renderReasons = new Set((
 ).split(' '))
 const technicalNumbers = (
   'actual_bytes read_bytes frame_count rendered_frames processed_frame_count segment_count segment_index width height ' +
-  'expected_width expected_height frame_rate_num frame_rate_den duration_delta_us duration_tolerance_ms'
+  'expected_width expected_height expected_fps frame_rate_num frame_rate_den media_duration_ms expected_duration_ms ' +
+  'requested_duration_ms calculated_duration_ms duration_delta_ms duration_delta_us duration_tolerance_ms ' +
+  'start_us end_us start_frame end_frame emitter_pid audio_rate audio_channels concurrency crf caption_count insert_count'
 ).split(' ')
+const signedMeasurements = new Set(['duration_delta_ms', 'duration_delta_us'])
+const additionalRenderCodes = new Set(['RENDER_CANCELLED', 'RENDER_PROCESS_SIGNAL'])
 const technicalFlags = (
   'root_configured root_is_directory inside_media_root is_regular_file read_incomplete read_aborted hash_matches size_changed ' +
-  'mtime_changed file_id_changed'
+  'mtime_changed file_id_changed has_audio vision_available faces_detected'
 ).split(' ')
 const technicalEnums = {
   source_step: sourceSteps, source_reason: sourceReasons, process_outcome: processOutcomes, technical_reason: renderReasons,
   outcome: new Set(['started', 'ok', 'failed', 'aborted']), comparison: new Set(['smaller', 'equal', 'larger']),
   browser_mode: new Set(['configured_executable', 'remotion_managed']),
+  duration_source: new Set(['container']),
+  video_codec: new Set(['libx264', 'h264']),
+  audio_codec: new Set(['aac']),
+  pixel_format: new Set(['yuv420p']),
+  encoder_preset: new Set(['medium']),
   render_outcome: new Set(['verified', 'fallback'])
 }
 
@@ -90,7 +99,7 @@ function sanitizeAttributes(raw, redact) {
   if (raw === null || typeof raw !== 'object') return clean
   for (const [field, values] of Object.entries(technicalEnums)) if (values.has(raw[field])) clean[field] = raw[field]
   for (const field of technicalNumbers) {
-    if (Number.isSafeInteger(raw[field]) && (raw[field] >= 0 || field === 'duration_delta_us')) clean[field] = raw[field]
+    if (Number.isSafeInteger(raw[field]) && (raw[field] >= 0 || signedMeasurements.has(field))) clean[field] = raw[field]
   }
   for (const field of technicalFlags) if (typeof raw[field] === 'boolean') clean[field] = raw[field]
   for (const field of ['expected_sha256', 'actual_sha256']) {
@@ -110,12 +119,16 @@ export function projectRecord(raw, redact, baseEventName) {
   if (!(baseEventName(raw.event) || extensionEvent(raw.event))) return { unsupported: true }
   if (!redact.context({ job_id: raw.event_id }).job_id || !redact.context({ attempt_id: raw.session_id }).attempt_id) return null
   const context = redact.context(raw)
+  const assetId = raw.event.startsWith('render.') ? redact.context({ source_id: raw.asset_id }).source_id : undefined
   const attributes = sanitizeAttributes(raw.attributes, redact)
   const error = redact.error(raw.error)
   if (error?.stack) delete error.stack
+  if (error && raw.event.startsWith('render.') && additionalRenderCodes.has(raw.error?.code) && !redact.hasSecret(raw.error.code)) {
+    error.code = raw.error.code
+  }
   const record = {
     schema_version: 1, event_id: raw.event_id, timestamp: raw.timestamp, component: 'worker',
-    level: raw.level, event: raw.event, session_id: raw.session_id, sequence: raw.sequence, ...context,
+    level: raw.level, event: raw.event, session_id: raw.session_id, sequence: raw.sequence, ...context, asset_id: assetId,
     duration_ms: Number.isSafeInteger(raw.duration_ms) && raw.duration_ms >= 0 ? raw.duration_ms : undefined,
     error, attributes
   }
