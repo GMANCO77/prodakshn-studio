@@ -45,7 +45,7 @@ else
 fi
 [[ "$(hash "$archive")" == "$source_hash" ]]
 
-mkdir -m 700 gnupg
+(umask 077; mkdir gnupg)
 gpg --batch --homedir "$PWD/gnupg" --import signing-key.asc
 gpg --batch --homedir "$PWD/gnupg" --status-fd 1 --verify "$archive.asc" "$archive" > signature.txt
 awk -v signer="$signer" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && $3 == signer { verified=1 } END { exit !verified }' signature.txt
