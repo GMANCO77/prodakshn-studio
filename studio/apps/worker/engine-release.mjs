@@ -7,11 +7,18 @@ import { pathToFileURL } from 'node:url'
 // Тот же список — в studio/apps/web/vercel.json (ignoreCommand) и в tools/«Обновить сборщик.command».
 export const notEngine = [':(top,exclude)*.md', ':(top,exclude).obsidian', ':(top,exclude)Вложения']
 
-export function engineRelease(root) {
-  const id = execFileSync('git', ['log', '-1', '--first-parent', '--format=%H', 'HEAD', '--', ':/', ...notEngine],
-    { cwd: root, encoding: 'utf8' }).trim()
+export function engineReleaseLogArgs() {
+  return ['log', '-1', '--first-parent', '--format=%H', 'HEAD', '--', ':/', ...notEngine]
+}
+
+export function parseEngineRelease(output) {
+  const id = output.trim()
   if (!/^[0-9a-f]{40}$/.test(id)) throw new Error('Не удалось узнать версию движка (git log).')
   return id
+}
+
+export function engineRelease(root) {
+  return parseEngineRelease(execFileSync('git', engineReleaseLogArgs(), { cwd: root, encoding: 'utf8' }))
 }
 
 // node studio/apps/worker/engine-release.mjs — напечатать версию движка этой папки (кнопка «Обновить сборщик», автору

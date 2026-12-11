@@ -19,7 +19,7 @@ try {
 }
 const [command, ...args] = process.argv.slice(2)
 if (!session || !Number.isInteger(session.port) || typeof session.token !== 'string') fail(closed)
-else if (!command) fail('Укажи команду: catalog, technique, brief, transcript, files, add-file, check, build.')
+else if (!command) fail('Укажи команду: catalog, technique, brief, transcript, files, add-file, duration, check, build.')
 else {
   const body = JSON.stringify({ projectId: session.projectId, command, args })
   const req = request({ host: '127.0.0.1', port: session.port, path: '/run', method: 'POST', timeout: 120000, headers: {

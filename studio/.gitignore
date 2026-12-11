@@ -2,6 +2,7 @@
 /apps/web/dist/
 /apps/desktop/ui/
 /apps/desktop/contracts/
+/apps/desktop/observability/
 /apps/desktop/out/
 /.work/
 /.env*

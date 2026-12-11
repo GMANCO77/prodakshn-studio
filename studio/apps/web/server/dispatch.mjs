@@ -3,8 +3,17 @@ import { findPreset } from '../../../packages/contracts/presets.mjs'
 import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { styleLibrary } from './style-library.mjs'
 import { sourceAsset, sourceResults } from '../../../packages/contracts/source-media.mjs'
+import { diagnosticBatch } from './diagnostic-batch.mjs'
 
 const maxPreview = 50_000_000
+const archiveTimestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/
+
+function validArchiveTimestamp(value) {
+  if (typeof value !== 'string' || !archiveTimestamp.test(value) || value.startsWith('0000') ||
+      !Number.isFinite(Date.parse(value))) return false
+  const date = value.slice(0, 10)
+  return new Date(date + 'T00:00:00Z').toISOString().startsWith(date + 'T')
+}
 
 function json(body, status = 200) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
@@ -31,6 +40,10 @@ function required(value) {
 async function workerRoutes(request, path, store) {
   const worker = await store.worker(bearer(request))
   if (request.method !== 'POST') throw new StudioError(405, 'Метод не поддерживается.')
+  if (path === 'worker/diagnostics/events') {
+    const batch = diagnosticBatch(await bodyOf(request), 'worker')
+    return json(await store.rpc('studio_diagnostic_ingest', { actor: null, sender_worker: worker.id, ...batch }), 202)
+  }
   if (path === 'worker/jobs/claim') {
     const data = await bodyOf(request)
     const release = hex(data.engineReleaseId, 40, 'версия движка')
@@ -143,13 +156,24 @@ export async function dispatch(request, store, env = process.env) {
     }
     const user = await store.user(bearer(request))
     const actor = user.id
+    if (path === 'diagnostics/events' && request.method === 'POST') {
+      const batch = diagnosticBatch(await bodyOf(request), 'user')
+      return json(await store.rpc('studio_diagnostic_ingest', { actor, sender_worker: null, ...batch }), 202)
+    }
+    if (path === 'diagnostics/recent' && request.method === 'POST') {
+      const data = await bodyOf(request)
+      const project = data.projectId == null ? null : uuid(data.projectId, 'идентификатор проекта')
+      const limit = integer(data.limit ?? 50, 'число событий', 1, 100)
+      return json({ events: await store.rpc('studio_diagnostic_recent', { actor, scope_project: project, row_limit: limit }) })
+    }
     if (path === 'styles/library' && request.method === 'GET') return json(styleLibrary)
     const presetEngine = engine(env.STUDIO_PRESET_ENGINE_RELEASE)
     const styleEngine = engine(env.STUDIO_STYLE_LIBRARY_ENGINE_RELEASE)
     if (path === 'state' && request.method === 'GET') {
       const state = await store.rpc('studio_state', { actor })
-      return json({ ...state, presetsEnabled: Boolean(styleEngine ?? presetEngine),
-        stylesEnabled: Boolean(styleEngine), sourceChecksEnabled: Array.isArray(state?.sources) })
+      return json({ ...state, sharedDraftEnabled: true, diagnosticsEnabled: true, projectPurgeEnabled: true,
+        presetsEnabled: Boolean(styleEngine ?? presetEngine), stylesEnabled: Boolean(styleEngine),
+        sourceChecksEnabled: Array.isArray(state?.sources) })
     }
     if (path === 'projects' && request.method === 'POST') {
       const data = await bodyOf(request)
@@ -161,6 +185,45 @@ export async function dispatch(request, store, env = process.env) {
       return json(await store.rpc('studio_register_source', {
         actor, proj: uuid(source[1]), source_id: asset.id, source_asset: asset
       }), 201)
+    }
+    const purge = /^projects\/([^/]+)\/purge$/.exec(path)
+    if (purge && request.method === 'POST') {
+      const projectId = uuid(purge[1])
+      const data = await bodyOf(request)
+      if (data.confirm !== true || !validArchiveTimestamp(data.archivedAt)) {
+        throw new StudioError(400, 'Подтверди окончательное удаление проекта из корзины.')
+      }
+      // Preserve the original PostgreSQL timestamp (including microseconds) for the stale-dialog fence.
+      const result = await store.rpc('studio_purge_project', {
+        actor, proj: projectId, expected_archived_at: data.archivedAt
+      })
+      console.info(JSON.stringify({ event: 'project.purged', project_id: projectId,
+        replay: result.alreadyDeleted, preview_cleanup_pending: result.previewCleanupPending }))
+      return json(result)
+    }
+    if (path === 'trash/preview-cleanup' && request.method === 'POST') {
+      const data = await bodyOf(request)
+      if (data.confirm !== true) throw new StudioError(400, 'Подтверди очистку превью удалённых проектов.')
+      const next = await store.rpc('studio_preview_cleanup_next', { actor, take_claim: true })
+      if (!next.jobId) return json({ status: next.pending ? 'waiting' : 'empty', pending: next.pending })
+      const jobId = uuid(next.jobId)
+      const claimId = uuid(next.claimId)
+      const finish = outcome => store.rpc('studio_preview_cleanup_finish', {
+        actor, target_job: jobId, expected_claim: claimId, outcome
+      })
+      let result
+      try {
+        result = await store.removePreviewBatch(jobId)
+      } catch {
+        await finish('failed').catch(() => {}) // If Postgres is unavailable, the claim expires on its own.
+        console.warn(JSON.stringify({ event: 'project.preview_cleanup_failed', job_id: jobId }))
+        throw new StudioError(503, 'Очистка превью не завершилась. Очередь сохранена, повтори позже.')
+      }
+      const finished = await finish(result.complete ? 'complete' : 'partial')
+      const remaining = await store.rpc('studio_preview_cleanup_next', { actor })
+      console.info(JSON.stringify({ event: 'project.preview_cleanup', job_id: jobId,
+        complete: result.complete && finished, pending: remaining.pending }))
+      return json({ status: remaining.pending ? 'pending' : 'empty', pending: remaining.pending })
     }
     const change = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
     if (change && request.method === 'POST') {
@@ -176,6 +239,21 @@ export async function dispatch(request, store, env = process.env) {
     if (briefRoute && request.method === 'POST') {
       const data = await bodyOf(request)
       return json(await store.rpc('studio_set_brief', { actor, proj: uuid(briefRoute[1]), new_brief: brief(data.brief) }))
+    }
+    const sharedDraft = /^projects\/([^/]+)\/draft$/.exec(path)
+    if (sharedDraft && request.method === 'GET') {
+      return json({ draft: await store.rpc('studio_shared_draft_read', { actor, proj: uuid(sharedDraft[1]) }) })
+    }
+    if (sharedDraft && request.method === 'POST') {
+      const proj = uuid(sharedDraft[1])
+      const data = await bodyOf(request)
+      const card = revision(data.revision)
+      if (card.projectId !== proj) throw new StudioError(400, 'Карта относится к другому проекту.')
+      return json(await store.rpc('studio_shared_draft_save', {
+        actor, proj, expected_generation: integer(data.expectedGeneration, 'версия черновика', 0, 2147483646),
+        op: uuid(data.operationId), body: card,
+        target_ms: data.targetDurationMs == null ? null : integer(data.targetDurationMs, 'длительность', 1, 1200000)
+      }))
     }
     const save = /^projects\/([^/]+)\/revisions$/.exec(path)
     const apply = /^projects\/([^/]+)\/presets\/apply$/.exec(path)
@@ -216,7 +294,6 @@ export async function dispatch(request, store, env = process.env) {
     throw new StudioError(404, 'Операция не найдена.')
   } catch (error) {
     if (error instanceof StudioError) return json({ error: error.message }, error.status)
-    console.error('Studio request failed', error?.name ?? 'Error')
     return json({ error: 'Студия временно недоступна.' }, 503)
   }
 }

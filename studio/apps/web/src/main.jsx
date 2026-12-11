@@ -8,5 +8,10 @@ import '@fontsource/martian-mono/400.css'
 import '@fontsource/martian-mono/500.css'
 import '../../../packages/ui/theme.css'
 import '../../../packages/ui/studio.css'
+import { createBrowserDiagnostics } from './diagnostics.mjs'
 
-createRoot(document.getElementById('root')).render(<Studio />)
+let diagnostics
+if (!globalThis.studioDesktop) {
+  try { diagnostics = createBrowserDiagnostics(globalThis) } catch {}
+}
+createRoot(document.getElementById('root')).render(<Studio request={diagnostics?.request} diagnostics={diagnostics} />)

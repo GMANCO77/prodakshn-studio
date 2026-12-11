@@ -28,6 +28,7 @@ export function Sidebar({ data, current, sync, query, setQuery, busy, onCreate, 
       {section('presets', catalogHref(current.projectId, current.revisionId), 'Стили и приёмы', icons.film)}
       {section('trash', '#/trash', 'Корзина', icons.trash,
         trashCount > 0 && <span className="sidebar-count">{trashCount}</span>)}
+      {data.diagnosticsEnabled && section('diagnostics', '#/diagnostics', 'Диагностика', icons.diagnostics)}
     </nav>
     <div className="sidebar-label" aria-hidden="true">Проекты</div>
     <nav aria-label="Проекты" className="sidebar-projects">

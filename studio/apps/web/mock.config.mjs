@@ -10,6 +10,11 @@ const review = uid(1), building = uid(2), final = uid(3), empty = uid(4), long =
 const projectNumber = new Map([[review, 1], [building, 2], [final, 3], [empty, 4], [long, 5]])
 const rev = (project, n) => '00000000-0000-4000-9000-' + String(projectNumber.get(project) * 100 + n).padStart(12, '0')
 let nextProject = 100 // counter for projects created through the API; never reused
+const diagnosticEvents = new Map([[
+  uid(501), { schema_version: 1, event_id: uid(501), timestamp: ago(2), component: 'worker',
+    level: 'WARN', event: 'source.check.observed', session_id: uid(502), sequence: 1,
+    project_id: building, attributes: { status: 'waiting', platform: 'darwin' } }
+]])
 
 const state = {
   displayName: 'Автор',
@@ -110,7 +115,22 @@ async function handle(req, res, path) {
   if (path === 'session/refresh') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' })
   if (path === 'state') {
     const workers = [{ name: 'Mac редактора', lastSeen: new Date().toISOString(), engineReleaseId: engine }]
-    return send(res, { ...state, workers })
+    return send(res, { ...state, workers, diagnosticsEnabled: true, projectPurgeEnabled: true })
+  }
+  if (path === 'diagnostics/events' && method === 'POST') {
+    const { events } = await readBody(req)
+    let stored = 0
+    for (const event of events ?? []) {
+      if (diagnosticEvents.has(event.event_id)) continue
+      diagnosticEvents.set(event.event_id, event)
+      stored++
+    }
+    return send(res, { stored, duplicates: (events?.length ?? 0) - stored }, 202)
+  }
+  if (path === 'diagnostics/recent' && method === 'POST') {
+    const { projectId, limit } = await readBody(req)
+    const events = [...diagnosticEvents.values()].reverse().filter(event => !projectId || event.project_id === projectId)
+    return send(res, { events: events.slice(0, limit ?? 100) })
   }
   if (path === 'styles/library') return send(res, styleLibrary)
   if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './presets/vox-big-number.mp4' })
@@ -137,6 +157,27 @@ async function handle(req, res, path) {
     if (project) project.brief = data.brief ?? ''
     return send(res, { id: briefRoute[1], brief: project?.brief ?? '' })
   }
+  const purgeRoute = /^projects\/([^/]+)\/purge$/.exec(path)
+  if (purgeRoute && method === 'POST') {
+    const id = purgeRoute[1]
+    const data = await readBody(req)
+    const archived = state.trash.find(item => item.id === id)
+    if (!archived || data.confirm !== true || data.archivedAt !== archived.archived_at) {
+      return send(res, { error: 'Подтверди удаление проекта из корзины.' }, 400)
+    }
+    const revs = new Set(state.revisions.filter(item => item.project_id === id).map(item => item.id))
+    for (const key of ['jobs', 'artifacts', 'comments']) {
+      state[key] = state[key].filter(item => !revs.has(item.revision_id))
+    }
+    state.revisions = state.revisions.filter(item => !revs.has(item.id))
+    state.trash = state.trash.filter(item => item.id !== id)
+    return send(res, { id, purged: true, alreadyDeleted: false, previewCleanupPending: 0 })
+  }
+  if (path === 'trash/preview-cleanup' && method === 'POST') {
+    const data = await readBody(req)
+    if (data.confirm !== true) return send(res, { error: 'Подтверди очистку.' }, 400)
+    return send(res, { status: 'empty', pending: 0 })
+  }
   const changeRoute = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
   if (changeRoute && method === 'POST') {
     const [, id, action] = changeRoute
@@ -145,15 +186,17 @@ async function handle(req, res, path) {
     const archived = state.trash.find(item => item.id === id)
     if (action === 'rename' && active) active.title = String(data.title).trim()
     if (action === 'trash' && active) {
+      const result = { id, title: active.title, archived_at: new Date().toISOString() }
       state.projects = state.projects.filter(item => item !== active)
-      state.trash.unshift({ id, title: active.title, archived_at: new Date().toISOString() })
+      state.trash.unshift({ ...active, ...result })
+      return send(res, result)
     }
     if (action === 'restore' && archived) {
       state.trash = state.trash.filter(item => item !== archived)
-      state.projects.unshift({ id, title: archived.title, brief: '' })
+      state.projects.unshift({ id, title: archived.title, brief: archived.brief ?? '' })
     }
     const project = active ?? archived
-    return send(res, { id, title: project?.title ?? '', archived_at: action === 'trash' ? new Date().toISOString() : null })
+    return send(res, { id, title: project?.title ?? '', archived_at: null })
   }
   return send(res, { error: 'mock: ' + method + ' ' + path }, 404)
 }
