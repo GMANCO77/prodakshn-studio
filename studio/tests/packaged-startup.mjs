@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
 import { StudioError } from '../packages/contracts/revision.mjs'
+import { desktopTarget, evaluate } from './desktop-devtools.mjs'
 
 const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
 const userId = '791ef3fa-e37d-4b22-a206-b645c7560c70'
@@ -97,24 +98,6 @@ const store = {
   }
 }
 
-async function evaluate(url, expression) {
-  const socket = new WebSocket(url)
-  const timeout = AbortSignal.timeout(3000)
-  try {
-    await once(socket, 'open', { signal: timeout })
-    const reply = once(socket, 'message', { signal: timeout })
-    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }))
-    const [message] = await reply
-    const result = JSON.parse(message.data)
-    if (result.error || result.result?.exceptionDetails) {
-      throw new Error(result.error?.message ?? result.result.exceptionDetails.exception?.description)
-    }
-    return result.result?.result?.value
-  } finally {
-    socket.close()
-  }
-}
-
 async function until(description, check) {
   const deadline = Date.now() + 30_000
   while (Date.now() < deadline) {
@@ -193,14 +176,7 @@ const click = text => until(text, () => action(value => {
   return true
 }, text))
 try {
-  endpoint = await until('web content ready', async () => {
-    const port = /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/.exec(errors)?.[1]
-    if (!port) return
-    const targets = await fetch('http://127.0.0.1:' + port + '/json/list', {
-      signal: AbortSignal.timeout(2500)
-    }).then(response => response.json()).catch(() => [])
-    return targets.find(target => target.type === 'page' && target.url.endsWith('/ui/index.html'))?.webSocketDebuggerUrl
-  })
+  endpoint = await until('web content ready', () => desktopTarget(errors))
   await hasText('Адрес студии')
   assert.equal(await action(() => Boolean(document.querySelector('[role="alert"]'))), false,
     'Getting the desktop configuration must succeed')
