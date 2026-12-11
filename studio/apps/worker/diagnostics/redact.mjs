@@ -42,7 +42,6 @@ const numberFields = new Set([
   'exit_code', 'process_index', 'bytes', 'expected_bytes', 'dropped', 'queue_dropped', 'write_dropped', 'oversized_lines', 'duration_ms'
 ])
 const boolFields = new Set(['retryable', 'timed_out', 'drive_configured', 'truncated'])
-const digestFields = ['expected_sha256', 'actual_sha256']
 const idFields = ['device_id', 'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id', 'source_id']
 for (const field of renderBooleans) boolFields.add(field)
 idFields.push('asset_id')
@@ -108,7 +107,7 @@ export function createRedactor(secrets = []) {
       if (typeof value === 'string' && allowedWords[key]?.has(value)) result[key] = value
       if (key === 'line' && typeof value === 'string') result.line = text(value)
     }
-    for (const key of digestFields) {
+    for (const key of ['expected_sha256', 'actual_sha256']) {
       const value = input?.[key]
       if (typeof value === 'string' && /^[\da-f]{64}$/i.test(value) && !containsKnown(value)) result[key] = value
     }
