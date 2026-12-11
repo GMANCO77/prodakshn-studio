@@ -1,19 +1,41 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import { realpath, stat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { open, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { uuid } from '../../packages/contracts/revision.mjs'
 import { sourceAsset } from '../../packages/contracts/source-media.mjs'
 import { heartbeatObserver } from './diagnostics/heartbeat.mjs'
 
-const localFiles = { realpath, stat, createReadStream }
+const localFiles = { realpath, stat, createReadStream: checkedReadStream }
 const transient = new Set(['ENOENT', 'EAGAIN', 'ETIMEDOUT'])
 const denied = code => code === 'EACCES' || code === 'EPERM'
 const timedOut = error => error?.code === 'ETIMEDOUT' || error?.name === 'TimeoutError'
 const rejected = error => error?.status === 409 || error?.status === 403
 const progressIntervalMs = 5000
 const monotonic = () => performance.now()
+
+function sourceChanged() {
+  return Object.assign(new Error('Source identity changed before reading'), { code: 'EAGAIN', sourceChanged: true })
+}
+
+async function* checkedReadStream(file, { signal, before }) {
+  // Open the validated target once and confirm it is still the same file
+  // before letting the stream consume bytes.
+  const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(error => {
+    throw error?.code === 'ELOOP' ? sourceChanged() : error
+  })
+  try {
+    const current = await handle.stat()
+    if (!current.isFile() || current.dev !== before.dev || current.ino !== before.ino || await realpath(file) !== file) {
+      throw sourceChanged()
+    }
+    signal?.throwIfAborted()
+    yield* handle.createReadStream({ signal, autoClose: false })
+  } finally {
+    await handle.close()
+  }
+}
 
 function sourceLog(log, context) {
   return (level, event, attributes = {}, { error, durationMs } = {}) => {
@@ -22,6 +44,7 @@ function sourceLog(log, context) {
 }
 
 function failureReason(error, step) {
+  if (error?.sourceChanged === true) return 'SOURCE_CHANGED_DURING_READ'
   if (error?.code === 'ENOENT') return 'SOURCE_NOT_FOUND'
   if (denied(error?.code)) return 'SOURCE_ACCESS_DENIED'
   if (step === 'source_read') return timedOut(error) ? 'SOURCE_READ_TIMEOUT' : 'SOURCE_READ_FAILED'
@@ -65,7 +88,7 @@ async function observeRootType(path, files, emit, now) {
   }
 }
 
-async function readAndHash(file, expected, signal, files, emit, now) {
+async function readAndHash(file, before, expected, signal, files, emit, now) {
   const started = now()
   let nextProgress = started + progressIntervalMs
   let bytes = 0
@@ -73,7 +96,7 @@ async function readAndHash(file, expected, signal, files, emit, now) {
   const hash = createHash('sha256')
   emit('DEBUG', 'source.read.started', { source_step: 'source_read', expected_bytes: expected, read_bytes: 0 })
   try {
-    for await (const chunk of files.createReadStream(file, { signal })) {
+    for await (const chunk of files.createReadStream(file, { signal, before })) {
       bytes += chunk.length
       if (bytes > expected) break
       const hashing = now()
@@ -103,7 +126,8 @@ async function readAndHash(file, expected, signal, files, emit, now) {
   return { bytes, sha256, hashMs: hashMs + now() - hashing }
 }
 
-async function inspectSource(root, asset, signal, { log, context, files = localFiles, now = monotonic } = {}) {
+async function inspectSource(root, asset, signal, { log, context, files: overrides, now = monotonic } = {}) {
+  const files = overrides ? { ...localFiles, ...overrides } : localFiles
   const emit = sourceLog(log, { source_id: asset.id, ...context })
   const started = now()
   emit('DEBUG', 'source.check.started', { expected_bytes: asset.size, expected_sha256: asset.sha256 })
@@ -151,7 +175,7 @@ async function inspectSource(root, asset, signal, { log, context, files = localF
 
     step = 'source_read'
     stageStart = now()
-    const read = await readAndHash(file, asset.size, signal, files, emit, now)
+    const read = await readAndHash(file, before, asset.size, signal, files, emit, now)
     bytes = read.bytes
     if (bytes > asset.size) {
       return complete('changed', 'SOURCE_CHANGED_DURING_READ', 'size_larger', undefined, { read_bytes: bytes })
@@ -168,7 +192,7 @@ async function inspectSource(root, asset, signal, { log, context, files = localF
     const after = await files.stat(file)
     const changes = {
       size_changed: before.size !== after.size, mtime_changed: before.mtimeMs !== after.mtimeMs,
-      file_id_changed: before.ino !== after.ino
+      file_id_changed: before.dev !== after.dev || before.ino !== after.ino || !after.isFile()
     }
     const unstable = Object.values(changes).some(Boolean)
     emit('DEBUG', 'source.check.stage', {

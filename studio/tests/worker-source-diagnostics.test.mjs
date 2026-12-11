@@ -156,6 +156,23 @@ test('a directory and an escaping symlink are rejected before any stream is open
   }
 })
 
+test('a changed descriptor identity is reported before reading or hashing source bytes', async t => {
+  const f = await fixture(t)
+  await writeFile(f.file, data)
+  await f.attempt({ files: {
+    async stat(pathname) {
+      const current = await stat(pathname)
+      if (pathname === f.file) current.ino += 1
+      return current
+    }
+  } })
+  const events = await f.events()
+  assert.equal(reason(events, 'SOURCE_CHANGED_DURING_READ', 'waiting').error.code, 'EAGAIN')
+  assert.equal(event(events, 'source.read.failed').attributes.read_bytes, 0)
+  assert.equal(event(events, 'source.hash.compared'), undefined)
+  assert.deepEqual(f.reports.map(report => report.result), ['waiting'])
+})
+
 test('a real read detects mtime and inode changes without replacing the waiting status', async t => {
   const f = await fixture(t)
   await writeFile(f.file, data)
