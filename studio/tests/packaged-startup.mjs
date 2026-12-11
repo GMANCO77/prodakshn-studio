@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
@@ -90,7 +90,7 @@ async function evaluate(url, expression) {
   try {
     await once(socket, 'open', { signal: timeout })
     const reply = once(socket, 'message', { signal: timeout })
-    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } }))
+    socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }))
     const [message] = await reply
     const result = JSON.parse(message.data)
     if (result.error || result.result?.exceptionDetails) {
@@ -117,18 +117,22 @@ async function until(description, check) {
 }
 
 const out = resolve('apps/desktop/out')
-const directories = (await readdir(out, { withFileTypes: true }))
+const override = process.env.STUDIO_TEST_DESKTOP_EXECUTABLE
+const directories = override ? [] : (await readdir(out, { withFileTypes: true }))
   .filter(entry => entry.isDirectory() && entry.name.endsWith('-' + process.platform + '-' + process.arch))
-assert.equal(directories.length, 1, 'Expected one packaged app for this platform')
-const binary = join(out, directories[0].name, process.platform === 'win32'
+if (!override) assert.equal(directories.length, 1, 'Expected one packaged app for this platform')
+const binary = override ?? join(out, directories[0].name, process.platform === 'win32'
   ? 'prodakshn-studio.exe'
   : 'Продакшн Студио.app/Contents/MacOS/prodakshn-studio')
 const profile = await mkdtemp(join(tmpdir(), 'studio-startup-'))
 const repo = join(profile, 'repository')
+const media = join(profile, 'media')
+const testProbe = process.env.STUDIO_TEST_PACKAGED_PROBE === '1'
 const settingsPath = join(profile, 'studio-settings.json')
 await mkdir(join(repo, 'tools'), { recursive: true })
 await writeFile(join(repo, 'tools', 'render_cut.py'), '')
-await writeFile(settingsPath, JSON.stringify({ repo }))
+await mkdir(media)
+await writeFile(settingsPath, JSON.stringify({ repo, media }))
 
 const api = createServer(async (req, res) => {
   try {
@@ -190,7 +194,7 @@ try {
     'Bundled font "Golos Text" is missing or did not load in the packaged UI: ' + JSON.stringify(fonts))
   await submit({ address: origin })
   await hasText('Войти в студию')
-  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { repo, server: origin })
+  assert.deepEqual(JSON.parse(await readFile(settingsPath, 'utf8')), { repo, media, server: origin })
   await submit({ email: 'desktop@example.com', password: 'wrong' })
   await hasText('Проверь почту и пароль.')
   await submit({ email: 'desktop@example.com', password: 'synthetic-password' })
@@ -200,6 +204,17 @@ try {
   await hasText('Служебная сборка')
   await click('Сохранить версию и собрать')
   await hasText('Сначала добавь исходник или открой сохранённую версию.')
+
+  if (testProbe) {
+    const source = 'Тестовый клип.mp4'
+    const generated = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+      'color=size=160x90:rate=30', '-t', '10', '-c:v', 'mpeg4', join(media, source)])
+    assert.equal(generated.status, 0, generated.error?.message ?? generated.stderr?.toString())
+    const draft = await action(({ projectId, asset }) => globalThis.studioDesktop.useProjectSource(projectId, 'c'.repeat(40), asset),
+      { projectId, asset: { id: userId, path: source, sha256: 'b'.repeat(64), size: 120 } })
+    assert.deepEqual(draft.cut.segments, [{ start: 0, end: 10 }])
+    console.log('Packaged FFprobe created a 10-second draft from a real video.')
+  }
 
   // Черновики теперь лежат в профиле программы, а не в копии prodakshn-studio.
   const folder = join(profile, 'drafts', projectId)

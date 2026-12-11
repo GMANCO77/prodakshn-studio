@@ -33,5 +33,12 @@ do {
     Start-Sleep -Milliseconds 250
 } while ((Get-Date) -lt $deadline)
 if (-not $window) { throw 'Продакшн Студио did not open from the desktop shortcut' }
+$installed = $window.Path
 $null = $window.CloseMainWindow()
+if (-not $window.WaitForExit(10000)) { throw 'Installed Studio did not close' }
 Write-Output "Installed Продакшн Студио and opened its desktop shortcut."
+if ($env:STUDIO_TEST_PACKAGED_PROBE -eq '1') {
+    $env:STUDIO_TEST_DESKTOP_EXECUTABLE = $installed
+    node tests/packaged-startup.mjs
+    if ($LASTEXITCODE -ne 0) { throw 'Installed Studio integration test failed' }
+}

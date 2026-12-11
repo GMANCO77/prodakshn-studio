@@ -89,7 +89,12 @@ export async function createDesktopDiagnostics(userData) {
   const directory = join(userData, 'diagnostics')
   const sessionId = randomUUID()
   const writer = createDesktopLogWriter(directory, sessionId)
+  const lines = []
   const logger = createDiagnosticLogger({ component: 'desktop', deviceId: await installationId(directory),
-    sessionId, write: writer.write })
-  return { ...logger, close: writer.close }
+    sessionId, write: line => {
+      lines.push(line)
+      if (lines.length > 100) lines.shift()
+      return writer.write(line)
+    } })
+  return { ...logger, close: writer.close, snapshot: () => lines.slice(), clear: () => { lines.length = 0 } }
 }

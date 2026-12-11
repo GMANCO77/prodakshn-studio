@@ -49,14 +49,16 @@ async function subdirectory(parent, name, root) {
   return directory
 }
 
-export async function importSource(root, selected, projectId, report = () => {}) {
+export async function importSource(root, selected, projectId, report = () => {}, inspect) {
   projectId = uuid(projectId)
+  root = await realpath(root)
   const file = await realpath(selected)
   const info = await stat(file)
   const extension = extname(file).slice(1).toLowerCase()
   if (!info.isFile() || !sourceExtensions.includes(extension) || !info.size || info.size > maxSourceSize) {
     throw new Error('Выбери видео MP4, MOV, M4V, WebM или MKV размером до 100 ГБ.')
   }
+  const metadata = inspect ? { probeResult: await inspect(file) } : {}
   const id = randomUUID()
   const shared = inside(root, file)
   const phase = shared ? 'reading' : 'copying'
@@ -72,7 +74,7 @@ export async function importSource(root, selected, projectId, report = () => {})
     const path = relativeMediaPath(root, file)
     const sha256 = await digest(null)
     await checkOriginal()
-    return { id, path, sha256, size: info.size }
+    return { id, path, sha256, size: info.size, ...metadata }
   }
 
   const projects = await subdirectory(root, 'Проекты', root)
@@ -90,7 +92,7 @@ export async function importSource(root, selected, projectId, report = () => {})
     await checkOriginal()
     await rename(temporary, destination)
     renamed = true
-    return { id, path, sha256, size: info.size }
+    return { id, path, sha256, size: info.size, ...metadata }
   } finally {
     if (!renamed) {
       await rm(temporary, { force: true }).catch(() => {})

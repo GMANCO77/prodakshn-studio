@@ -69,3 +69,27 @@ test('maps the database quota to an HTTP 429 without leaking its error payload',
   await assert.rejects(store.rpc('studio_diagnostic_ingest', {}), error =>
     error.status === 429 && !error.message.includes('fixture-private'))
 })
+
+test('central admission accepts IL-02 and IL-04 events, preserving only safe technical data', async () => {
+  const { device_id, ...base } = event
+  const source = { result: 'waiting', source_step: 'source_realpath', source_reason: 'SOURCE_NOT_FOUND' }
+  const timeline = { duration_source: 'container', calculated_duration_ms: 2000,
+    requested_duration_ms: 2001, duration_delta_ms: -1 }
+  const process = { process_outcome: 'exit_nonzero', exit_code: 17, emitter_pid: 123, process_index: 4 }
+  const entries = [
+    ['source.check.resolved', source, 'ENOENT'],
+    ['render.timeline.calculated', timeline, undefined],
+    ['render.remotion.failed', process, 'RENDER_EXIT']
+  ].map(([name, attributes, code]) => ({
+    ...base, event_id: randomUUID(), component: 'worker', event: name,
+    attributes: { ...attributes, path: '/private/asset.mov', actual_sha256: 'a'.repeat(64), line: 'fixture-secret' },
+    error: code ? { code, message: 'fixture-secret' } : null
+  }))
+  const store = { worker: async () => ({ id: worker }), rpc: async (_name, { events }) => {
+    assert.deepEqual(events.map(entry => entry.attributes), [source, timeline, process])
+    assert.deepEqual(events.map(entry => entry.error?.code), ['ENOENT', undefined, 'RENDER_EXIT'])
+    assert.doesNotMatch(JSON.stringify(events), /fixture-secret|private|sha256/)
+    return { stored: events.length }
+  } }
+  assert.equal((await dispatch(req('worker/diagnostics/events', { events: entries }), store)).status, 202)
+})

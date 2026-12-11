@@ -3,6 +3,7 @@
 /apps/desktop/ui/
 /apps/desktop/contracts/
 /apps/desktop/observability/
+/apps/desktop/media-probe/
 /apps/desktop/out/
 /.work/
 /.env*

@@ -8,7 +8,14 @@ test('initial cut from mock Media Probe metadata uses the source or a shorter ta
   assert.deepEqual(initialSourceTiming('source', probe, 8125).cut.segments, [{ start: 0, end: 8.125 }])
   assert.equal(initialSourceTiming('source', { durationMs: 800 }).cut.segments[0].end, 0.8)
   assert.equal(initialSourceTiming('source', { durationMs: 2_000_000 }).cut.segments[0].end, 1200)
-  assert.equal(initialSourceTiming('source').sourceTiming.sourceDurationMs, null)
+  assert.throws(() => initialSourceTiming('source'), /длительность/)
+})
+
+test('the initial cut uses the exact measured fraction even when rounded milliseconds are zero', () => {
+  const measurement = { durationMs: 0, durationExactSeconds: { numerator: '1', denominator: '3000' } }
+  const { sourceTiming, cut } = initialSourceTiming('source', measurement)
+  assert.equal(sourceTiming.sourceDurationMs, 0)
+  assert.equal(cut.segments[0].end, 1 / 3000)
 })
 
 test('keeps source, target, montage, and measured final length independent', () => {

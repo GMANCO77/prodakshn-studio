@@ -1,4 +1,5 @@
 import { diagnosticEnvelope, diagnosticSchemaVersion } from '../contracts/diagnostic-event.mjs'
+import { workerAttributes, workerErrorCode } from './worker-fields.mjs'
 
 const platforms = ['win32', 'darwin', 'linux', 'browser']
 const stages = ['preparing', 'rendering', 'uploading', 'copying', 'checking', 'syncing', 'starting']
@@ -21,7 +22,7 @@ const counts = ['attempt', 'count', 'dropped_count', 'size_bytes', 'source_durat
   'bytes', 'duration_ms', 'dropped', 'queue_dropped', 'write_dropped', 'retry_delay_ms']
 const semver = /^\d{1,5}\.\d{1,5}\.\d{1,5}$/
 
-function safeAttributes(input) {
+function safeAttributes(input, isWorker) {
   const result = {}
   if (!input || typeof input !== 'object') return result
   if (platforms.includes(input.platform)) result.platform = input.platform
@@ -35,12 +36,14 @@ function safeAttributes(input) {
   for (const key of counts) {
     if (Number.isSafeInteger(input[key]) && input[key] >= 0) result[key] = input[key]
   }
+  if (isWorker) Object.assign(result, workerAttributes(input))
   return result
 }
 
-function safeError(input) {
+function safeError(input, isWorker) {
   if (input == null) return undefined
-  const result = { code: errorCodes.has(input.code) ? input.code : 'UNCLASSIFIED' }
+  const code = errorCodes.has(input.code) || (isWorker && workerErrorCode(input.code)) ? input.code : 'UNCLASSIFIED'
+  const result = { code }
   if (operations.has(input.operation)) result.operation = input.operation
   if (typeof input.retryable === 'boolean') result.retryable = input.retryable
   return result
@@ -49,9 +52,10 @@ function safeError(input) {
 export function prepareDiagnosticEvent(input) {
   const event = diagnosticEnvelope(input)
   if (!event) return null
-  const error = safeError(input.error)
+  const isWorker = event.component === 'worker'
+  const error = safeError(input.error, isWorker)
   if (error) event.error = error
-  event.attributes = safeAttributes(input.attributes)
+  event.attributes = safeAttributes(input.attributes, isWorker)
   return event
 }
 

@@ -15,6 +15,7 @@ import { sourceAsset, sourceExtensions } from './contracts.mjs'
 import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.mjs'
 import { syncSharedDraft } from './draft-sync.mjs'
+import { probeDesktopSource } from './media-probe.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
@@ -134,6 +135,8 @@ async function saveSourceDraft(directory, projectId, engineReleaseId, asset, pro
   if (sourceTiming.sourceDurationMs !== null) await writeObject(directory, sourceTimingFile, sourceTiming)
   return draft
 }
+const inspectVideo = file => probeDesktopSource(file, { packaged: app.isPackaged, resources: process.resourcesPath })
+
 async function chooseSource(projectId, engineReleaseId) {
   const directory = await draftFolder(projectId)
   const media = await mediaFolder()
@@ -147,16 +150,16 @@ async function chooseSource(projectId, engineReleaseId) {
     if (answer.response !== 1) return null
   }
   const sender = window.webContents
-  const asset = await importSource(media, chosen.filePaths[0], projectId, progress => {
+  const { probeResult, ...asset } = await importSource(media, chosen.filePaths[0], projectId, progress => {
     if (!sender.isDestroyed()) sender.send('studio:source-progress', { projectId, ...progress })
-  }).catch(error => {
+  }, inspectVideo).catch(error => {
     if (error.code === 'ENOSPC') throw new Error('В общей папке не хватает места для исходника.')
     if (['EPERM', 'EACCES', 'EROFS'].includes(error.code)) throw new Error('Проверь доступ Studio на чтение и запись в общую папку медиа.')
     if (error.code === 'ENOENT') throw new Error('Исходник или общая папка недоступны. Проверь Google Drive.')
     throw error
   })
   if (existing) await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', existing)
-  return saveSourceDraft(directory, projectId, engineReleaseId, asset)
+  return saveSourceDraft(directory, projectId, engineReleaseId, asset, probeResult)
 }
 async function startClaude(directory) {
   if (process.platform === 'win32') {
@@ -200,12 +203,15 @@ bind('set-server', async value => {
   const address = server(value)
   await remember({ server: address })
   signIn.clear()
+  await diagnostics?.then(log => log.clear()).catch(() => {})
   return address
 })
-bind('sign-out', () => {
+bind('sign-out', async () => {
   signIn.clear()
+  await diagnostics?.then(log => log.clear()).catch(() => {})
   return true
 })
+bind('diagnostic-snapshot', () => diagnostics?.then(log => log.snapshot()).catch(() => []) ?? [])
 bind('add-source', chooseSource, 'source_import')
 bind('get-media-folder', () => settings.media ?? '')
 bind('pick-media-folder', selectMediaFolder)
@@ -213,8 +219,15 @@ bind('use-project-source', async (projectId, release, asset) => {
   const directory = await draftFolder(projectId)
   const existing = await readDraft(directory)
   if (existing) return existing
-  await mediaFolder()
-  return await readDraft(directory) ?? saveSourceDraft(directory, projectId, release, sourceAsset(asset))
+  const root = await mediaFolder()
+  const validated = sourceAsset(asset)
+  return withDraftLock(directory, async () => {
+    const current = await readDraft(directory)
+    if (current) return current
+    const source = await realpath(join(root, ...validated.path.split('/')))
+    if (!inside(root, source)) throw new Error('Исходник должен быть внутри общей папки медиа.')
+    return saveSourceDraft(directory, projectId, release, validated, await inspectVideo(source))
+  })
 }, 'source_use')
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {

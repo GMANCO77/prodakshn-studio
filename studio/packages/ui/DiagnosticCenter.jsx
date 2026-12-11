@@ -17,7 +17,7 @@ function download(events) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function DiagnosticCenter({ projects, workers, request, localSnapshot }) {
+export function DiagnosticCenter({ projects, workers, request, localSnapshot, localComponent }) {
   const [projectId, setProjectId] = useState('')
   const [component, setComponent] = useState('')
   const [level, setLevel] = useState('')
@@ -46,12 +46,25 @@ export function DiagnosticCenter({ projects, workers, request, localSnapshot }) 
     setError('')
     setNotice('')
     try {
-      const buffer = diagnosticReport(readDiagnosticLines(localSnapshot()))
-        .filter(event => event.component === 'web' && !event.project_id).reverse()
+      const buffer = diagnosticReport(readDiagnosticLines(await localSnapshot()))
+        .filter(event => event.component === localComponent).reverse()
+      const available = new Set(projects.map(project => project.id))
+      const groups = new Map()
+      for (const event of buffer) {
+        const scope = event.project_id ?? ''
+        if ((scope && !available.has(scope)) || (projectId && scope !== projectId)) continue
+        const events = groups.get(scope) ?? []
+        events.push(event)
+        groups.set(scope, events)
+      }
       let stored = 0
-      for (let offset = 0; offset < buffer.length; offset += 50) {
-        const result = await request('diagnostics/events', { method: 'POST', body: { events: buffer.slice(offset, offset + 50) } })
-        stored += result.stored
+      for (const [scope, events] of groups) {
+        for (let offset = 0; offset < events.length; offset += 50) {
+          const result = await request('diagnostics/events', { method: 'POST', body: {
+            projectId: scope || undefined, events: events.slice(offset, offset + 50)
+          } })
+          stored += result.stored
+        }
       }
       setNotice(stored ? 'Новых событий в журнале: ' + stored + '.' : 'Новых событий для отправки нет.')
       if (stored) setReload(value => value + 1)
@@ -79,8 +92,8 @@ export function DiagnosticCenter({ projects, workers, request, localSnapshot }) 
       </select></label>
       <button type="button" className="outline-button" disabled={loading || saving}
         onClick={() => setReload(value => value + 1)}>Обновить</button>
-      {localSnapshot && !projectId && <button type="button" className="outline-button"
-        disabled={saving} onClick={sendLocal}>Отправить журнал вкладки</button>}
+      {localSnapshot && (!projectId || localComponent === 'desktop') && <button type="button" className="outline-button"
+        disabled={saving} onClick={sendLocal}>{localComponent === 'desktop' ? 'Отправить журнал приложения' : 'Отправить журнал вкладки'}</button>}
       <button type="button" className="outline-button" disabled={loading || !events.length}
         onClick={() => download(events)}>Скачать JSONL</button>
     </div>
@@ -96,7 +109,10 @@ export function DiagnosticCenter({ projects, workers, request, localSnapshot }) 
           <td>{componentNames[event.component]}</td>
           <td>{event.level}</td>
           <td><code>{event.event}</code></td>
-          <td>{[event.error?.code, event.attributes.http_status, event.duration_ms == null ? null : event.duration_ms + ' мс']
+          <td>{[event.error?.code, event.attributes.source_reason, event.attributes.process_outcome,
+            event.attributes.exit_code == null ? null : 'выход ' + event.attributes.exit_code,
+            event.attributes.calculated_duration_ms == null ? null : 'таймлайн ' + event.attributes.calculated_duration_ms + ' мс',
+            event.attributes.http_status, event.duration_ms == null ? null : event.duration_ms + ' мс']
             .filter(value => value != null && value !== '').join(' · ') || '—'}</td>
         </tr>)}</tbody>
       </table>

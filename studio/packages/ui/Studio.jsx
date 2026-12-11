@@ -446,7 +446,8 @@ export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
       </section> : view === 'diagnostics' && data.diagnosticsEnabled ?
-        <DiagnosticCenter projects={data.projects} workers={data.workers} request={http} localSnapshot={diagnostics?.snapshot} /> :
+        <DiagnosticCenter projects={data.projects} workers={data.workers} request={http}
+          localSnapshot={bridge?.diagnosticSnapshot ?? diagnostics?.snapshot} localComponent={bridge ? 'desktop' : 'web'} /> :
         view === 'trash' ? <section className="trash-view">
         <h1>Корзина</h1>
         {trash.length === 0 ? <p>Здесь будут проекты, которые можно восстановить.</p> :

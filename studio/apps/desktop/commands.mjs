@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
 import { catalogText, explainRevision, mediaPath, StudioError, techniqueText, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds } from './duration.mjs'
 
@@ -25,10 +25,10 @@ export async function writeAtomically(file, text) {
   }
 }
 export async function readObject(directory, name, optional = false) {
-  const path = join(directory, name)
   try {
-    const file = await realpath(path)
-    if (!inside(directory, file) || (await stat(file)).size > 256000) throw new Error('Монтажная карта недоступна или слишком велика.')
+    const root = await realpath(directory)
+    const file = await realpath(join(root, name))
+    if (!inside(root, file) || (await stat(file)).size > 256000) throw new Error('Монтажная карта недоступна или слишком велика.')
     return JSON.parse(await readFile(file, 'utf8'))
   } catch (error) {
     if (optional && error.code === 'ENOENT') return null
@@ -36,12 +36,15 @@ export async function readObject(directory, name, optional = false) {
   }
 }
 export async function writeObject(directory, name, value) {
-  const path = join(directory, name)
+  const root = await realpath(directory)
+  const requested = join(root, name)
+  const parent = await realpath(dirname(requested))
+  const path = join(parent, basename(requested))
   const current = await realpath(path).catch(error => {
     if (error.code === 'ENOENT') return path
     throw error
   })
-  if (!inside(directory, current)) throw new Error('Рабочий файл выходит за пределы проекта.')
+  if (!inside(root, path) || !inside(root, current)) throw new Error('Рабочий файл выходит за пределы проекта.')
   const text = JSON.stringify(value, null, 2) + '\n'
   if (Buffer.byteLength(text) > 256000) throw new Error('Монтажная карта слишком велика.')
   await writeAtomically(path, text)

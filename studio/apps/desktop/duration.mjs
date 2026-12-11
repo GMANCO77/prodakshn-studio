@@ -3,6 +3,7 @@ export const durationFile = 'studio-duration.json'
 export const sourceTimingFile = 'studio-source-timing.json'
 
 const positiveMs = value => Number.isSafeInteger(value) && value > 0 ? value : null
+const measuredMs = value => Number.isSafeInteger(value) && value >= 0 ? value : null
 const targetMs = value => positiveMs(value) && value <= maxTimelineMs ? value : null
 
 export function targetFromSeconds(value) {
@@ -12,11 +13,15 @@ export function targetFromSeconds(value) {
 
 // The result of probeMedia is a source measurement. The requested length comes from the draft.
 export function initialSourceTiming(sourceAssetId, probeResult, targetDurationMs) {
-  const sourceDurationMs = positiveMs(probeResult?.durationMs)
+  const { numerator, denominator } = probeResult?.durationExactSeconds ?? {}
+  const exact = Number(numerator) / Number(denominator)
+  const sourceSeconds = Number.isFinite(exact) && exact > 0 ? exact : positiveMs(probeResult?.durationMs) / 1000
+  if (sourceSeconds <= 0) throw new Error('Не удалось определить длительность исходника.')
+  const sourceDurationMs = measuredMs(probeResult?.durationMs) ?? Math.round(sourceSeconds * 1000)
   const target = targetMs(targetDurationMs)
-  const end = sourceDurationMs ? Math.min(sourceDurationMs, target ?? maxTimelineMs, maxTimelineMs) : 1000
+  const end = Math.min(sourceSeconds, (target ?? maxTimelineMs) / 1000)
   return {
-    cut: { segments: [{ start: 0, end: end / 1000 }] },
+    cut: { segments: [{ start: 0, end }] },
     sourceTiming: { schemaVersion: 1, sourceAssetId, sourceDurationMs }
   }
 }
@@ -28,7 +33,7 @@ export function describeDraftDurations(card, { sourceTiming, targetDurationMs, a
     return total + (item.end - item.start)
   }, 0)
   return {
-    sourceDurationMs: sourceTiming?.sourceAssetId === card.sourceAssetId ? positiveMs(sourceTiming?.sourceDurationMs) : null,
+    sourceDurationMs: sourceTiming?.sourceAssetId === card.sourceAssetId ? measuredMs(sourceTiming?.sourceDurationMs) : null,
     targetDurationMs: targetMs(targetDurationMs),
     timelineDurationMs: positiveMs(Math.round(seconds * 1000)),
     exportedDurationMs: artifact?.profile === 'final' && artifact.revision_id === card.parentRevisionId
