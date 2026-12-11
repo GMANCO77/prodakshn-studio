@@ -15,7 +15,8 @@ const eventNames = new Set((
   'render.completed render.validation.failed artifact.upload.started artifact.upload.completed artifact.upload.failed ' +
   'artifact.report.completed artifact.report.failed workspace.created workspace.cleanup.started workspace.cleanup.completed workspace.cleanup.failed ' +
   'api.request.completed api.request.failed source.check.started source.check.observed source.check.completed source.check.failed source.check.aborted'
-).trim().split(/\s+/).concat(Object.keys(renderEventLevels)))
+).trim().split(/\s+/))
+for (const event of Object.keys(renderEventLevels)) eventNames.add(event)
 
 const defaults = {
   maxFileBytes: 10 * MiB,

@@ -1,5 +1,5 @@
 import { constants } from 'node:os'
-import { renderBooleans, renderDigests, renderEnums, renderNumbers, signedRenderNumbers } from './render-events.mjs'
+import { renderBooleans, renderEnums, renderNumbers, signedRenderNumbers } from './render-events.mjs'
 
 const concealed = '[скрыто]'
 const vocabulary = new Set((
@@ -41,8 +41,11 @@ const numberFields = new Set([
   'http_status', 'timeout_ms', 'retry_delay_ms', 'consecutive_failures',
   'exit_code', 'process_index', 'bytes', 'expected_bytes', 'dropped', 'queue_dropped', 'write_dropped', 'oversized_lines', 'duration_ms'
 ])
-const boolFields = new Set([...renderBooleans, 'retryable', 'timed_out', 'drive_configured', 'truncated'])
-const idFields = ['device_id', 'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id', 'source_id', 'asset_id']
+const boolFields = new Set(['retryable', 'timed_out', 'drive_configured', 'truncated'])
+const digestFields = ['expected_sha256', 'actual_sha256']
+const idFields = ['device_id', 'trace_id', 'project_id', 'revision_id', 'job_id', 'attempt_id', 'source_id']
+for (const field of renderBooleans) boolFields.add(field)
+idFields.push('asset_id')
 
 export function createRedactor(secrets = []) {
   const known = [...new Set(secrets.filter(value => typeof value === 'string' && value.length > 0))]
@@ -105,7 +108,7 @@ export function createRedactor(secrets = []) {
       if (typeof value === 'string' && allowedWords[key]?.has(value)) result[key] = value
       if (key === 'line' && typeof value === 'string') result.line = text(value)
     }
-    for (const key of renderDigests) {
+    for (const key of digestFields) {
       const value = input?.[key]
       if (typeof value === 'string' && /^[\da-f]{64}$/i.test(value) && !containsKnown(value)) result[key] = value
     }
