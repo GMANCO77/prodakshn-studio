@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { CommandError, createCommands, NotSignedIn } from '../apps/desktop/commands.mjs'
+import { CommandError, createCommands, NotSignedIn, readObject, writeObject } from '../apps/desktop/commands.mjs'
 import { durationFile, sourceTimingFile } from '../apps/desktop/duration.mjs'
 
 const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
@@ -44,6 +44,22 @@ async function setup({ card = draft, brief = 'Субтитры снизу, ст�
   const readDraft = async () => JSON.parse(await readFile(join(draftDir, 'studio-revision.json'), 'utf8'))
   return { root, draftDir, mediaRoot, run, posts, readDraft, done: () => rm(root, { recursive: true, force: true }) }
 }
+
+test('checks draft reads and writes against the canonical directory behind a filesystem alias', async t => {
+  const s = await setup()
+  try {
+    const alias = join(s.root, 'alias')
+    try { await symlink(s.draftDir, alias, process.platform === 'win32' ? 'junction' : 'dir') }
+    catch (error) {
+      if (error.code === 'EPERM' || error.code === 'EACCES') return t.skip('Filesystem aliases unavailable')
+      throw error
+    }
+    assert.deepEqual(await readObject(alias, 'studio-revision.json'), draft)
+    await writeObject(alias, 'timing.json', { durationMs: 4200 })
+    assert.deepEqual(await readObject(s.draftDir, 'timing.json'), { durationMs: 4200 })
+    await assert.rejects(writeObject(alias, '../outside.json', { durationMs: 4200 }), /выходит за пределы/)
+  } finally { await s.done() }
+})
 
 test('add-file refuses paths outside the shared folder, wrong types and oversized images', async () => {
   const s = await setup()

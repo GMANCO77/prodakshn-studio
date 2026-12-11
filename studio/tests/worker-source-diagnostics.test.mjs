@@ -70,6 +70,23 @@ test('root diagnostics separates an unconfigured path from a missing directory',
   ])
 })
 
+test('a late heartbeat rejection cannot report lease loss after the final source report', async t => {
+  const f = await fixture(t)
+  const heartbeat = Promise.withResolvers()
+  const send = async (route, body) => {
+    await f.request(route, body)
+    if (body.result === 'checking') return heartbeat.promise
+    assert.equal(body.result, 'waiting')
+    heartbeat.reject(Object.assign(new Error('Rejected heartbeat'), { status: 409 }))
+    return { status: 'waiting' }
+  }
+  await f.attempt({ send, wait: async () => {} })
+  assert.deepEqual(f.reports.map(report => report.result), ['checking', 'waiting'])
+  const logged = await f.events()
+  assert.ok(event(logged, 'source.report.completed'))
+  assert.equal(event(logged, 'source.check.lease_lost'), undefined)
+})
+
 test('a source that appears later is correlated by source and project across distinct attempts', async t => {
   const f = await fixture(t)
   const first = randomUUID()

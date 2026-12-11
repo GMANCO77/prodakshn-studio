@@ -245,6 +245,8 @@ export async function verifyPendingSource(root, request, check, {
   const emit = sourceLog(log, context)
   const control = new AbortController()
   const signal = AbortSignal.any([control.signal, shutdown])
+  const reportingComplete = new AbortController()
+  const heartbeatSignal = AbortSignal.any([signal, reportingComplete.signal])
   const send = result => request('source-report', { ...ids, result }, context)
   const observed = heartbeatObserver({
     emit: (level, event, { attributes, error }) => emit(level, event, attributes, { error })
@@ -256,14 +258,16 @@ export async function verifyPendingSource(root, request, check, {
     source_reason: 'SOURCE_LEASE_LOST', source_step: operation, http_status: error?.status
   }, { error })
   const heartbeat = async () => {
-    while (!signal.aborted) {
-      try { await wait(15000, undefined, { signal }) } catch { break }
-      if (signal.aborted) break
+    while (!heartbeatSignal.aborted) {
+      try { await wait(15000, undefined, { signal: heartbeatSignal }) } catch { break }
+      if (heartbeatSignal.aborted) break
       try {
         await send('checking')
+        if (heartbeatSignal.aborted) break
         healthyAt = Date.now()
         observed.recovered(stage)
       } catch (error) {
+        if (heartbeatSignal.aborted) break
         abortReason = rejected(error) ? 'lease_rejected' : Date.now() - healthyAt > 60000 ? 'heartbeat_timeout' : undefined
         observed.failed(error, stage, abortReason)
         if (abortReason) {
@@ -278,6 +282,8 @@ export async function verifyPendingSource(root, request, check, {
   try {
     const { result, reason } = await inspectSource(root, asset, signal, { log, context, files, now })
     if (!signal.aborted) {
+      // Once the final report starts, its response determines the outcome of this attempt.
+      reportingComplete.abort()
       const reportStart = now()
       const attrs = { result, source_reason: reason, source_step: 'source_report' }
       emit('DEBUG', 'source.report.started', attrs)
