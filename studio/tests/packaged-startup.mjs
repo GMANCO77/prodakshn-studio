@@ -20,16 +20,28 @@ let revisionBody
 const operations = []
 let failNextState = false
 let observedStateFailure = false
+let accessToken = 'synthetic-access'
+let refreshToken = 'synthetic-refresh'
+let sessionExpired = false
+let refreshes = 0
 
 const store = {
   async login(email, password) {
     if (email !== 'desktop@example.com' || password !== 'synthetic-password') {
       throw new StudioError(401, 'Проверь почту и пароль.')
     }
-    return { accessToken: 'synthetic-access', refreshToken: 'synthetic-refresh' }
+    return { accessToken, refreshToken }
+  },
+  async refresh(token) {
+    assert.equal(token, refreshToken)
+    refreshes++
+    sessionExpired = false
+    accessToken = 'synthetic-renewed-access'
+    refreshToken = 'synthetic-renewed-refresh'
+    return { accessToken, refreshToken }
   },
   async user(token) {
-    if (token !== 'synthetic-access') throw new StudioError(401, 'Войди в студию.')
+    if (sessionExpired || token !== accessToken) throw new StudioError(401, 'Войди в студию.')
     return { id: userId }
   },
   async rpc(name, params) {
@@ -206,9 +218,11 @@ try {
   await hasText('Проверь почту и пароль.')
   await submit({ email: 'desktop@example.com', password: 'synthetic-password' })
   await hasText('Тестовый монтажёр')
+  sessionExpired = true
   await click('Новый проект')
   await submit({ title: 'Служебная сборка' })
   await hasText('Служебная сборка')
+  assert.equal(refreshes, 1, 'The expired Desktop session must refresh once and retry the same action')
   await click('Сохранить версию и собрать')
   await hasText('Сначала добавь исходник или открой сохранённую версию.')
 
