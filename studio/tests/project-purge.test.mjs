@@ -107,6 +107,15 @@ test('cleanup reports deferred work without accessing storage', async () => {
 })
 
 const env={SUPABASE_URL:'https://supabase.example',SUPABASE_SERVICE_ROLE_KEY:'fixture',SUPABASE_ANON_KEY:'fixture'}
+
+test('preview existence recognizes legacy Storage not-found responses and propagates other failures', async () => {
+  for (const statusCode of ['404', 404]) {
+    const store = supabase(env, async () => Response.json({ statusCode, error: 'not_found' }, { status: 400 }))
+    assert.equal(await store.exists(job + '/' + filename, 10), false)
+  }
+  const denied = supabase(env, async () => Response.json({ statusCode: '403' }, { status: 400 }))
+  await assert.rejects(denied.exists(job + '/' + filename, 10), /Storage verification failed/)
+})
 test('Storage API deletes only exact job filenames, then confirms empty listing',async()=>{
   const calls=[]
   const store=supabase(env,async(url,init)=>{

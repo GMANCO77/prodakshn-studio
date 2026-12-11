@@ -113,7 +113,8 @@ export function supabase(env = process.env, request = fetch) {
     },
     async exists(key, size) {
       const { response, payload } = await call('/storage/v1/object/info/' + bucket + '/' + objectPath(key))
-      if (response.status === 404) return false
+      // Older Storage responses carry the actual status in the JSON error body.
+      if (response.status === 404 || (response.status === 400 && String(payload?.statusCode) === '404')) return false
       if (!response.ok) throw new Error('Storage verification failed')
       return Number(payload?.metadata?.size ?? payload?.size) === size
     }
