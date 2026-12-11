@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
 import { StudioError } from '../packages/contracts/revision.mjs'
@@ -152,9 +153,15 @@ const api = createServer(async (req, res) => {
 api.listen(0, '127.0.0.1')
 await once(api, 'listening')
 const origin = 'http://127.0.0.1:' + api.address().port
+const childEnvironment = { ...process.env }
+if (testProbe) {
+  for (const name of Object.keys(childEnvironment).filter(name => name.toUpperCase() === 'PATH')) delete childEnvironment[name]
+  childEnvironment.PATH = process.platform === 'win32' ? dirname(process.env.ComSpec) : ''
+  childEnvironment.STUDIO_FFPROBE_PATH = join(profile, 'missing-ffprobe')
+}
 const child = spawn(binary, [
   '--user-data-dir=' + profile, '--remote-debugging-port=0', '--enable-logging=stderr'
-], { stdio: ['ignore', 'ignore', 'pipe'] })
+], { env: childEnvironment, stdio: ['ignore', 'ignore', 'pipe'] })
 let errors = ''
 let spawnError
 child.stderr.setEncoding('utf8').on('data', text => { errors = (errors + text).slice(-12_000) })
@@ -206,14 +213,21 @@ try {
   await hasText('Сначала добавь исходник или открой сохранённую версию.')
 
   if (testProbe) {
-    const source = 'Тестовый клип.mp4'
-    const generated = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
-      'color=size=160x90:rate=30', '-t', '10', '-c:v', 'mpeg4', join(media, source)])
-    assert.equal(generated.status, 0, generated.error?.message ?? generated.stderr?.toString())
-    const draft = await action(({ projectId, asset }) => globalThis.studioDesktop.useProjectSource(projectId, 'c'.repeat(40), asset),
-      { projectId, asset: { id: userId, path: source, sha256: 'b'.repeat(64), size: 120 } })
-    assert.deepEqual(draft.cut.segments, [{ start: 0, end: 10 }])
-    console.log('Packaged FFprobe created a 10-second draft from a real video.')
+    for (const [id, file, durationMs] of [[projectId, 'Тестовый файл.mp4', 10000], [randomUUID(), 'short.mov', 2400]]) {
+      const input = join(media, file)
+      const generated = spawnSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i',
+        'color=size=160x90:rate=30', '-t', String(durationMs / 1000), '-c:v', 'mpeg4', input])
+      assert.equal(generated.status, 0, generated.error?.message ?? generated.stderr?.toString())
+      const bytes = await readFile(input)
+      const asset = { id: userId, path: file, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length }
+      const draft = await action(({ id, asset }) => globalThis.studioDesktop.useProjectSource(id, 'c'.repeat(40), asset), { id, asset })
+      assert.deepEqual(draft.cut.segments, [{ start: 0, end: durationMs / 1000 }])
+      const timing = join(profile, 'drafts', id, 'studio-source-timing.json')
+      assert.equal(JSON.parse(await readFile(timing, 'utf8')).sourceDurationMs, durationMs)
+      const reopened = await action(({ id, asset }) => globalThis.studioDesktop.useProjectSource(id, 'c'.repeat(40), asset), { id, asset })
+      assert.deepEqual(reopened.cut, draft.cut)
+    }
+    console.log('Installed FFprobe created and reopened 10-second MP4 and 2.4-second MOV cuts without FFprobe on PATH.')
   }
 
   // Черновики теперь лежат в профиле программы, а не в копии prodakshn-studio.
