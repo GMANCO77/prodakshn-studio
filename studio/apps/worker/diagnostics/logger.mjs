@@ -42,6 +42,10 @@ export function diagnosticsConfig(env) {
   }
 }
 
+export function isDiagnosticEventName(name) {
+  return eventNames.has(name)
+}
+
 export function elapsed(start) {
   return Math.max(0, Math.round(performance.now() - start))
 }
@@ -97,7 +101,7 @@ class Diagnostics {
   }
 
   emit(level, event, details) {
-    if (!this.enabled(level) || !eventNames.has(event)) return
+    if (!this.enabled(level) || !isDiagnosticEventName(event)) return
     if (this.monotonic() < this.retryAt) {
       this.writeDropped++
       return
