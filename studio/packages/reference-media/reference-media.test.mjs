@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { access, chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
-import { analyzeReferenceMedia, validateReport } from './index.mjs'
+import { analyzeReferenceMedia, readReferenceMediaMetadata, validateReport } from './index.mjs'
 import { parseCutCandidates, sampleTargets } from './ffmpeg.mjs'
 import { encodeReport, frameFilename, limits } from './report.mjs'
 
@@ -76,10 +77,26 @@ function sceneClip(file) {
   ])
 }
 
-async function mockExecutable(folder, script) {
-  const file = join(folder, 'ffmpeg-test')
+async function mockExecutable(folder, script, name = 'ffmpeg-test') {
+  const file = join(folder, name)
   await writeFile(file, '#!' + process.execPath + '\n' + script + '\n', { mode: 0o700 })
   return file
+}
+
+function runCli(args, tools = {}) {
+  const env = { ...process.env }
+  delete env.REFERENCE_MEDIA_FFPROBE_PATH
+  delete env.REFERENCE_MEDIA_FFMPEG_PATH
+  return spawnSync(process.execPath, [cli, ...args], {
+    encoding: 'utf8', timeout: 20_000, env: { ...env, ...tools },
+  })
+}
+
+function assertCliFailure(result, code) {
+  assert.ifError(result.error)
+  assert.equal(result.status, 1)
+  assert.equal(result.stdout, '')
+  assert.equal(result.stderr.split('\n')[0], code)
 }
 
 test('v1 validator requires the known schema and permits additional fields', () => {
@@ -145,8 +162,10 @@ test('CLI writes a portable v1 package for a synthetic 12 s three-shot clip', { 
   const file = join(area, 'Тест & склейки.MP4')
   const output = join(area, 'пакет %06d & пробел')
   sceneClip(file)
-  const result = spawnSync(process.execPath, [cli, '--input', file, '--out', output], { encoding: 'utf8', timeout: 20_000 })
+  const result = runCli(['--input', file, '--out', output])
   assert.equal(result.status, 0, result.stderr)
+  assert.equal(result.stdout, '')
+  assert.equal(result.stderr, '')
   const report = await verifyBundle(output)
   assert.deepEqual(report.media, goodReport().media)
   assert.equal(report.cutCandidatesMs.length, 2)
@@ -215,28 +234,156 @@ test('frame names come from actual timestamps for a stream with VFR and a nonzer
   assert.ok(report.frames.every(({ timeMs }) => times.has(timeMs)))
 })
 
-test('rejects oversized, unsupported, and damaged inputs without a partial package', { skip: requiredTools }, async t => {
+test('metadata alone matches the synthetic fixture with no output files', { skip: requiredTools }, async t => {
+  const area = await temporary(t)
+  const file = join(area, 'fixture.mp4')
+  sceneClip(file)
+  assert.deepEqual(await readReferenceMediaMetadata(file), { media: goodReport().media, warnings: [] })
+  assert.deepEqual(await readdir(area), ['fixture.mp4'])
+})
+
+test('enforces exact input size and duration limits before rendering', async t => {
+  const area = await temporary(t)
+  const file = join(area, 'sparse.mp4')
+  await writeFile(file, '')
+  await truncate(file, limits.inputBytes + 1)
+  const missingProbe = join(area, 'missing-probe')
+  await assert.rejects(readReferenceMediaMetadata(file, { ffprobePath: missingProbe }), { code: 'INPUT_TOO_LARGE' })
+
+  await truncate(file, limits.inputBytes)
+  const metadata = {
+    format: { format_name: 'mov,mp4,m4a,3gp,3g2,mj2' },
+    streams: [{
+      index: 0, codec_type: 'video', width: 640, height: 360, avg_frame_rate: '25/1',
+      duration_ts: 3_000_000, time_base: '1/10000',
+    }],
+  }
+  const ffprobePath = await mockExecutable(area,
+    'process.stdout.write(' + JSON.stringify(JSON.stringify(metadata)) + ')', 'allowed-probe')
+  assert.equal((await readReferenceMediaMetadata(file, { ffprobePath })).media.durationMs, limits.durationMs)
+
+  // One tenth of a millisecond over the limit still rounds to 300,000 ms.
+  metadata.streams[0].duration_ts += 1
+  const tooLong = await mockExecutable(area,
+    'process.stdout.write(' + JSON.stringify(JSON.stringify(metadata)) + ')', 'long-probe')
+  await assert.rejects(readReferenceMediaMetadata(file, { ffprobePath: tooLong }), { code: 'DURATION_TOO_LONG' })
+})
+
+test('rejects non-local paths, non-files and unexpected CLI arguments', async t => {
+  const area = await temporary(t)
+  const file = join(area, 'input.mp4')
+  const output = join(area, 'out')
+  await assert.rejects(readReferenceMediaMetadata(file), { code: 'INPUT_UNAVAILABLE' })
+  await writeFile(file, '')
+  await assert.rejects(readReferenceMediaMetadata(file), { code: 'INPUT_NOT_REGULAR_MEDIA' })
+  const directory = join(area, 'folder.mp4')
+  await mkdir(directory)
+  await assert.rejects(readReferenceMediaMetadata(directory), { code: 'INPUT_NOT_REGULAR_MEDIA' })
+
+  for (const input of ['https://example.invalid/clip.mp4', 'file:///clip.mp4', 'pipe:0', '//server/clip.mp4']) {
+    assertCliFailure(runCli(['--input', input, '--out', output]), 'LOCAL_PATH_REQUIRED')
+  }
+  for (const args of [
+    ['--input', file],
+    ['--input', file, '--out', output, '--ffprobe-path', 'private-executable'],
+    ['--input', file, '--out', output, '--input', 'private-extra'],
+    ['--input', file, '--out', output, 'private-extra'],
+    ['--input', file, '--out', output, '--'],
+  ]) {
+    const result = runCli(args)
+    assertCliFailure(result, 'INVALID_ARGUMENT')
+    assert.doesNotMatch(result.stderr, /private-/)
+  }
+  await assert.rejects(stat(output), { code: 'ENOENT' })
+})
+
+test('rejects playlists, non-MP4 containers, damage and audio-only input', { skip: requiredTools }, async t => {
   const area = await temporary(t)
   const output = join(area, 'out')
-  const large = join(area, 'sparse.mp4')
-  await writeFile(large, '')
-  await truncate(large, limits.inputBytes + 1)
-  await assert.rejects(analyzeReferenceMedia(large, output), { code: 'INPUT_TOO_LARGE' })
-  await assert.rejects(analyzeReferenceMedia('https://example.invalid/example.mp4', output), { code: 'LOCAL_PATH_REQUIRED' })
-
-  const tooLong = join(area, 'long.mp4')
-  build(tooLong, ['-f', 'lavfi', '-i', 'color=black:size=16x16:rate=1:duration=301', '-c:v', 'mpeg4'])
-  await assert.rejects(analyzeReferenceMedia(tooLong, output), { code: 'DURATION_TOO_LONG' })
+  const playlist = '#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nhttps://example.invalid/private-segment.mp4\n#EXT-X-ENDLIST\n'
+  await writeFile(join(area, 'playlist.m3u8'), playlist)
+  await assert.rejects(readReferenceMediaMetadata(join(area, 'playlist.m3u8')), { code: 'MP4_REQUIRED' })
+  const disguised = join(area, 'playlist.mp4')
+  await writeFile(disguised, playlist)
+  assertCliFailure(runCli(['--input', disguised, '--out', output]), 'FFPROBE_FAILED')
 
   const namedMp4 = join(area, 'mislabeled.mp4')
   build(namedMp4, ['-f', 'lavfi', '-i', 'color=black:size=16x16:rate=1:duration=1', '-c:v', 'mpeg4', '-f', 'matroska'])
-  await assert.rejects(analyzeReferenceMedia(namedMp4, output), { code: 'MP4_REQUIRED' })
+  await assert.rejects(readReferenceMediaMetadata(namedMp4), { code: 'MP4_REQUIRED' })
 
   const broken = join(area, 'private-broken.mp4')
   await writeFile(broken, 'synthetic damage')
-  const failed = spawnSync(process.execPath, [cli, '--input', broken, '--out', output], { encoding: 'utf8', timeout: 20_000 })
-  assert.notEqual(failed.status, 0)
+  const failed = runCli(['--input', broken, '--out', output])
+  assertCliFailure(failed, 'FFPROBE_FAILED')
   assert.doesNotMatch(failed.stderr, /private-broken|moov atom|synthetic damage/)
+
+  const audio = join(area, 'audio.mp4')
+  build(audio, ['-f', 'lavfi', '-i', 'sine=frequency=500:duration=0.2', '-c:a', 'aac'])
+  await assert.rejects(readReferenceMediaMetadata(audio), { code: 'MEDIA_NO_VIDEO_STREAM' })
+  assertCliFailure(runCli(['--input', audio, '--out', output]), 'MEDIA_NO_VIDEO_STREAM')
+  await assert.rejects(stat(output), { code: 'ENOENT' })
+})
+
+test('rejects unreadable input without probing it', async t => {
+  const area = await temporary(t)
+  const file = join(area, 'private-input.mp4')
+  const output = join(area, 'out')
+  await writeFile(file, 'synthetic input')
+  await chmod(file, 0)
+  if (await access(file, constants.R_OK).then(() => true, () => false)) {
+    t.skip('Current effective permissions allow reading the file despite its mode')
+    return
+  }
+  const result = runCli(['--input', file, '--out', output], { REFERENCE_MEDIA_FFPROBE_PATH: join(area, 'missing-probe') })
+  assertCliFailure(result, 'MEDIA_ACCESS_DENIED')
+  assert.doesNotMatch(result.stderr, /private-input/)
+  await assert.rejects(stat(output), { code: 'ENOENT' })
+})
+
+test('reports missing or non-executable trusted tools with safe stderr', { skip: requiredTools }, async t => {
+  const area = await temporary(t)
+  const file = join(area, 'fixture.mp4')
+  sceneClip(file)
+  const output = join(area, 'out')
+  const args = ['--input', file, '--out', output]
+  const missing = join(area, 'private-missing')
+  const disabled = join(area, 'private-disabled')
+  await writeFile(disabled, '', { mode: 0o600 })
+
+  for (const [name, code] of [['REFERENCE_MEDIA_FFPROBE_PATH', 'FFPROBE'], ['REFERENCE_MEDIA_FFMPEG_PATH', 'FFMPEG']]) {
+    for (const [path, expected] of [[missing, code + '_NOT_FOUND'], [disabled, code + '_NOT_EXECUTABLE'],
+      ['https://example.invalid/private-override', 'INVALID_TOOL_PATH'], ['private-relative', 'INVALID_TOOL_PATH']]) {
+      const result = runCli(args, { [name]: path })
+      assertCliFailure(result, expected)
+      assert.match(result.stderr, new RegExp(code))
+      assert.doesNotMatch(result.stderr, /private-/)
+      await assert.rejects(stat(output), { code: 'ENOENT' })
+    }
+  }
+})
+
+test('the CLI uses trusted binaries and exits with failure when probing produces metadata but no frames', async t => {
+  const area = await temporary(t)
+  const file = join(area, 'fixture & local.mp4')
+  await writeFile(file, 'synthetic input for the probe stub')
+  const ffprobe = await mockExecutable(area, [
+    'const assert = require("node:assert/strict")',
+    'const args = process.argv.slice(2)',
+    'assert.equal(args[args.indexOf("-protocol_whitelist") + 1], "file")',
+    'assert.equal(args[args.indexOf("-i") + 1], ' + JSON.stringify(await realpath(file)) + ')',
+    'process.stderr.write("PRIVATE PROBE STDERR")',
+    'process.stdout.write(JSON.stringify({',
+    '  format: { format_name: "mov,mp4" },',
+    '  streams: [{ index: 0, codec_type: "video", width: 640, height: 360, avg_frame_rate: "25/1", duration: "12" }]',
+    '}))',
+  ].join('\n'), 'trusted ffprobe')
+  const ffmpeg = await mockExecutable(area, 'process.stderr.write("PRIVATE FFMPEG STDERR")', 'trusted ffmpeg')
+  const output = join(area, 'out')
+  const result = runCli(['--input', file, '--out', output], {
+    REFERENCE_MEDIA_FFPROBE_PATH: ffprobe, REFERENCE_MEDIA_FFMPEG_PATH: ffmpeg,
+  })
+  assertCliFailure(result, 'NO_FRAMES')
+  assert.equal(result.stderr, 'NO_FRAMES\n')
   await assert.rejects(stat(output), { code: 'ENOENT' })
 })
 

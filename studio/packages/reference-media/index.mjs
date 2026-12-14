@@ -57,6 +57,33 @@ async function mediaInfo(input, ffprobePath, signal) {
   }
 }
 
+function validateOptions(options) {
+  if (!options || typeof options !== 'object' || Array.isArray(options) ||
+      (options.signal !== undefined && !(options.signal instanceof AbortSignal))) {
+    throw new ReferenceMediaError('INVALID_ARGUMENT')
+  }
+}
+
+async function probeInput(inputPath, { ffprobePath, signal }) {
+  assertNotAborted(signal)
+  const { input, initial } = await resolveInput(inputPath)
+  return { input, initial, ...await mediaInfo(input, ffprobePath, signal) }
+}
+
+async function assertInputUnchanged(input, initial) {
+  const current = await inputInfo(input)
+  if (current.dev !== initial.dev || current.ino !== initial.ino || current.size !== initial.size ||
+      current.mtimeMs !== initial.mtimeMs || current.ctimeMs !== initial.ctimeMs) throw new ReferenceMediaError('INPUT_CHANGED')
+}
+
+export async function readReferenceMediaMetadata(inputPath, options = {}) {
+  validateOptions(options)
+  const { input, initial, media, warnings } = await probeInput(inputPath, options)
+  await assertInputUnchanged(input, initial)
+  assertNotAborted(options.signal)
+  return { media, warnings }
+}
+
 function jpegDimensions(data) {
   if (data.length < 4 || data.readUInt16BE(0) !== 0xffd8 || data.readUInt16BE(data.length - 2) !== 0xffd9) return null
   // MJPEG writes a Baseline SOF marker before the image scan.
@@ -114,18 +141,14 @@ async function discardOutput(output, original) {
 }
 
 export async function analyzeReferenceMedia(inputPath, outPath, options = {}) {
-  if (!options || typeof options !== 'object' || Array.isArray(options)) {
-    throw new ReferenceMediaError('INVALID_ARGUMENT')
-  }
-  const { ffmpegPath, ffprobePath, signal } = options
-  if (signal !== undefined && !(signal instanceof AbortSignal)) throw new ReferenceMediaError('INVALID_ARGUMENT')
+  validateOptions(options)
+  const { ffmpegPath, signal } = options
   const executable = ffmpegPath === undefined ? 'ffmpeg' : localPath(ffmpegPath)
   assertNotAborted(signal)
   const requested = localPath(outPath)
   const parent = await realpath(dirname(requested)).catch(() => { throw new ReferenceMediaError('OUTPUT_UNAVAILABLE') })
   const output = join(parent, basename(requested))
-  const { input, initial } = await resolveInput(inputPath)
-  const { media, streamIndex, warnings } = await mediaInfo(input, ffprobePath, signal)
+  const { input, initial, media, streamIndex, warnings } = await probeInput(inputPath, options)
   const outputInfo = await createOutput(output, signal)
 
   try {
@@ -135,9 +158,7 @@ export async function analyzeReferenceMedia(inputPath, outPath, options = {}) {
     const cuts = await detectCuts(parameters)
     await extractFrames({ ...parameters, targets: sampleTargets(media.durationMs, cuts.cutCandidatesMs), cwd: framesDir })
     const frames = await inspectFrames(framesDir, media.durationMs, signal)
-    const current = await inputInfo(input)
-    if (current.dev !== initial.dev || current.ino !== initial.ino || current.size !== initial.size ||
-        current.mtimeMs !== initial.mtimeMs || current.ctimeMs !== initial.ctimeMs) throw new ReferenceMediaError('INPUT_CHANGED')
+    await assertInputUnchanged(input, initial)
     const report = {
       schemaVersion: 1, media, frames, cutCandidatesMs: cuts.cutCandidatesMs,
       warnings: [...new Set([...warnings, ...cuts.warnings])],

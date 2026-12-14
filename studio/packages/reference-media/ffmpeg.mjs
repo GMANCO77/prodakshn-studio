@@ -4,6 +4,12 @@ import { limits, ReferenceMediaError } from './report.mjs'
 const outputLimit = 2 * 1024 ** 2
 const cutTimeoutMs = 60_000
 const frameTimeoutMs = 90_000
+const launchErrors = {
+  ENOENT: 'FFMPEG_NOT_FOUND',
+  ENOTDIR: 'FFMPEG_NOT_FOUND',
+  EACCES: 'FFMPEG_NOT_EXECUTABLE',
+  EPERM: 'FFMPEG_NOT_EXECUTABLE',
+}
 
 export function assertNotAborted(signal) {
   if (signal?.aborted) throw new ReferenceMediaError('ABORTED')
@@ -39,7 +45,7 @@ function ffmpeg(executable, args, { cwd, timeoutMs, signal }) {
     child.stdout.once('error', ioFailed)
     child.stderr.once('error', ioFailed)
     child.once('error', error => {
-      failure ??= error.code === 'ENOENT' ? 'FFMPEG_NOT_FOUND' : 'FFMPEG_FAILED'
+      failure ??= launchErrors[error.code] ?? 'FFMPEG_FAILED'
     })
     signal?.addEventListener('abort', abort, { once: true })
     child.once('close', code => {
@@ -82,8 +88,9 @@ export async function detectCuts({ executable, input, streamIndex, durationMs, s
     ], { timeoutMs: cutTimeoutMs, signal })
     const { cutCandidatesMs, truncated } = parseCutCandidates(output, durationMs)
     return { cutCandidatesMs, warnings: truncated ? ['CUT_CANDIDATES_TRUNCATED'] : [] }
-  } catch {
+  } catch (error) {
     assertNotAborted(signal)
+    if (error.code === 'FFMPEG_NOT_FOUND' || error.code === 'FFMPEG_NOT_EXECUTABLE') throw error
     return { cutCandidatesMs: [], warnings: ['CUT_DETECTION_UNAVAILABLE'] }
   }
 }
