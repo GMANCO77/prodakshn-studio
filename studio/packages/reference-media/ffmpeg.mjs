@@ -15,7 +15,7 @@ export function assertNotAborted(signal) {
   if (signal?.aborted) throw new ReferenceMediaError('ABORTED')
 }
 
-function ffmpeg(executable, args, { cwd, timeoutMs, signal }) {
+export function runFFmpeg(executable, args, { cwd, timeoutMs, signal }) {
   assertNotAborted(signal)
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, {
@@ -28,7 +28,10 @@ function ffmpeg(executable, args, { cwd, timeoutMs, signal }) {
     function stop(code) {
       if (failure) return
       failure = code
+      stdout.length = 0
       child.kill('SIGKILL')
+      child.stdout.destroy()
+      child.stderr.destroy()
     }
     const abort = () => stop('ABORTED')
     const timer = setTimeout(() => stop('FFMPEG_TIMEOUT'), timeoutMs)
@@ -59,7 +62,7 @@ function ffmpeg(executable, args, { cwd, timeoutMs, signal }) {
 
 function inputArgs(input, streamIndex) {
   return [
-    '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'error', '-n', '-filter_threads', '1',
+    '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'error', '-xerror', '-n', '-filter_threads', '1',
     '-protocol_whitelist', 'file', '-format_whitelist', 'mov', '-enable_drefs', '0',
     '-threads', '2', '-i', input, '-map', '0:' + streamIndex, '-an', '-sn', '-dn',
   ]
@@ -71,11 +74,20 @@ function timeline(durationMs) {
 }
 
 export function parseCutCandidates(output, durationMs) {
-  const matches = [...output.matchAll(/^frame:\d+\s+pts:(-?\d+)\s+pts_time:\S+/gm)]
-  if (!matches.length && output.trim()) throw new ReferenceMediaError('CUT_DETECTION_UNAVAILABLE')
-  const times = [...new Set(matches.map(match => Number(match[1])).filter(
-    time => Number.isSafeInteger(time) && time > 0 && time < durationMs,
-  ))].sort((a, b) => a - b)
+  const text = output.trim()
+  if (!text) return { cutCandidatesMs: [], truncated: false }
+
+  const lines = text.split(/\r?\n/)
+  const candidates = new Set()
+  for (let index = 0; index < lines.length; index += 2) {
+    const frame = /^frame:\d+\s+pts:(-?\d+)\s+pts_time:\S+\s*$/.exec(lines[index])
+    if (!frame || !/^lavfi\.scd\.time=\S+\s*$/.test(lines[index + 1] ?? '')) {
+      throw new ReferenceMediaError('CUT_DETECTION_UNAVAILABLE')
+    }
+    const time = Number(frame[1])
+    if (Number.isSafeInteger(time) && time > 0 && time < durationMs) candidates.add(time)
+  }
+  const times = [...candidates].sort((a, b) => a - b)
   return { cutCandidatesMs: times.slice(0, limits.cuts), truncated: times.length > limits.cuts }
 }
 
@@ -83,7 +95,7 @@ export async function detectCuts({ executable, input, streamIndex, durationMs, s
   const filter = timeline(durationMs) + ',scale=320:320:force_original_aspect_ratio=decrease,' +
     'scdet=t=10:s=1,metadata=mode=print:key=lavfi.scd.time:file=-'
   try {
-    const output = await ffmpeg(executable, [
+    const output = await runFFmpeg(executable, [
       ...inputArgs(input, streamIndex), '-vf', filter, '-fps_mode', 'passthrough', '-f', 'null', '-',
     ], { timeoutMs: cutTimeoutMs, signal })
     const { cutCandidatesMs, truncated } = parseCutCandidates(output, durationMs)
@@ -96,7 +108,8 @@ export async function detectCuts({ executable, input, streamIndex, durationMs, s
 }
 
 export function sampleTargets(durationMs, cuts) {
-  const count = Math.min(cuts.length ? 8 : limits.frames, Math.ceil(durationMs / 2000))
+  const reserved = Math.min(cuts.length, Math.floor(limits.frames / 2))
+  const count = Math.min(limits.frames - reserved, Math.ceil(durationMs / 2000))
   const uniform = Array.from({ length: count }, (_, index) => Math.floor(index * durationMs / count))
   const additional = cuts.filter(time => !uniform.includes(time))
   const quota = Math.min(additional.length, limits.frames - count)
@@ -113,7 +126,7 @@ export function extractFrames({ executable, input, streamIndex, durationMs, targ
   const width = 'iw*if(gt(sar,0),sar,1)'
   const ratio = 'min(1,' + limits.frameSide + '/max(' + width + ',ih))'
   const scale = "scale=w='max(1,round(" + ratio + '*' + width + "))':h='max(1,round(" + ratio + "*ih))',setsar=1"
-  return ffmpeg(executable, [
+  return runFFmpeg(executable, [
     ...inputArgs(input, streamIndex), '-vf', [timeline(durationMs), select, scale].join(','),
     '-fps_mode', 'passthrough', '-enc_time_base', '1:1000', '-map_metadata', '-1',
     '-threads', '1', '-c:v', 'mjpeg', '-q:v', '4', '-frames:v', String(limits.frames),

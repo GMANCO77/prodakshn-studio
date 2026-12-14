@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { analyzeReferenceMedia, readReferenceMediaMetadata, validateReport } from './index.mjs'
-import { parseCutCandidates, sampleTargets } from './ffmpeg.mjs'
+import { parseCutCandidates, runFFmpeg, sampleTargets } from './ffmpeg.mjs'
 import { encodeReport, frameFilename, limits } from './report.mjs'
 
 const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url))
@@ -136,13 +136,16 @@ test('v1 validator requires the known schema and permits additional fields', () 
 
 test('normalizes cut times and keeps at most 128 unique in-range candidates', () => {
   const output = [0, 300_000, -2, 3, 3, ...Array.from({ length: 150 }, (_, i) => i + 40)].reverse()
-    .map((time, index) => 'frame:' + index + ' pts:' + time + ' pts_time:' + time / 1000).join('\n')
+    .map((time, index) => 'frame:' + index + ' pts:' + time + ' pts_time:' + time / 1000 +
+      '\nlavfi.scd.time=' + time / 1000).join('\n')
   const result = parseCutCandidates(output, 300_000)
   assert.equal(result.truncated, true)
   assert.equal(result.cutCandidatesMs.length, 128)
   assert.deepEqual(result.cutCandidatesMs.slice(0, 3), [3, 40, 41])
   assert.deepEqual(parseCutCandidates('', 1000), { cutCandidatesMs: [], truncated: false })
   assert.throws(() => parseCutCandidates('unrecognized output', 1000), { code: 'CUT_DETECTION_UNAVAILABLE' })
+  assert.throws(() => parseCutCandidates(output + '\nframe:999 pts:99 pts_time:0.099', 1000),
+    { code: 'CUT_DETECTION_UNAVAILABLE' })
 })
 
 test('sample targets cover the clip and incorporate cuts within the frame limit', () => {
@@ -155,6 +158,10 @@ test('sample targets cover the clip and incorporate cuts within the frame limit'
   assert.ok(targets.includes(262_500))
   assert.ok(targets.some(time => cuts.includes(time)))
   assert.equal(new Set(targets).size, targets.length)
+  const sparse = sampleTargets(300_000, [41_000])
+  assert.equal(sparse.length, limits.frames)
+  assert.ok(sparse.includes(41_000))
+  assert.equal(sparse.at(-1), 280_000)
 })
 
 test('CLI writes a portable v1 package for a synthetic 12 s three-shot clip', { skip: requiredTools }, async t => {
@@ -172,7 +179,9 @@ test('CLI writes a portable v1 package for a synthetic 12 s three-shot clip', { 
   assert.ok(Math.abs(report.cutCandidatesMs[0] - 4000) <= 40)
   assert.ok(Math.abs(report.cutCandidatesMs[1] - 8000) <= 40)
   assert.deepEqual(report.warnings, [])
-  assert.ok(report.frames.some(frame => frame.timeMs >= 8000))
+  for (const cutMs of report.cutCandidatesMs) {
+    assert.ok(report.frames.some(({ timeMs }) => timeMs >= cutMs && timeMs <= cutMs + 40))
+  }
   assert.ok(!(await readFile(join(output, 'report.json'), 'utf8')).includes(file))
 })
 
@@ -232,6 +241,7 @@ test('frame names come from actual timestamps for a stream with VFR and a nonzer
   assert.ok(report.frames.length >= 2)
   assert.equal(report.frames[0].timeMs, 0)
   assert.ok(report.frames.every(({ timeMs }) => times.has(timeMs)))
+  assert.ok(report.cutCandidatesMs.every(timeMs => times.has(timeMs)))
 })
 
 test('metadata alone matches the synthetic fixture with no output files', { skip: requiredTools }, async t => {
@@ -387,25 +397,52 @@ test('the CLI uses trusted binaries and exits with failure when probing produces
   await assert.rejects(stat(output), { code: 'ENOENT' })
 })
 
-test('preserves an existing output and removes only newly created partial bundles', { skip: requiredTools }, async t => {
+test('a partial extraction can be retried and a subsequent run preserves the finished bundle', { skip: requiredTools }, async t => {
   const area = await temporary(t)
-  const file = join(area, 'clip.mp4')
+  const file = join(area, 'исходник с пробелом.mp4')
+  const output = join(area, 'пакет для повтора')
   build(file, ['-f', 'lavfi', '-i', 'color=blue:size=64x48:rate=25:duration=0.2', '-c:v', 'mpeg4'])
-  const existing = join(area, 'existing')
-  await mkdir(existing)
-  await writeFile(join(existing, 'report.json'), 'unchanged')
-  await assert.rejects(analyzeReferenceMedia(file, existing), { code: 'OUTPUT_EXISTS' })
-  assert.equal(await readFile(join(existing, 'report.json'), 'utf8'), 'unchanged')
-  const partial = join(area, 'partial')
   const ffmpegPath = await mockExecutable(area, [
     "const {writeFileSync} = require('node:fs')",
     "if (!process.argv.some(arg => arg.includes('scdet='))) {",
     "  writeFileSync('000000.jpg', 'partial'); process.stderr.write('PRIVATE STDERR'); process.exit(1)",
     "}",
   ].join('\n'))
-  await assert.rejects(analyzeReferenceMedia(file, partial, { ffmpegPath }), { code: 'FFMPEG_FAILED', message: 'FFMPEG_FAILED' })
-  await assert.rejects(stat(partial), { code: 'ENOENT' })
-  assert.equal(await readFile(join(existing, 'report.json'), 'utf8'), 'unchanged')
+  const args = ['--input', file, '--out', output]
+  const failed = runCli(args, { REFERENCE_MEDIA_FFMPEG_PATH: ffmpegPath })
+  assertCliFailure(failed, 'FFMPEG_FAILED')
+  assert.equal(failed.stderr, 'FFMPEG_FAILED\n')
+  await assert.rejects(stat(output), { code: 'ENOENT' })
+
+  const retry = runCli(args)
+  assert.equal(retry.status, 0, retry.stderr)
+  const report = await verifyBundle(output)
+  const reportPath = join(output, 'report.json')
+  const framePath = join(output, report.frames[0].path)
+  const before = await Promise.all([readFile(reportPath), readFile(framePath)])
+  assertCliFailure(runCli(args), 'OUTPUT_EXISTS')
+  assert.deepEqual(await Promise.all([readFile(reportPath), readFile(framePath)]), before)
+})
+
+test('a damaged video packet prevents publishing a package even with valid metadata', { skip: requiredTools }, async t => {
+  const area = await temporary(t)
+  const file = join(area, 'damaged-packet.mp4')
+  const output = join(area, 'out')
+  build(file, ['-f', 'lavfi', '-i', 'testsrc2=size=96x54:rate=10:duration=4', '-c:v', 'mpeg4', '-g', '1'])
+  const { packets } = JSON.parse(execFileSync('ffprobe', [
+    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pos,size', '-of', 'json', file,
+  ], { timeout: 5000, encoding: 'utf8' }))
+  const packet = packets[Math.floor(packets.length / 2)]
+  const pos = Number(packet.pos)
+  const size = Number(packet.size)
+  const data = await readFile(file)
+  assert.ok(pos > 0 && size > 0 && pos + size < data.length)
+  data.fill(0, pos, pos + size)
+  await writeFile(file, data)
+
+  assert.equal((await readReferenceMediaMetadata(file)).media.durationMs, 4000)
+  assertCliFailure(runCli(['--input', file, '--out', output]), 'FFMPEG_FAILED')
+  await assert.rejects(stat(output), { code: 'ENOENT' })
 })
 
 test('a missing scene filter still yields usable frames with a stable warning', { skip: requiredTools }, async t => {
@@ -414,8 +451,11 @@ test('a missing scene filter still yields usable frames with a stable warning', 
   build(file, ['-f', 'lavfi', '-i', 'color=blue:size=64x48:rate=25:duration=0.2', '-c:v', 'mpeg4'])
   const ffmpegPath = await mockExecutable(area, [
     "const args = process.argv.slice(2)",
-    "if (args.some(arg => arg.includes('scdet='))) { process.stderr.write('PRIVATE STDERR'); process.exit(1) }",
-    "process.exit(require('node:child_process').spawnSync('ffmpeg', args, { stdio: 'inherit' }).status)",
+    "if (args.some(arg => arg.includes('scdet='))) {",
+    "  process.stdout.write('frame:0 pts:120 pts_time:0.12\\nlavfi.scd.time=0.12\\n', () => process.exit(1))",
+    "} else {",
+    "  process.exit(require('node:child_process').spawnSync('ffmpeg', args, { stdio: 'inherit' }).status)",
+    "}",
   ].join('\n'))
   const output = join(area, 'out')
   await analyzeReferenceMedia(file, output, { ffmpegPath })
@@ -423,6 +463,15 @@ test('a missing scene filter still yields usable frames with a stable warning', 
   assert.deepEqual(report.cutCandidatesMs, [])
   assert.deepEqual(report.warnings, ['CUT_DETECTION_UNAVAILABLE'])
   assert.equal(report.frames.length, 1)
+})
+
+test('stops a stalled process and bounds its combined stdout and stderr', { timeout: 7000 }, async () => {
+  await assert.rejects(runFFmpeg(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { timeoutMs: 120 }),
+    { code: 'FFMPEG_TIMEOUT' })
+
+  await assert.rejects(runFFmpeg(process.execPath, [
+    '-e', 'process.stdout.write(Buffer.alloc(1_250_000)); process.stderr.write(Buffer.alloc(1_250_000))',
+  ], { timeoutMs: 5000 }), { code: 'FFMPEG_OUTPUT_TOO_LARGE' })
 })
 
 test('empty extraction fails and an aborted extraction leaves no package', { skip: requiredTools }, async t => {
