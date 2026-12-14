@@ -25,6 +25,8 @@ let accessToken = 'synthetic-access'
 let refreshToken = 'synthetic-refresh'
 let sessionExpired = false
 let refreshes = 0
+let dropArchiveResponse
+const archiveRequests = []
 
 const store = {
   async login(email, password) {
@@ -137,7 +139,19 @@ const api = createServer(async (req, res) => {
     const request = new Request('http://127.0.0.1' + req.url, {
       method: req.method, headers: req.headers, body: chunks.length ? Buffer.concat(chunks) : undefined
     })
+    const archive = request.method === 'POST' && request.url.endsWith('/trash')
+    if (archive) archiveRequests.push(request.headers.get('x-studio-trace-id'))
+    if (archive && dropArchiveResponse === 'before') {
+      dropArchiveResponse = undefined
+      res.destroy()
+      return
+    }
     const response = await dispatch(request, store)
+    if (archive && dropArchiveResponse === 'after') {
+      dropArchiveResponse = undefined
+      res.destroy()
+      return
+    }
     res.writeHead(response.status, Object.fromEntries(response.headers))
     res.end(await response.text())
   } catch (error) {
@@ -178,6 +192,15 @@ const click = text => until(text, () => action(value => {
 try {
   endpoint = await until('web content ready', () => desktopTarget(errors))
   await hasText('Адрес студии')
+  await until('about is available before sign-in', () => action(() => {
+    const summary = document.querySelector('.studio-about summary')
+    if (!summary) return false
+    summary.parentElement.open = true
+    return true
+  }))
+  const packageVersion = JSON.parse(await readFile(new URL('../apps/desktop/package.json', import.meta.url))).version
+  assert.equal((await action(() => studioDesktop.getAppInfo())).version, packageVersion)
+  await hasText('Продакшн Студио ' + packageVersion)
   assert.equal(await action(() => Boolean(document.querySelector('[role="alert"]'))), false,
     'Getting the desktop configuration must succeed')
   // The UI ships its own fonts. They must load under file://; a stale UI without them fails here.
@@ -256,8 +279,18 @@ try {
   assert.equal(projects[0].archived_at, undefined)
   await click('Настройки проекта')
   await click('Удалить проект…')
+  dropArchiveResponse = 'before'
+  await click('Переместить в корзину')
+  await hasText('Проект по-прежнему активен. Можно повторить перенос.')
+  assert.equal(archiveRequests.length, 1)
+  assert.equal(projects[0].archived_at, undefined)
+  dropArchiveResponse = 'after'
   await click('Переместить в корзину')
   await hasText('Проект перемещён в корзину.')
+  const localEvents = (await action(() => studioDesktop.diagnosticSnapshot())).map(JSON.parse)
+  assert.equal(archiveRequests.length, 2)
+  assert.ok(archiveRequests.every(trace => localEvents.some(event => event.trace_id === trace &&
+    event.event === 'request.failed' && event.attributes.route === 'project.trash')))
   await until('archived project is hidden from navigation', () => action(() =>
     document.querySelector('main h1')?.textContent === 'Корзина' && !document.querySelector('nav[aria-label="Проекты"] a')
   ))

@@ -3,6 +3,12 @@ import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
 import { withApiDiagnostics } from '../apps/web/server/diagnostics.mjs'
 import { createBrowserDiagnostics } from '../apps/web/src/diagnostics.mjs'
+import { dispatch } from '../apps/web/server/dispatch.mjs'
+import { supabase } from '../apps/web/server/supabase.mjs'
+import { createTransport } from '../apps/worker/transport.mjs'
+import { diagnosticTraceId } from '../packages/contracts/diagnostic-event.mjs'
+import { StudioTransportError, networkFailure, requestFields } from '../packages/observability/request.mjs'
+import { archiveWithReadback } from '../packages/ui/model.mjs'
 
 const origin = 'https://studio.example'
 const header = 'x-studio-trace-id'
@@ -67,7 +73,76 @@ test('the browser captures failures and runtime errors in a bounded in-memory jo
   const browser = mockBrowser(async () => { throw failure })
   const client = createBrowserDiagnostics(browser, { capacity: 2 })
   browser.dispatchEvent(new Event('error'))
-  await assert.rejects(client.request('/api/v1/state'), error => error === failure)
+  await assert.rejects(client.request('/api/v1/state'), error =>
+    error instanceof StudioTransportError && Boolean(diagnosticTraceId(error.traceId)))
   assert.deepEqual(client.snapshot().map(line => JSON.parse(line).event), ['app.error', 'request.failed'])
   assert.doesNotMatch(client.snapshot().join(''), /fixture-secret/)
+})
+
+test('classifies Node transport failures and keeps the route stable without logging raw paths', () => {
+  assert.deepEqual(networkFailure(new TypeError('fixture-secret', { cause: { code: 'ENOTFOUND' } })),
+    { reason: 'dns', code: 'NETWORK' })
+  assert.deepEqual(networkFailure({ cause: { code: 'UND_ERR_CONNECT_TIMEOUT' } }),
+    { reason: 'connect_timeout', code: 'TIMEOUT' })
+  assert.deepEqual(networkFailure({ cause: new AggregateError([{ code: 'ECONNRESET' }]) }),
+    { reason: 'connection_reset', code: 'NETWORK' })
+  assert.equal(networkFailure({ cause: { code: 'UNCHECKED_PROVIDER_MESSAGE' } }).reason, 'unknown')
+  assert.deepEqual(requestFields('projects/' + trace + '/trash', 'POST'), {
+    project_id: trace, attributes: { route: 'project.trash', method: 'POST' }
+  })
+  assert.equal(requestFields('/arbitrary/fixture-secret', 'GET').attributes.route, 'unknown')
+})
+
+test('correlates the API response, build and Supabase stages for an archive request', async () => {
+  const records = []
+  const fakeFetch = async url => {
+    if (url.endsWith('/auth/v1/user')) return Response.json({ id: trace })
+    if (url.includes('/studio_members?')) return Response.json([{ user_id: trace }])
+    assert.ok(url.endsWith('/rpc/studio_change_project'))
+    return Response.json({ id: trace, archived_at: '2026-12-14T08:00:00Z' })
+  }
+  const api = withApiDiagnostics((req, observe) => dispatch(req, supabase({
+    SUPABASE_URL: 'https://data.example', SUPABASE_ANON_KEY: 'fixture-token', SUPABASE_SERVICE_ROLE_KEY: 'fixture-token'
+  }, fakeFetch, observe)), line => records.push(line), 'a'.repeat(40))
+  const url = origin + '/api/v1/projects/' + trace + '/trash'
+  const response = await api(new Request(url, { method: 'POST', headers: { authorization: 'Bearer fixture-token', [header]: trace } }))
+  assert.equal(response.status, 200)
+  assert.equal(response.headers.get('x-studio-api-build'), 'a'.repeat(40))
+  const events = records.map(JSON.parse)
+  assert.deepEqual(events.slice(0, -1).map(event => event.attributes.dependency),
+    ['supabase.auth', 'supabase.membership', 'supabase.rpc'])
+  assert.ok(events.every(event => event.trace_id === trace && event.project_id === trace && event.attributes.route === 'project.trash'))
+  assert.doesNotMatch(records.join(''), /fixture-token|data\.example/)
+})
+
+test('uses the same request trace on Worker and API and preserves job and attempt context', async () => {
+  const server = []
+  const local = []
+  const attempt = randomUUID()
+  const api = withApiDiagnostics((req, _observe, correlate) => dispatch(req, {
+    worker: async () => ({ id: randomUUID() }), rpc: async () => ({ ok: true })
+  }, {}, correlate), line => server.push(JSON.parse(line)))
+  const transport = createTransport({ origin, token: 'fixture-token' }, {
+    emit: (_level, _event, fields) => local.push(fields)
+  }, (url, options) => api(new Request(url, options)))
+  await transport.request(trace + '/fail', { attemptId: attempt, explanation: 'fixture' },
+    { job_id: trace, attempt_id: attempt })
+  assert.equal(server[0].trace_id, local[0].context.trace_id)
+  assert.equal(server[0].job_id, trace)
+  assert.equal(server[0].attempt_id, attempt)
+  assert.equal(server[0].attributes.route, 'worker.fail')
+})
+
+test('archive reads back a lost reply once and never sends another POST automatically', async () => {
+  const item = { id: trace, archived_at: '2026-12-14T08:00:00Z' }
+  const failure = new StudioTransportError(trace)
+  let posts = 0
+  const lost = async () => { posts++; throw failure }
+  assert.equal(await archiveWithReadback(lost, async () => ({ trash: [item] }), trace), item)
+  assert.equal(posts, 1)
+  await assert.rejects(archiveWithReadback(lost, async () => ({ projects: [{ id: trace }] }), trace), /Можно повторить перенос/)
+  await assert.rejects(archiveWithReadback(lost, async () => { throw failure }, trace), /проверь корзину/)
+  assert.equal(posts, 3)
+  await assert.rejects(archiveWithReadback(async () => { throw new Error('HTTP 409') },
+    async () => assert.fail('HTTP rejections do not trigger read-back'), trace), /HTTP 409/)
 })

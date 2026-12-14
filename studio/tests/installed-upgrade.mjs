@@ -61,13 +61,15 @@ try {
     assert.deepEqual((await useSource(fixture.project)).cut, legacyCut)
     console.log('Installed 0.1.9 wrote the isolated settings and its original draft.')
   } else {
+    const { version } = JSON.parse(await readFile(new URL('../apps/desktop/package.json', import.meta.url)))
+    assert.equal((await action(() => studioDesktop.getAppInfo())).version, version)
     assert.equal(await action(() => studioDesktop.getServer()), server)
     assert.equal(await action(() => studioDesktop.getMediaFolder()), media)
     const legacy = await action(project => studioDesktop.loadDraft(project), fixture.project)
     assert.deepEqual(legacy.cut, legacyCut)
     assert.deepEqual(legacy.assets, [fixture.asset])
     assert.deepEqual((await useSource(randomUUID())).cut.segments, [{ start: 0, end: 4.2 }])
-    console.log('Installed 0.2.0 preserved 0.1.9 settings and its draft, and imported a new 4.2-second source.')
+    console.log('Installed ' + version + ' preserved 0.1.9 settings and its draft, and imported a new 4.2-second source.')
   }
 } catch (error) {
   console.error(log)

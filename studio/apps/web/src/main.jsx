@@ -11,7 +11,8 @@ import '../../../packages/ui/studio.css'
 import { createBrowserDiagnostics } from './diagnostics.mjs'
 
 let diagnostics
+const webBuild = import.meta.env.VITE_STUDIO_WEB_BUILD || undefined
 if (!globalThis.studioDesktop) {
-  try { diagnostics = createBrowserDiagnostics(globalThis) } catch {}
+  try { diagnostics = createBrowserDiagnostics(globalThis, { build: webBuild }) } catch {}
 }
-createRoot(document.getElementById('root')).render(<Studio request={diagnostics?.request} diagnostics={diagnostics} />)
+createRoot(document.getElementById('root')).render(<Studio request={diagnostics?.request} diagnostics={diagnostics} webBuild={webBuild} />)

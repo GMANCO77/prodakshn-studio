@@ -1,4 +1,5 @@
 import { constants } from 'node:os'
+import { copyRequestAttributes } from '../../../packages/observability/request.mjs'
 import { renderBooleans, renderEnums, renderNumbers, signedRenderNumbers } from './render-events.mjs'
 
 const concealed = '[скрыто]'
@@ -125,6 +126,7 @@ export function createRedactor(secrets = []) {
       const value = input?.[key]
       if (typeof value === 'string' && /^[\da-f]{64}$/i.test(value) && !containsKnown(value)) result[key] = value
     }
+    copyRequestAttributes(input ?? {}, result)
     return result
   }
 

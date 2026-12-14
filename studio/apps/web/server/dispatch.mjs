@@ -4,6 +4,7 @@ import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { styleLibrary } from './style-library.mjs'
 import { sourceAsset, sourceResults } from '../../../packages/contracts/source-media.mjs'
 import { diagnosticBatch } from './diagnostic-batch.mjs'
+import { diagnosticTraceId } from '../../../packages/contracts/diagnostic-event.mjs'
 
 const maxPreview = 50_000_000
 const archiveTimestamp = /^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?(?:Z|[+-](?:0\d|1[0-5]):[0-5]\d)$/
@@ -37,7 +38,7 @@ function required(value) {
   return value
 }
 
-async function workerRoutes(request, path, store) {
+async function workerRoutes(request, path, store, correlate) {
   const worker = await store.worker(bearer(request))
   if (request.method !== 'POST') throw new StudioError(405, 'Метод не поддерживается.')
   if (path === 'worker/diagnostics/events') {
@@ -47,6 +48,7 @@ async function workerRoutes(request, path, store) {
   if (path === 'worker/jobs/claim') {
     const data = await bodyOf(request)
     const release = hex(data.engineReleaseId, 40, 'версия движка')
+    correlate({ engine_release: release })
     const args = { worker_id: worker.id, engine_release: release }
     if (data.sourceChecks === true) return json(await store.rpc('studio_worker_next', args))
     return json({ job: await store.rpc('studio_claim', args) })
@@ -54,15 +56,16 @@ async function workerRoutes(request, path, store) {
   if (path === 'worker/jobs/source-report') {
     const data = await bodyOf(request)
     if (!sourceResults.includes(data.result)) throw new StudioError(400, 'Неизвестный результат проверки исходника.')
-    return json(required(await store.rpc('studio_report_source', {
-      worker_id: worker.id, proj: uuid(data.projectId), source_id: uuid(data.sourceId),
-      attempt_id: uuid(data.attemptId), result: data.result
-    })))
+    const args = { worker_id: worker.id, proj: uuid(data.projectId), source_id: uuid(data.sourceId),
+      attempt_id: uuid(data.attemptId), result: data.result }
+    correlate({ project_id: args.proj, source_id: args.source_id, attempt_id: args.attempt_id })
+    return json(required(await store.rpc('studio_report_source', args)))
   }
   const match = /^worker\/jobs\/([^/]+)\/(heartbeat|upload|complete|fail)$/.exec(path)
   if (!match) throw new StudioError(404, 'Операция не найдена.')
   const data = await bodyOf(request)
   const args = { worker_id: worker.id, job_id: uuid(match[1]), attempt_id: uuid(data.attemptId) }
+  correlate({ job_id: args.job_id, attempt_id: args.attempt_id })
   const action = match[2]
   if (action === 'heartbeat') {
     if (!['preparing', 'rendering', 'uploading'].includes(data.stage)) throw new StudioError(400, 'Неизвестный этап.')
@@ -89,7 +92,16 @@ async function workerRoutes(request, path, store) {
   })))
 }
 
-async function applyPreset(request, store, actor, projectId, presetEngine, styleEngine) {
+function relateBuild(result, correlate, engineRelease) {
+  const fields = {}
+  if (diagnosticTraceId(result?.jobId)?.length === 36) fields.job_id = result.jobId
+  if (diagnosticTraceId(result?.revisionId)?.length === 36) fields.revision_id = result.revisionId
+  if (engineRelease) fields.engine_release = engineRelease
+  correlate(fields)
+  return json(result, 201)
+}
+
+async function applyPreset(request, store, actor, projectId, presetEngine, styleEngine, correlate) {
   const input = await bodyOf(request)
   const parentRevisionId = uuid(input.baseRevisionId)
   const op = uuid(input.operationId)
@@ -125,7 +137,8 @@ async function applyPreset(request, store, actor, projectId, presetEngine, style
     }
     next.inserts = [...(base.inserts ?? []), insert]
   }
-  return json(await store.rpc('studio_save_revision', { actor, op, body: revision(next), enqueue_preview: true }), 201)
+  const saved = await store.rpc('studio_save_revision', { actor, op, body: revision(next), enqueue_preview: true })
+  return relateBuild(saved, correlate, engineReleaseId)
 }
 
 // Задание проекта для Claude: до 4000 символов, переносы строк можно, другие управляющие символы нельзя.
@@ -138,11 +151,11 @@ function brief(value) {
 
 const engine = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value) ? value.toLowerCase() : null
 
-export async function dispatch(request, store, env = process.env) {
+export async function dispatch(request, store, env = process.env, correlate = () => {}) {
   try {
     const url = new URL(request.url)
     const path = url.pathname.replace(/^\/api\/v1\/|\/$/g, '')
-    if (path.startsWith('worker/')) return await workerRoutes(request, path, store)
+    if (path.startsWith('worker/')) return await workerRoutes(request, path, store, correlate)
     if (path === 'login' && request.method === 'POST') {
       const data = await bodyOf(request)
       if (typeof data.password !== 'string' || !data.password || data.password.length > 256) {
@@ -173,6 +186,7 @@ export async function dispatch(request, store, env = process.env) {
       const state = await store.rpc('studio_state', { actor })
       return json({ ...state, sharedDraftEnabled: true, diagnosticsEnabled: true, projectPurgeEnabled: true,
         presetsEnabled: Boolean(styleEngine ?? presetEngine), stylesEnabled: Boolean(styleEngine),
+        expectedEngineRelease: styleEngine ?? presetEngine,
         sourceChecksEnabled: Array.isArray(state?.sources) })
     }
     if (path === 'projects' && request.method === 'POST') {
@@ -257,14 +271,15 @@ export async function dispatch(request, store, env = process.env) {
     }
     const save = /^projects\/([^/]+)\/revisions$/.exec(path)
     const apply = /^projects\/([^/]+)\/presets\/apply$/.exec(path)
-    if (apply && request.method === 'POST') return await applyPreset(request, store, actor, uuid(apply[1]), presetEngine, styleEngine)
+    if (apply && request.method === 'POST') return await applyPreset(request, store, actor, uuid(apply[1]), presetEngine, styleEngine, correlate)
     if (save && request.method === 'POST') {
       const data = await bodyOf(request)
       const packageData = revision(data.revision)
       if (packageData.projectId !== uuid(save[1])) throw new StudioError(400, 'Версия относится к другому проекту.')
-      return json(await store.rpc('studio_save_revision', {
+      const saved = await store.rpc('studio_save_revision', {
         actor, op: uuid(data.operationId), body: packageData, enqueue_preview: data.enqueuePreview === true
-      }), 201)
+      })
+      return relateBuild(saved, correlate, packageData.engineReleaseId)
     }
     const read = /^revisions\/([^/]+)$/.exec(path)
     if (read && request.method === 'GET') {
@@ -278,7 +293,7 @@ export async function dispatch(request, store, env = process.env) {
       const data = await bodyOf(request)
       if (edit[2] === 'render') {
         if (!['preview', 'final'].includes(data.profile)) throw new StudioError(400, 'Неизвестный профиль рендера.')
-        return json(await store.rpc('studio_enqueue', { actor, rev: id, render_profile: data.profile }), 201)
+        return relateBuild(await store.rpc('studio_enqueue', { actor, rev: id, render_profile: data.profile }), correlate)
       }
       return json(await store.rpc('studio_comment', {
         actor, rev: id, time_ms: integer(data.timeMs, 'таймкод', 0, 1201000),

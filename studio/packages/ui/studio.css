@@ -1763,3 +1763,9 @@ button:disabled {
     white-space: normal;
   }
 }
+.studio-about summary { cursor: pointer; }
+.studio-about p { margin: .4rem 0; }
+.studio-about small { display: block; }
+.diagnostic-builds { display: flex; flex-wrap: wrap; gap: .7rem 1.4rem; }
+.diagnostic-builds dd { margin: 0; }
+.diagnostic-trace { display: block; overflow-wrap: anywhere; }

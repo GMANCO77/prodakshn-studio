@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('studioDesktop', {
   getServer: () => ipcRenderer.invoke('studio:get-server'),
+  getAppInfo: () => ipcRenderer.invoke('studio:get-app-info'),
   diagnosticSnapshot: () => ipcRenderer.invoke('studio:diagnostic-snapshot'),
   setServer: value => ipcRenderer.invoke('studio:set-server', value),
   request: (path, request) => ipcRenderer.invoke('studio:request', path, request),

@@ -1,11 +1,10 @@
 import { diagnosticTraceId } from '../../../packages/contracts/diagnostic-event.mjs'
 import { createDiagnosticLogger } from '../../../packages/observability/events.mjs'
+import { diagnosticBuildId, networkFailure, requestFields, StudioTransportError, traceHeader } from '../../../packages/observability/request.mjs'
 
 const deviceKey = 'prodakshn-studio-diagnostics-device'
 const devicePattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
-const traceHeader = 'x-studio-trace-id'
-
-export function createBrowserDiagnostics(browser, { capacity = 100 } = {}) {
+export function createBrowserDiagnostics(browser, { capacity = 100, build } = {}) {
   const randomId = () => browser.crypto.randomUUID()
   const sessionId = randomId()
   let deviceId = randomId()
@@ -22,7 +21,9 @@ export function createBrowserDiagnostics(browser, { capacity = 100 } = {}) {
       if (lines.length > capacity) lines.shift()
     }
   })
-  const record = (level, event, fields) => void log.record(level, event, fields)
+  const record = (level, event, fields) => void log.record(level, event, {
+    ...fields, attributes: { ...fields.attributes, build_id: diagnosticBuildId(build) }
+  })
 
   browser.addEventListener('error', () => record('ERROR', 'app.error', { error: { code: 'INTERNAL' } }))
   browser.addEventListener('unhandledrejection', () => record('ERROR', 'app.rejection', { error: { code: 'INTERNAL' } }))
@@ -38,25 +39,31 @@ export function createBrowserDiagnostics(browser, { capacity = 100 } = {}) {
       const current = generation
       const collect = typeof url !== 'string' || !url.startsWith('/api/v1/diagnostics/')
       const traceId = randomId()
+      const method = options?.method ?? 'GET'
+      const fields = requestFields(url, method)
       const headers = new Headers(options?.headers)
       headers.set(traceHeader, traceId)
       const started = performance.now()
       try {
         const response = await browser.fetch(url, { ...options, headers })
-        if (collect && current === generation && (!response.ok || options?.method === 'POST')) {
+        if (collect && current === generation && (method === 'POST' || (!response.ok && response.status !== 401))) {
           record(response.ok ? 'INFO' : 'WARN', 'request.completed', {
+            ...fields,
             trace_id: diagnosticTraceId(response.headers.get(traceHeader)) ?? traceId,
             duration_ms: Math.round(performance.now() - started),
-            attributes: { http_status: response.status }
+            attributes: { ...fields.attributes, http_status: response.status }
           })
         }
         return response
       } catch (error) {
+        const failure = networkFailure(error, { offline: browser.navigator?.onLine === false })
         if (collect && current === generation) record('WARN', 'request.failed', {
+          ...fields,
           trace_id: traceId, duration_ms: Math.round(performance.now() - started),
-          error: { code: error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK', operation: 'request', retryable: true }
+          error: { code: failure.code, operation: 'request', retryable: method === 'GET' },
+          attributes: { ...fields.attributes, network_reason: failure.reason }
         })
-        throw error
+        throw new StudioTransportError(traceId)
       }
     }
   }

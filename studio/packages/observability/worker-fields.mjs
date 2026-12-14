@@ -10,6 +10,7 @@ const sourceReasons = new Set([
   'SOURCE_CHECK_ABORTED', 'SOURCE_LEASE_LOST', 'SOURCE_CHECK_READY'
 ])
 const words = {
+  operation: new Set(['claim', 'heartbeat', 'source-report', 'upload', 'complete', 'fail', 'storage.put', 'drive.oauth', 'drive.start', 'drive.put']),
   source_step: sourceSteps,
   source_reason: sourceReasons,
   result: new Set(['ready', 'waiting', 'changed', 'unavailable', 'cancelled']),

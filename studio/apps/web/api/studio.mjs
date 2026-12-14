@@ -2,7 +2,8 @@ import { dispatch } from '../server/dispatch.mjs'
 import { supabase } from '../server/supabase.mjs'
 import { withApiDiagnostics } from '../server/diagnostics.mjs'
 
-const handle = withApiDiagnostics(request => dispatch(request, supabase()))
+const handle = withApiDiagnostics((request, observe, correlate) =>
+  dispatch(request, supabase(process.env, fetch, observe), process.env, correlate))
 
 export default {
   async fetch(request) {

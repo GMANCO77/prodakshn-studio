@@ -7,7 +7,7 @@ const observability = new URL('observability/', desktop)
 await rm(contracts, { recursive: true, force: true })
 await cp(new URL('contracts/', packages), contracts, { recursive: true })
 await mkdir(observability, { recursive: true })
-for (const module of ['events.mjs', 'worker-fields.mjs']) {
+for (const module of ['events.mjs', 'worker-fields.mjs', 'request.mjs']) {
   await cp(new URL('observability/' + module, packages), new URL(module, observability))
 }
 const mediaProbe = new URL('media-probe/', desktop)

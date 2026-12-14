@@ -3,7 +3,7 @@ import { withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { sourceOf } from '../contracts/source-media.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
-import { versionDetails } from './model.mjs'
+import { archiveWithReadback, versionDetails } from './model.mjs'
 import { Brand, date, onlineWorkers, projectHref } from './parts.jsx'
 import { Player } from './Player.jsx'
 import { ProjectsHome } from './ProjectsHome.jsx'
@@ -11,6 +11,9 @@ import { ProjectView } from './ProjectView.jsx'
 import { ReviewPanel } from './ReviewPanel.jsx'
 import { Sidebar } from './Sidebar.jsx'
 import { DiagnosticCenter } from './DiagnosticCenter.jsx'
+import { AboutStudio } from './AboutStudio.jsx'
+import { buildHeader, diagnosticBuildId, StudioTransportError, traceHeader } from '../observability/request.mjs'
+import { diagnosticTraceId } from '../contracts/diagnostic-event.mjs'
 
 const bridge = globalThis.studioDesktop
 const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [], sources: [] }
@@ -28,9 +31,10 @@ function sourceStatus(status, workerOnline) {
   return 'Ждём синхронизацию исходника с Mac'
 }
 
-export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
+export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {}) {
   const [origin, setOrigin] = useState(bridge ? null : '')
   const [configuration, setConfiguration] = useState(false)
+  const [appInfo, setAppInfo] = useState(null)
   const [mediaFolder, setMediaFolder] = useState('')
   const [session, setSession] = useState(readSession)
   const sessionRef = useRef(session)
@@ -83,12 +87,24 @@ export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
     const { method = 'GET', body, anonymous = false, retry = true } = options
     const authorization = !anonymous && sessionRef.current ? 'Bearer ' + sessionRef.current.accessToken : undefined
     const payload = body === undefined ? undefined : JSON.stringify(body)
-    const response = bridge ? await bridge.request(pathname, { method, body: payload, authorization }) :
-      await request('/api/v1/' + pathname, {
-        method, cache: 'no-store', headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}) },
-        body: payload
-      })
-    const value = bridge ? response.data : await response.json().catch(() => ({}))
+    let response
+    try {
+      response = bridge ? await bridge.request(pathname, { method, body: payload, authorization }) :
+        await request('/api/v1/' + pathname, {
+          method, cache: 'no-store', headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}) },
+          body: payload
+        })
+    } catch (error) {
+      if (error instanceof StudioTransportError) throw error
+      if (!bridge || /fetch failed/i.test(error.message)) throw new StudioTransportError()
+      throw error
+    }
+    if (response.transportFailure) throw new StudioTransportError(response.traceId)
+    const trace = diagnosticTraceId(bridge ? response.traceId : response.headers?.get(traceHeader))
+    const value = bridge ? response.data : await response.json().catch(error => {
+      if (!response.ok || error.name === 'SyntaxError') return {}
+      throw new StudioTransportError(trace)
+    })
     if (response.status === 401 && !anonymous && retry && sessionRef.current?.refreshToken) {
       refreshRef.current ??= http('session/refresh', { method: 'POST', anonymous: true, body: {
         refreshToken: sessionRef.current.refreshToken
@@ -97,7 +113,14 @@ export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
       return http(pathname, { ...options, retry: false })
     }
     if (response.status === 401 && !anonymous) setLogin(null)
-    if (!response.ok) throw new Error(value.error ?? 'Студия недоступна.')
+    if (!response.ok) {
+      const message = value?.error ?? 'Студия недоступна.'
+      throw new Error(response.status >= 500 && trace ? message + ' Код запроса ' + trace + '.' : message)
+    }
+    if (pathname === 'state') {
+      const apiBuild = diagnosticBuildId(bridge ? response.apiBuild : response.headers?.get(buildHeader))
+      return { ...value, apiBuild }
+    }
     return value
   }
 
@@ -126,6 +149,7 @@ export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
     bridge?.getServer().then(value => { setOrigin(value ?? ''); setConfiguration(!value) })
       .catch(failure => { setError(failure.message); setOrigin(''); setConfiguration(true) })
     bridge?.getMediaFolder?.().then(setMediaFolder).catch(() => {})
+    bridge?.getAppInfo?.().then(setAppInfo).catch(() => {})
     const change = () => setPath(location.hash.slice(2).split('/'))
     window.addEventListener('hashchange', change)
     return () => window.removeEventListener('hashchange', change)
@@ -224,7 +248,8 @@ export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
     await run(async () => {
       const route = kind === 'create' ? 'projects' : 'projects/' + item.id + '/' + kind
       const body = kind === 'purge' ? { confirm: true, archivedAt: item.archived_at } : title === undefined ? undefined : { title }
-      const result = await http(route, { method: 'POST', body })
+      const submit = () => http(route, { method: 'POST', body })
+      const result = kind === 'trash' ? await archiveWithReadback(submit, () => http('state'), item.id) : await submit()
       if (kind === 'purge' && (result?.purged !== true || result.id !== item.id)) throw new Error('Сервер не подтвердил удаление проекта.')
       stateGeneration.current++
       setData(current => {
@@ -430,12 +455,13 @@ export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
           onClick={() => run(async () => setMediaFolder(await bridge.pickMediaFolder()))}>Изменить общую папку медиа</button>
       </div>}
       {bridge && !configuration && <button className="text-button" onClick={() => setConfiguration(true)}>Изменить адрес студии</button>}
+      <AboutStudio appInfo={appInfo} />
     </div>
   </div>
 
   return <div className="app-shell">
     <Sidebar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync}
-      query={query} setQuery={setQuery} busy={busy} bridge={bridge}
+      query={query} setQuery={setQuery} busy={busy} bridge={bridge} appInfo={appInfo}
       onCreate={() => showProjectDialog('create')} onSettings={() => setConfiguration(true)}
       onSignOut={() => { bridge?.signOut().catch(() => {}); setLogin(null) }} />
     <main>
@@ -446,7 +472,8 @@ export function Studio({ request = globalThis.fetch, diagnostics } = {}) {
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
       </section> : view === 'diagnostics' && data.diagnosticsEnabled ?
-        <DiagnosticCenter projects={data.projects} workers={data.workers} request={http}
+        <DiagnosticCenter projects={data.projects} trash={trash} workers={data.workers} request={http}
+          appInfo={appInfo} webBuild={bridge ? undefined : webBuild} apiBuild={data.apiBuild} expectedEngineRelease={data.expectedEngineRelease}
           localSnapshot={bridge?.diagnosticSnapshot ?? diagnostics?.snapshot} localComponent={bridge ? 'desktop' : 'web'} /> :
         view === 'trash' ? <section className="trash-view">
         <h1>Корзина</h1>

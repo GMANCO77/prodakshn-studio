@@ -16,6 +16,7 @@ import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.mjs'
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
+import { buildHeader, diagnosticBuildId, networkFailure, requestFields, StudioTransportError, traceHeader } from './observability/request.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
@@ -33,19 +34,34 @@ function record(level, event, fields = {}) {
 
 async function studioFetch(path, init) {
   const started = performance.now()
+  const traceId = randomUUID()
+  const fields = requestFields(path, init.method)
+  const collect = !path.startsWith('diagnostics/')
+  const duration = () => Math.round(performance.now() - started)
   try {
-    const response = await fetch(settings.server + '/api/v1/' + path, init)
-    if (!response.ok && response.status !== 401) record('WARN', 'request.rejected', {
-      duration_ms: Math.round(performance.now() - started),
-      attributes: { http_status: response.status }
+    const response = await fetch(settings.server + '/api/v1/' + path, {
+      ...init, headers: { ...init.headers, [traceHeader]: traceId }
     })
-    return response
+    const data = await response.json().catch(error => {
+      if (error.name === 'SyntaxError') return {}
+      throw error
+    })
+    const apiBuild = diagnosticBuildId(response.headers.get(buildHeader))
+    if (collect && (init.method === 'POST' || (!response.ok && response.status !== 401))) {
+      record(response.ok ? 'INFO' : 'WARN', 'request.completed', {
+        ...fields, trace_id: traceId, duration_ms: duration(),
+        attributes: { ...fields.attributes, http_status: response.status, build_id: apiBuild }
+      })
+    }
+    return { response, data, traceId, apiBuild }
   } catch (error) {
-    record('WARN', 'request.failed', {
-      duration_ms: Math.round(performance.now() - started),
-      error: { code: error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK', operation: 'request', retryable: true }
+    const failure = networkFailure(error)
+    if (collect) record('WARN', 'request.failed', {
+      ...fields, trace_id: traceId, duration_ms: duration(),
+      error: { code: failure.code, operation: 'request', retryable: init.method === 'GET' },
+      attributes: { ...fields.attributes, network_reason: failure.reason }
     })
-    throw error
+    throw new StudioTransportError(traceId)
   }
 }
 
@@ -199,6 +215,7 @@ function bind(name, method, operation) {
   })
 }
 bind('get-server', () => settings.server ?? '')
+bind('get-app-info', () => ({ version: app.getVersion(), platform: process.platform, arch: process.arch }))
 bind('set-server', async value => {
   const address = server(value)
   await remember({ server: address })
@@ -240,18 +257,23 @@ bind('request', async (path, options) => {
   if (typeof options.authorization === 'string' && /^Bearer [A-Za-z0-9_.-]{1,4096}$/.test(options.authorization)) {
     headers.authorization = options.authorization
   }
-  const response = await studioFetch(path, {
-    method: options.method, body: options.body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
-  })
-  // Команды Claude Code ходят на сервер от имени того, кто вошёл в окно: UI опрашивает state раз в 5 с.
-  signIn.observe(response.status, headers.authorization)
-  return { status: response.status, ok: response.ok, data: await response.json().catch(() => ({})) }
+  try {
+    const { response, data, traceId, apiBuild } = await studioFetch(path, {
+      method: options.method, body: options.body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
+    })
+    // Команды Claude Code используют авторизацию окна, которое опрашивает state.
+    signIn.observe(response.status, headers.authorization)
+    return { status: response.status, ok: response.ok, data, traceId, apiBuild }
+  } catch (error) {
+    if (!(error instanceof StudioTransportError)) throw error
+    return { transportFailure: true, traceId: error.traceId }
+  }
 })
 const signIn = createSignIn()
 async function studioApi(path, init = {}) {
   const signedIn = signIn.header()
   if (!signedIn || !settings.server) throw new NotSignedIn()
-  const response = await studioFetch(path, {
+  const { response, data } = await studioFetch(path, {
     method: init.method ?? 'GET', headers: { 'content-type': 'application/json', authorization: signedIn },
     body: init.body === undefined ? undefined : JSON.stringify(init.body), redirect: 'error', signal: AbortSignal.timeout(30_000)
   })
@@ -259,7 +281,6 @@ async function studioApi(path, init = {}) {
     signIn.observe(401)
     throw new NotSignedIn()
   }
-  const data = await response.json().catch(() => ({}))
   if (!response.ok) throw new CommandError(typeof data.error === 'string' ? data.error : 'Студия не ответила.')
   return data
 }

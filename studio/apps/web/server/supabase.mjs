@@ -1,9 +1,19 @@
 import { createHash } from 'node:crypto'
 import { StudioError } from '../../../packages/contracts/revision.mjs'
+import { networkFailure } from '../../../packages/observability/request.mjs'
 
 const bucket = 'studio-previews'
 
-export function supabase(env = process.env, request = fetch) {
+function dependencyFor(path) {
+  if (path.startsWith('/rest/v1/rpc/')) return 'supabase.rpc'
+  if (path.startsWith('/storage/')) return 'supabase.storage'
+  if (path.startsWith('/auth/')) return 'supabase.auth'
+  if (path.startsWith('/rest/v1/studio_members?')) return 'supabase.membership'
+  if (path.startsWith('/rest/v1/studio_workers?')) return 'supabase.worker'
+  return 'supabase.other'
+}
+
+export function supabase(env = process.env, request = fetch, observe = () => {}) {
   const base = env.SUPABASE_URL?.replace(/\/$/, '')
   const admin = env.SUPABASE_SERVICE_ROLE_KEY
   const anon = env.SUPABASE_ANON_KEY
@@ -12,12 +22,27 @@ export function supabase(env = process.env, request = fetch) {
   }
   async function call(path, { method = 'GET', data, key = admin, token = key } = {}) {
     configuration()
-    const response = await request(base + path, {
-      method, headers: { apikey: key, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
-      body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(12000)
-    })
-    const payload = await response.json().catch(() => null)
-    return { response, payload }
+    const started = performance.now()
+    const dependency = dependencyFor(path)
+    let status
+    let failure
+    try {
+      const response = await request(base + path, {
+        method, headers: { apikey: key, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+        body: data === undefined ? undefined : JSON.stringify(data), signal: AbortSignal.timeout(12000)
+      })
+      status = response.status
+      const payload = await response.json().catch(error => {
+        if (error.name !== 'SyntaxError') failure = networkFailure(error)
+        return null
+      })
+      return { response, payload }
+    } catch (error) {
+      failure = networkFailure(error)
+      throw error
+    } finally {
+      try { observe({ dependency, status, failure, durationMs: Math.round(performance.now() - started) }) } catch {}
+    }
   }
   const denied = () => new StudioError(403, 'Доступ к студии не выдан.')
   const session = payload => ({ accessToken: payload.access_token, refreshToken: payload.refresh_token })

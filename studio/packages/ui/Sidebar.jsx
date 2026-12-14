@@ -1,10 +1,11 @@
 import { filterProjects, projectStatus } from './model.mjs'
 import { Brand, catalogHref, icon, icons, onlineWorkers } from './parts.jsx'
+import { AboutStudio } from './AboutStudio.jsx'
 
 const labOrigin = 'https://library.example.invalid'
 
 // current: { view: 'home' | 'project' | 'trash' | 'presets', projectId, revisionId }
-export function Sidebar({ data, current, sync, query, setQuery, busy, onCreate, onSettings, onSignOut, bridge }) {
+export function Sidebar({ data, current, sync, query, setQuery, busy, onCreate, onSettings, onSignOut, bridge, appInfo }) {
   const projects = filterProjects(data.projects, data, 'all', query)
   const trashCount = (data.trash ?? []).length
   const worker = onlineWorkers(data.workers)[0]
@@ -58,6 +59,7 @@ export function Sidebar({ data, current, sync, query, setQuery, busy, onCreate, 
         {bridge && <button onClick={onSettings}>Настройки</button>}
         <button onClick={onSignOut}>Выйти</button>
       </div>
+      <AboutStudio appInfo={appInfo} />
       <a className="lab" target="_blank" rel="noreferrer" href={labOrigin}>Библиотека Production Lab ↗</a>
     </div>
   </aside>

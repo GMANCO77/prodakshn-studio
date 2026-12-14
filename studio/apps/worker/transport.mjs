@@ -1,12 +1,14 @@
 import { createReadStream } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { elapsed } from './diagnostics/logger.mjs'
+import { networkFailure, requestFields, traceHeader } from '../../packages/observability/request.mjs'
 
 function httpError(message, status) {
   return Object.assign(new Error(message), { code: 'HTTP_ERROR', status })
 }
 
 export function createTransport(config, log, fetcher = fetch) {
-  async function measured(operation, context, timeoutMs, run, { quiet = false, retryDelayMs } = {}) {
+  async function measured(operation, context, timeoutMs, run, { quiet = false, retryDelayMs, requestAttributes } = {}) {
     const start = performance.now()
     let status
     const send = async (url, options) => {
@@ -16,16 +18,18 @@ export function createTransport(config, log, fetcher = fetch) {
     }
     try {
       const value = await run(send)
-      log.emit(quiet ? 'TRACE' : 'DEBUG', 'api.request.completed', {
-        context, durationMs: elapsed(start), attributes: { operation, http_status: status, timeout_ms: timeoutMs }
+      log.emit(quiet ? 'TRACE' : 'INFO', 'api.request.completed', {
+        context, durationMs: elapsed(start), attributes: { ...requestAttributes, operation, http_status: status, timeout_ms: timeoutMs }
       })
       return value
     } catch (error) {
-      const timedOut = error.name === 'TimeoutError' || /TIMEOUT|TIMEDOUT/.test(error.code ?? error.cause?.code ?? '')
+      const failure = error.code !== 'HTTP_ERROR' ? networkFailure(error) : undefined
+      const timedOut = failure?.code === 'TIMEOUT'
       log.emit('WARN', 'api.request.failed', {
         context, durationMs: elapsed(start), error,
         retryable: retryDelayMs !== undefined || timedOut || status === 408 || status === 429 || status >= 500,
-        attributes: { operation, http_status: status, timeout_ms: timeoutMs, timed_out: timedOut, retry_delay_ms: retryDelayMs }
+        attributes: { ...requestAttributes, operation, http_status: status, timeout_ms: timeoutMs,
+          timed_out: timedOut, retry_delay_ms: retryDelayMs, network_reason: failure?.reason }
       })
       throw error
     }
@@ -34,16 +38,23 @@ export function createTransport(config, log, fetcher = fetch) {
   function request(path, body, context) {
     const operation = path.split('/').at(-1)
     const timeoutMs = 12_000
-    return measured(operation, context, timeoutMs, async send => {
-      const response = await send(config.origin + '/api/v1/worker/jobs/' + path, {
-        method: 'POST', headers: { authorization: 'Bearer ' + config.token, 'content-type': 'application/json' },
+    const route = 'worker/jobs/' + path
+    const traceId = randomUUID()
+    const fields = requestFields(route, 'POST')
+    return measured(operation, { ...(fields.job_id ? { job_id: fields.job_id } : {}), ...context, trace_id: traceId }, timeoutMs, async send => {
+      const response = await send(config.origin + '/api/v1/' + route, {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + config.token, 'content-type': 'application/json', [traceHeader]: traceId },
         body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs)
       })
-      const data = await response.json().catch(() => ({}))
+      const data = await response.json().catch(error => {
+        if (error.name === 'SyntaxError') return {}
+        throw error
+      })
       if (response.ok) return data
       throw httpError(data.error ?? 'HTTP ' + response.status, response.status)
     }, { quiet: operation === 'claim' || operation === 'heartbeat' || body.result === 'checking',
-      retryDelayMs: operation === 'claim' ? 10_000 : undefined })
+      retryDelayMs: operation === 'claim' ? 10_000 : undefined, requestAttributes: fields.attributes })
   }
 
   function uploadFile(operation, context, url, file, size, signal, headers = {}) {

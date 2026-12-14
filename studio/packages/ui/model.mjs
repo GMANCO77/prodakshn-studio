@@ -1,6 +1,7 @@
 import { findPreset } from '../contracts/presets.mjs'
 import { findTechnique } from '../contracts/style-techniques.mjs'
 import { timelineDurationMs } from '../contracts/revision.mjs'
+import { StudioTransportError } from '../observability/request.mjs'
 
 export const stages = { queued: 'В очереди', preparing: 'Подготовка', rendering: 'Рендер', uploading: 'Загрузка',
   running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' }
@@ -155,3 +156,20 @@ export function hotkey({ key, shiftKey, ctrlKey, metaKey, altKey, targetTag, edi
   if (['m', 'M', 'ь', 'Ь'].includes(key)) return { type: 'mute' }
   return null
 }
+export async function archiveWithReadback(archive, readState, projectId) {
+  try {
+    const item = await archive()
+    if (item?.id === projectId && item.archived_at) return item
+    throw new StudioTransportError(undefined, 'Studio не получила подтверждение переноса.')
+  } catch (error) {
+    if (!(error instanceof StudioTransportError)) throw error
+    const state = await readState().catch(() => null)
+    const archived = state?.trash?.find(item => item.id === projectId)
+    if (archived) return archived
+    if (state?.projects?.some(item => item.id === projectId)) {
+      throw new StudioTransportError(error.traceId, 'Проект по-прежнему активен. Можно повторить перенос.')
+    }
+    throw new StudioTransportError(error.traceId, 'Не удалось проверить результат переноса. После восстановления связи проверь корзину.')
+  }
+}
+

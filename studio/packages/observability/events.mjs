@@ -1,5 +1,6 @@
 import { diagnosticEnvelope, diagnosticSchemaVersion } from '../contracts/diagnostic-event.mjs'
 import { workerAttributes, workerErrorCode } from './worker-fields.mjs'
+import { copyRequestAttributes } from './request.mjs'
 
 const platforms = ['win32', 'darwin', 'linux', 'browser']
 const stages = ['preparing', 'rendering', 'uploading', 'copying', 'checking', 'syncing', 'starting']
@@ -36,6 +37,7 @@ function safeAttributes(input, isWorker) {
   for (const key of counts) {
     if (Number.isSafeInteger(input[key]) && input[key] >= 0) result[key] = input[key]
   }
+  copyRequestAttributes(input, result)
   if (isWorker) Object.assign(result, workerAttributes(input))
   return result
 }
