@@ -168,11 +168,13 @@ test('CLI writes a portable v1 package for a synthetic 12 s three-shot clip', { 
   const area = await temporary(t)
   const file = join(area, 'Тест & склейки.MP4')
   const output = join(area, 'пакет %06d & пробел')
+  const unwantedLog = join(area, 'ffprobe.log')
   sceneClip(file)
-  const result = runCli(['--input', file, '--out', output])
+  const result = runCli(['--input', file, '--out', output], { FFREPORT: 'file=' + unwantedLog + ':level=32' })
   assert.equal(result.status, 0, result.stderr)
   assert.equal(result.stdout, '')
   assert.equal(result.stderr, '')
+  await assert.rejects(stat(unwantedLog), { code: 'ENOENT' })
   const report = await verifyBundle(output)
   assert.deepEqual(report.media, goodReport().media)
   assert.equal(report.cutCandidatesMs.length, 2)
@@ -252,6 +254,27 @@ test('metadata alone matches the synthetic fixture with no output files', { skip
   assert.deepEqual(await readdir(area), ['fixture.mp4'])
 })
 
+test('the JS API refuses FFprobe file logging without changing its caller environment', async t => {
+  const area = await temporary(t)
+  const input = join(area, 'clip.mp4')
+  const log = join(area, 'ffprobe.log')
+  const moduleUrl = new URL('./index.mjs', import.meta.url).href
+  await writeFile(input, 'test input')
+  const script = [
+    'import assert from "node:assert/strict"',
+    'import { readReferenceMediaMetadata } from ' + JSON.stringify(moduleUrl),
+    'const setting = process.env.FFREPORT',
+    'await assert.rejects(readReferenceMediaMetadata(process.argv[1]), { code: "FFREPORT_NOT_ALLOWED" })',
+    'assert.equal(process.env.FFREPORT, setting)',
+  ].join('\n')
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script, '--', input], {
+    env: { ...process.env, FFREPORT: 'file=' + log }, encoding: 'utf8', timeout: 5000,
+  })
+  assert.ifError(result.error)
+  assert.equal(result.status, 0, result.stderr)
+  await assert.rejects(stat(log), { code: 'ENOENT' })
+})
+
 test('enforces exact input size and duration limits before rendering', async t => {
   const area = await temporary(t)
   const file = join(area, 'sparse.mp4')
@@ -320,6 +343,10 @@ test('rejects playlists, non-MP4 containers, damage and audio-only input', { ski
   const namedMp4 = join(area, 'mislabeled.mp4')
   build(namedMp4, ['-f', 'lavfi', '-i', 'color=black:size=16x16:rate=1:duration=1', '-c:v', 'mpeg4', '-f', 'matroska'])
   await assert.rejects(readReferenceMediaMetadata(namedMp4), { code: 'MP4_REQUIRED' })
+
+  const quickTime = join(area, 'quicktime.mp4')
+  build(quickTime, ['-f', 'lavfi', '-i', 'color=black:size=16x16:rate=1:duration=1', '-c:v', 'mpeg4', '-f', 'mov'])
+  assertCliFailure(runCli(['--input', quickTime, '--out', output]), 'MP4_REQUIRED')
 
   const broken = join(area, 'private-broken.mp4')
   await writeFile(broken, 'synthetic damage')
@@ -442,6 +469,28 @@ test('a damaged video packet prevents publishing a package even with valid metad
 
   assert.equal((await readReferenceMediaMetadata(file)).media.durationMs, 4000)
   assertCliFailure(runCli(['--input', file, '--out', output]), 'FFMPEG_FAILED')
+  await assert.rejects(stat(output), { code: 'ENOENT' })
+})
+
+test('a JPEG with a frame header but no image data leaves no package', { skip: requiredTools }, async t => {
+  const area = await temporary(t)
+  const source = join(area, 'clip.mp4')
+  const output = join(area, 'out')
+  build(source, ['-f', 'lavfi', '-i', 'color=blue:size=64x48:rate=25:duration=0.2', '-c:v', 'mpeg4'])
+  const ffmpegPath = await mockExecutable(area, [
+    'const args = process.argv.slice(2)',
+    'if (args.includes("-pattern_type")) {',
+    '  process.exit(require("node:child_process").spawnSync("ffmpeg", args, { stdio: "inherit" }).status)',
+    '}',
+    'if (!args.some(arg => arg.includes("scdet="))) {',
+    '  const headerOnly = Buffer.from("ffd8ffc0000b080004000403011100ffd9", "hex")',
+    '  require("node:fs").writeFileSync("000000.jpg", headerOnly)',
+    '}',
+  ].join('\n'))
+
+  const result = runCli(['--input', source, '--out', output], { REFERENCE_MEDIA_FFMPEG_PATH: ffmpegPath })
+  assertCliFailure(result, 'INVALID_FRAME')
+  assert.equal(result.stderr, 'INVALID_FRAME\n')
   await assert.rejects(stat(output), { code: 'ENOENT' })
 })
 

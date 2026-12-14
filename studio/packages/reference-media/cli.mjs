@@ -21,6 +21,8 @@ function toolPath(name) {
 
 const controller = new AbortController()
 const abort = () => controller.abort()
+// FFprobe inherits the CLI environment and FFREPORT can log its full command.
+delete process.env.FFREPORT
 process.once('SIGINT', abort)
 process.once('SIGTERM', abort)
 

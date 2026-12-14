@@ -4,6 +4,8 @@ import { limits, ReferenceMediaError } from './report.mjs'
 const outputLimit = 2 * 1024 ** 2
 const cutTimeoutMs = 60_000
 const frameTimeoutMs = 90_000
+const verifyTimeoutMs = 15_000
+const decodeArgs = ['-hide_banner', '-nostdin', '-nostats', '-loglevel', 'error', '-xerror']
 const launchErrors = {
   ENOENT: 'FFMPEG_NOT_FOUND',
   ENOTDIR: 'FFMPEG_NOT_FOUND',
@@ -62,7 +64,7 @@ export function runFFmpeg(executable, args, { cwd, timeoutMs, signal }) {
 
 function inputArgs(input, streamIndex) {
   return [
-    '-hide_banner', '-nostdin', '-nostats', '-loglevel', 'error', '-xerror', '-n', '-filter_threads', '1',
+    ...decodeArgs, '-n', '-filter_threads', '1',
     '-protocol_whitelist', 'file', '-format_whitelist', 'mov', '-enable_drefs', '0',
     '-threads', '2', '-i', input, '-map', '0:' + streamIndex, '-an', '-sn', '-dn',
   ]
@@ -132,4 +134,20 @@ export function extractFrames({ executable, input, streamIndex, durationMs, targ
     '-threads', '1', '-c:v', 'mjpeg', '-q:v', '4', '-frames:v', String(limits.frames),
     '-f', 'image2', '-frame_pts', '1', '%06d.jpg',
   ], { cwd, timeoutMs: frameTimeoutMs, signal })
+}
+
+export async function verifyFrames({ executable, cwd, frames, signal }) {
+  const inputs = frames.flatMap(({ path }) => [
+    '-protocol_whitelist', 'file', '-threads', '1', '-err_detect', 'explode',
+    '-f', 'image2', '-pattern_type', 'none', '-c:v', 'mjpeg', '-i', path,
+  ])
+  const streams = frames.flatMap((_, index) => ['-map', index + ':v:0'])
+  try {
+    await runFFmpeg(executable, [
+      ...decodeArgs, '-abort_on', 'empty_output_stream', ...inputs, ...streams, '-f', 'null', '-',
+    ], { cwd, timeoutMs: verifyTimeoutMs, signal })
+  } catch (error) {
+    if (error.code === 'FFMPEG_FAILED') throw new ReferenceMediaError('INVALID_FRAME')
+    throw error
+  }
 }

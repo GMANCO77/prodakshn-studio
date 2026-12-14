@@ -1,7 +1,7 @@
-import { lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { MediaProbeError, probeMedia } from '../media-probe/probe.mjs'
-import { assertNotAborted, detectCuts, extractFrames, sampleTargets } from './ffmpeg.mjs'
+import { assertNotAborted, detectCuts, extractFrames, sampleTargets, verifyFrames } from './ffmpeg.mjs'
 import { encodeReport, frameFilename, limits, ReferenceMediaError, warningCode } from './report.mjs'
 
 export { ReferenceMediaError, validateReport } from './report.mjs'
@@ -31,7 +31,37 @@ async function resolveInput(inputPath) {
   return { input, initial }
 }
 
-async function mediaInfo(input, ffprobePath, signal) {
+async function rejectQuickTime(input, sizeBytes, signal) {
+  const file = await open(input, 'r').catch(() => { throw new ReferenceMediaError('INPUT_UNAVAILABLE') })
+  try {
+    const header = Buffer.alloc(20)
+    let offset = 0
+    while (offset < sizeBytes) {
+      assertNotAborted(signal)
+      const { bytesRead } = await file.read(header, 0, header.length, offset)
+      if (bytesRead < 8) return
+      const type = header.toString('latin1', 4, 8)
+      const size32 = header.readUInt32BE(0)
+      const headerSize = size32 === 1 ? 16 : 8
+      if (bytesRead < headerSize) return
+      const size = headerSize === 16 ? Number(header.readBigUInt64BE(8)) : size32
+      if (size < headerSize || size > sizeBytes - offset) return
+      // FFprobe uses one demuxer name for MP4 and QuickTime.
+      if (type === 'ftyp') {
+        if (size >= headerSize + 8 && bytesRead >= headerSize + 4 &&
+            header.toString('latin1', headerSize, headerSize + 4) === 'qt  ') throw new ReferenceMediaError('MP4_REQUIRED')
+        return
+      }
+      if (type !== 'free' && type !== 'skip' && type !== 'wide') return
+      offset += size
+    }
+  } finally {
+    await file.close()
+  }
+}
+
+async function mediaInfo(input, { ffprobePath, signal, sizeBytes }) {
+  if (process.env.FFREPORT !== undefined) throw new ReferenceMediaError('FFREPORT_NOT_ALLOWED')
   let probe
   try {
     probe = await probeMedia(input, { ffprobePath, signal })
@@ -42,6 +72,7 @@ async function mediaInfo(input, ffprobePath, signal) {
   }
 
   if (!probe.containerFormat?.split(',').includes('mp4')) throw new ReferenceMediaError('MP4_REQUIRED')
+  await rejectQuickTime(input, sizeBytes, signal)
   const { durationMs, durationExactSeconds: exact, videoStreamIndex, displayWidth, displayHeight, frameRate, hasAudio } = probe
   if (durationMs > limits.durationMs ||
       (durationMs === limits.durationMs && BigInt(exact.numerator) * 1000n > BigInt(exact.denominator) * BigInt(limits.durationMs))) {
@@ -67,7 +98,7 @@ function validateOptions(options) {
 async function probeInput(inputPath, { ffprobePath, signal }) {
   assertNotAborted(signal)
   const { input, initial } = await resolveInput(inputPath)
-  return { input, initial, ...await mediaInfo(input, ffprobePath, signal) }
+  return { input, initial, ...await mediaInfo(input, { ffprobePath, signal, sizeBytes: initial.size }) }
 }
 
 async function assertInputUnchanged(input, initial) {
@@ -158,6 +189,7 @@ export async function analyzeReferenceMedia(inputPath, outPath, options = {}) {
     const cuts = await detectCuts(parameters)
     await extractFrames({ ...parameters, targets: sampleTargets(media.durationMs, cuts.cutCandidatesMs), cwd: framesDir })
     const frames = await inspectFrames(framesDir, media.durationMs, signal)
+    await verifyFrames({ executable, cwd: output, frames, signal })
     await assertInputUnchanged(input, initial)
     const report = {
       schemaVersion: 1, media, frames, cutCandidatesMs: cuts.cutCandidatesMs,
