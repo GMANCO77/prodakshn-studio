@@ -10,15 +10,19 @@ export async function analyzeWorkshopVideo(filename, { packaged, resources, ffmp
   const ffprobePath = packaged
     ? join(resources, 'ffprobe', process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe')
     : process.env.STUDIO_FFPROBE_PATH
+  const ffmpeg = packaged
+    ? join(resources, 'ffprobe', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg')
+    : ffmpegPath
   const scratch = await mkdtemp(join(tmpdir(), 'studio-workshop-video-'))
   try {
     const output = join(scratch, 'bundle')
-    await analyzeReferenceMedia(filename, output, { ffprobePath, ffmpegPath, signal })
+    await analyzeReferenceMedia(filename, output, { ffprobePath, ffmpegPath: ffmpeg, signal })
     return await readWorkshopPackage(join(output, 'report.json'), decodeJpeg)
   } catch (error) {
     if (signal.aborted) return null
     if (['FFMPEG_NOT_FOUND', 'FFMPEG_NOT_EXECUTABLE'].includes(error.code)) {
-      throw new Error('FFmpeg недоступен. Настрой путь к установленному FFmpeg или открой готовый пакет.')
+      throw new Error(packaged ? 'В сборке Studio отсутствует FFmpeg. Переустанови Studio или открой готовый пакет.'
+        : 'FFmpeg недоступен. Настрой путь к установленному FFmpeg или открой готовый пакет.')
     }
     if (['INPUT_TOO_LARGE', 'DURATION_TOO_LONG'].includes(error.code)) throw new Error('Выбери MP4 до 5 минут и до 250 МиБ.')
     throw new Error('Не удалось разобрать MP4. Проверь, что он читается и открывается локально.')

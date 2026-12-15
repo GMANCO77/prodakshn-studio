@@ -1,8 +1,9 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { constants } from 'node:fs'
+import { access, lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { contractsBase } from './contracts.mjs'
 
 const { validateWorkshopAnalysis, workshopMarkdown, workshopPrompt } = await import(new URL('workshop.mjs', contractsBase).href)
@@ -152,11 +153,27 @@ const analysisSchema = {
   },
 }
 
-export async function requestWorkshopAnalysis(reference, { executable, signal }) {
+async function resolveClaude() {
+  const override = process.env.STUDIO_CLAUDE_PATH
+  if (override) {
+    if (!isAbsolute(override) || /^[\\/]{2}/.test(override)) throw new Error('Укажи абсолютный локальный путь к Claude Code.')
+    return override
+  }
+  const win = process.platform === 'win32'
+  const native = join(homedir(), '.local', 'bin', win ? 'claude.exe' : 'claude')
+  const locations = win ? [native] : [native, '/opt/homebrew/bin/claude', '/usr/local/bin/claude']
+  for (const location of locations) {
+    if (await access(location, constants.X_OK).then(() => true, () => false)) return location
+  }
+  return win ? 'claude.exe' : 'claude'
+}
+
+export async function requestWorkshopAnalysis(reference, { signal }) {
   const frameBytes = reference.frames.reduce((total, frame) => total + frame.jpeg.length, 0)
   if (frameBytes > 5 * 1024 ** 2) throw new Error('Кадры превышают лимит запроса к ИИ. Используй ручной разбор.')
   const cwd = await mkdtemp(join(tmpdir(), 'studio-workshop-claude-'))
   try {
+    const executable = await resolveClaude()
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
       !/^(ANTHROPIC_|CLAUDE_CODE_USE_|CLAUDE_CODE_OAUTH_TOKEN$|HTTP_PROXY$|HTTPS_PROXY$|ALL_PROXY$)/i.test(name)))
     const run = (args, input) => new Promise((resolve, reject) => {
@@ -165,7 +182,11 @@ export async function requestWorkshopAnalysis(reference, { executable, signal })
       child.stdin.on('error', () => {})
       child.stdin.end(input)
     })
-    const auth = JSON.parse(await run(['auth', 'status']).catch(() => '{}'))
+    const auth = await run(['auth', 'status']).then(JSON.parse).catch(error => {
+      if (error.code === 'ENOENT') throw new Error('Claude Code не найден. Установи его и перезапусти Studio.')
+      return {}
+    })
+    if (signal.aborted) return null
     if (!auth.loggedIn || auth.apiProvider !== 'firstParty') throw new Error('Для автоматического разбора войди в Claude Code с аккаунтом Anthropic.')
     const brief = workshopPrompt(reference) + '\nТехнические данные: ' +
       JSON.stringify({ media: reference.media, cutCandidatesMs: reference.cutCandidatesMs }) +

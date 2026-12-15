@@ -68,4 +68,6 @@ if ($env:STUDIO_TEST_PACKAGED_PROBE -eq '1') {
     $env:STUDIO_TEST_DESKTOP_EXECUTABLE = $installed
     node tests/packaged-startup.mjs
     if ($LASTEXITCODE -ne 0) { throw 'Installed Studio integration test failed' }
+    node tests/installed-workshop.mjs (Join-Path (Split-Path -Parent $installed) 'resources')
+    if ($LASTEXITCODE -ne 0) { throw 'Installed Workshop could not analyze an MP4 with its bundled tools' }
 }

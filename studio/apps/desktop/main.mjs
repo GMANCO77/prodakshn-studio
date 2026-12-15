@@ -261,7 +261,8 @@ bind('workshop-video', async () => {
   workshopVideo = controller
   try {
     const reference = await analyzeWorkshopVideo(filePaths[0], {
-      packaged: app.isPackaged, resources: process.resourcesPath, ffmpegPath: process.env.STUDIO_WORKSHOP_FFMPEG_PATH,
+      packaged: app.isPackaged, resources: process.resourcesPath,
+      ffmpegPath: app.isPackaged ? undefined : process.env.STUDIO_WORKSHOP_FFMPEG_PATH,
       decodeJpeg: decodeWorkshopJpeg, signal: controller.signal,
     })
     if (!reference || controller.signal.aborted) return null
@@ -323,8 +324,7 @@ bind('workshop-claude', async id => {
   const controller = new AbortController()
   current.claude = controller
   try {
-    const executable = process.platform === 'win32' ? 'claude.exe' : process.env.STUDIO_CLAUDE_PATH || 'claude'
-    const observations = await requestWorkshopAnalysis(current.reference, { executable, signal: controller.signal })
+    const observations = await requestWorkshopAnalysis(current.reference, { signal: controller.signal })
     if (!observations || workshop !== current) return null
     current.observations = observations
     return observations

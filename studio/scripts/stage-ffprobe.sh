@@ -9,6 +9,7 @@ signer=$(node -p "require('./ffprobe-lock.json').signer")
 recipe="$PWD"
 destination=${1:?Give the absolute path to a new ffprobe directory}
 binary=ffprobe
+converter=ffmpeg
 platform_flags=()
 case "$(uname -s):$(uname -m)" in
   Darwin:arm64)
@@ -21,6 +22,7 @@ case "$(uname -s):$(uname -m)" in
     platform=win32-x64
     compiler=gcc
     binary=ffprobe.exe
+    converter=ffmpeg.exe
     destination=$(cygpath -u "$destination")
     platform_flags=(--disable-pthreads --extra-ldflags=-static)
     ;;
@@ -52,41 +54,46 @@ awk -v signer="$signer" '$1 == "[GNUPG:]" && $2 == "VALIDSIG" && $3 == signer { 
 tar -xf "$archive"
 cd "ffmpeg-$version"
 
-# Build one standalone executable using the upstream LGPL configuration and no optional external libraries.
-./configure --cc="$compiler" --disable-autodetect --disable-network --disable-doc --disable-programs --enable-ffprobe \
+# Build standalone executables using the upstream LGPL configuration and no optional external libraries.
+./configure --cc="$compiler" --disable-autodetect --disable-network --disable-doc --disable-programs --enable-ffprobe --enable-ffmpeg \
   --disable-avdevice --disable-x86asm --enable-static --disable-shared "${platform_flags[@]}"
 make -j "${STUDIO_FFPROBE_BUILD_JOBS:-3}" > "$work/build.log" 2>&1 || { tail -n 80 "$work/build.log"; exit 1; }
-./"$binary" -L > "$work/license.txt" 2>&1
-grep -qi 'Lesser General Public License' "$work/license.txt"
-if [[ "$platform" == win32-x64 ]]; then
-  objdump -f "$binary" | grep -q 'i386:x86-64'
-  objdump -p "$binary" | awk '/DLL Name:/ { print $3 }' > "$work/dependencies.txt"
-  if grep -Eiq '^(lib|msys-)' "$work/dependencies.txt"; then
-    cat "$work/dependencies.txt" >&2
-    exit 1
+for tool in "$binary" "$converter"; do
+  ./"$tool" -L > "$work/$tool-license.txt" 2>&1
+  grep -qi 'Lesser General Public License' "$work/$tool-license.txt"
+  if [[ "$platform" == win32-x64 ]]; then
+    objdump -f "$tool" > "$work/architecture.txt"
+    grep -q 'i386:x86-64' "$work/architecture.txt"
+    objdump -p "$tool" | awk '/DLL Name:/ { print $3 }' > "$work/$tool-dependencies.txt"
+    if grep -Eiq '^(lib|msys-)' "$work/$tool-dependencies.txt"; then
+      cat "$work/$tool-dependencies.txt" >&2
+      exit 1
+    fi
+  else
+    [[ "$(lipo -archs "$tool")" == arm64 ]]
+    otool -L "$tool" | tail -n +2 | awk '{ print $1 }' > "$work/$tool-dependencies.txt"
+    if grep -Ev '^(/usr/lib/|/System/Library/)' "$work/$tool-dependencies.txt"; then exit 1; fi
   fi
-else
-  [[ "$(lipo -archs "$binary")" == arm64 ]]
-  otool -L "$binary" | tail -n +2 | awk '{ print $1 }' > "$work/dependencies.txt"
-  if grep -Ev '^(/usr/lib/|/System/Library/)' "$work/dependencies.txt"; then exit 1; fi
-fi
+done
 
 mkdir -p "$destination/source"
-cp "$binary" "$destination/"
+cp "$binary" "$converter" "$destination/"
 cp COPYING.LGPLv2.1 "$destination/"
 cp "$work/$archive" "$work/$archive.asc" "$work/signing-key.asc" "$destination/source/"
 cp "$recipe/stage-ffprobe.sh" "$recipe/ffprobe-lock.json" "$destination/source/"
-cp "$work/dependencies.txt" "$destination/"
+cp "$work/$binary-dependencies.txt" "$work/$converter-dependencies.txt" "$destination/"
 {
-  printf 'FFprobe %s from the FFmpeg project\nhttps://ffmpeg.org/\n' "$version"
+  printf 'FFmpeg and FFprobe %s from the FFmpeg project\nhttps://ffmpeg.org/\n' "$version"
   printf 'Copyright the FFmpeg developers. Licensed under LGPL version 2.1 or later.\n'
   printf 'The license is in COPYING.LGPLv2.1. The exact source, signature and build recipe are in source/.\n'
-  printf 'Продакшн Студио invokes FFprobe as a separate executable.\n'
+  printf 'Продакшн Студио invokes FFmpeg and FFprobe as separate executables.\n'
 } > "$destination/NOTICE.txt"
 printf '%s\n' "$platform" > "$destination/target.txt"
-printf '%s  %s\n' "$(hash "$destination/$binary")" "$binary" > "$destination/SHA256SUMS"
+printf '%s  %s\n' "$(hash "$destination/$binary")" "$binary" \
+  "$(hash "$destination/$converter")" "$converter" > "$destination/SHA256SUMS"
 {
   ./"$binary" -version
+  ./"$converter" -version
   "$compiler" --version
   uname -a
   printf 'Runner image: %s %s\n' "${ImageOS:-local}" "${ImageVersion:-}"
