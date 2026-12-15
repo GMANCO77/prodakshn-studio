@@ -43,7 +43,8 @@ function build(output, args) {
 
 function readVideo(filename) {
   return JSON.parse(execFileSync('ffprobe', [
-    '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height,codec_name',
+    '-v', 'error', '-f', 'image2', '-pattern_type', 'none',
+    '-select_streams', 'v:0', '-show_entries', 'stream=width,height,codec_name',
     '-of', 'json', filename,
   ], { timeout: 5000, encoding: 'utf8' })).streams[0]
 }
