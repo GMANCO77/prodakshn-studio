@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
@@ -16,6 +16,7 @@ import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.mjs'
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
+import { exportWorkshopPrompt, exportWorkshopReport, publicWorkshopPackage, readWorkshopAnswer, readWorkshopPackage, requestWorkshopAnalysis } from './workshop.mjs'
 import { buildHeader, diagnosticBuildId, networkFailure, requestFields, StudioTransportError, traceHeader } from './observability/request.mjs'
 
 const run = promisify(execFile)
@@ -220,15 +221,106 @@ bind('set-server', async value => {
   const address = server(value)
   await remember({ server: address })
   signIn.clear()
+  clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
   return address
 })
 bind('sign-out', async () => {
   signIn.clear()
+  clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
   return true
 })
 bind('diagnostic-snapshot', () => diagnostics?.then(log => log.snapshot()).catch(() => []) ?? [])
+let workshop
+let workshopGeneration = 0
+function clearWorkshop() {
+  workshopGeneration++
+  workshop?.claude?.abort()
+  workshop = undefined
+}
+function activeWorkshop(id) {
+  if (!workshop || workshop.reference.referenceId !== id) throw new Error('Открой пакет референса заново.')
+  return workshop
+}
+function decodeWorkshopJpeg(bytes, size) {
+  const image = nativeImage.createFromBuffer(bytes)
+  const decoded = image.getSize()
+  if (decoded.width !== size.width || decoded.height !== size.height) return null
+  return image.toJPEG(88)
+}
+bind('workshop-open', async () => {
+  const { filePaths } = await dialog.showOpenDialog(window, {
+    title: 'Открыть report.json', properties: ['openFile'], filters: [{ name: 'Пакет референса', extensions: ['json'] }]
+  })
+  if (!filePaths[0]) return null
+  const generation = workshopGeneration
+  const reference = await readWorkshopPackage(filePaths[0], decodeWorkshopJpeg).catch(() => {
+    throw new Error('Не удалось открыть пакет. Проверь report.json и папку frames.')
+  })
+  if (generation !== workshopGeneration) return null
+  clearWorkshop()
+  workshop = { reference, observations: null }
+  return publicWorkshopPackage(reference)
+})
+bind('workshop-ai-package', async id => {
+  const { filePaths } = await dialog.showOpenDialog(window, {
+    title: 'Куда сохранить пакет для ИИ', properties: ['openDirectory', 'createDirectory']
+  })
+  if (!filePaths[0]) return false
+  const output = await exportWorkshopPrompt(filePaths[0], activeWorkshop(id).reference).catch(() => {
+    throw new Error('Не удалось сохранить пакет для ИИ.')
+  })
+  await shell.openPath(output).catch(() => {})
+  return true
+})
+bind('workshop-answer', async id => {
+  const { filePaths } = await dialog.showOpenDialog(window, {
+    title: 'Открыть ответ ИИ', properties: ['openFile'], filters: [{ name: 'Ответ ИИ', extensions: ['json'] }]
+  })
+  if (!filePaths[0]) return null
+  const current = activeWorkshop(id)
+  const observations = await readWorkshopAnswer(filePaths[0], current.reference).catch(() => {
+    throw new Error('Ответ имеет неверный формат, не совпадает с референсом или ссылается на неизвестный кадр или элемент.')
+  })
+  if (activeWorkshop(id) !== current) return null
+  current.observations = observations
+  return observations
+})
+bind('workshop-claude', async id => {
+  const current = activeWorkshop(id)
+  if (current.claude) throw new Error('Разбор уже выполняется.')
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question', buttons: ['Отмена', 'Отправить кадры'], defaultId: 0, cancelId: 0,
+    message: 'Отправить кадры референса в Claude Code?',
+    detail: 'Anthropic получит ' + current.reference.frames.length + ' JPEG, таймкоды и чек-лист. Исходный MP4 и звук остаются на компьютере.'
+  })
+  if (response !== 1 || activeWorkshop(id) !== current || current.claude) return null
+  const controller = new AbortController()
+  current.claude = controller
+  try {
+    const executable = process.platform === 'win32' ? 'claude.exe' : process.env.STUDIO_CLAUDE_PATH || 'claude'
+    const observations = await requestWorkshopAnalysis(current.reference, { executable, signal: controller.signal })
+    if (!observations || workshop !== current) return null
+    current.observations = observations
+    return observations
+  } finally {
+    current.claude = undefined
+  }
+})
+bind('workshop-cancel-claude', id => activeWorkshop(id).claude?.abort())
+bind('workshop-export', async id => {
+  const { filePath } = await dialog.showSaveDialog(window, {
+    title: 'Сохранить отчёт', defaultPath: 'reference-analysis.md', filters: [{ name: 'Markdown', extensions: ['md'] }]
+  })
+  if (!filePath) return false
+  const { reference, observations } = activeWorkshop(id)
+  if (!observations) throw new Error('Сначала импортируй ответ ИИ.')
+  await exportWorkshopReport(filePath, reference, observations).catch(() => {
+    throw new Error('Не удалось сохранить отчёт. Выбери новое имя файла.')
+  })
+  return true
+})
 bind('add-source', chooseSource, 'source_import')
 bind('get-media-folder', () => settings.media ?? '')
 bind('pick-media-folder', selectMediaFolder)

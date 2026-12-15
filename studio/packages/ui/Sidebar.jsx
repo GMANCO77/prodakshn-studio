@@ -27,6 +27,7 @@ export function Sidebar({ data, current, sync, query, setQuery, busy, onCreate, 
     <nav aria-label="Разделы" className="sidebar-sections">
       {section('home', '#/', 'Все проекты', icons.grid)}
       {section('presets', catalogHref(current.projectId, current.revisionId), 'Стили и приёмы', icons.film)}
+      {bridge?.workshop && section('workshop', '#/workshop', 'Мастерская стилей', icons.film)}
       {section('trash', '#/trash', 'Корзина', icons.trash,
         trashCount > 0 && <span className="sidebar-count">{trashCount}</span>)}
       {data.diagnosticsEnabled && section('diagnostics', '#/diagnostics', 'Диагностика', icons.diagnostics)}

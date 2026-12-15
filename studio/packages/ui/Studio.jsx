@@ -12,6 +12,7 @@ import { ReviewPanel } from './ReviewPanel.jsx'
 import { Sidebar } from './Sidebar.jsx'
 import { DiagnosticCenter } from './DiagnosticCenter.jsx'
 import { AboutStudio } from './AboutStudio.jsx'
+import { Workshop } from './Workshop.jsx'
 import { buildHeader, diagnosticBuildId, StudioTransportError, traceHeader } from '../observability/request.mjs'
 import { diagnosticTraceId } from '../contracts/diagnostic-event.mjs'
 
@@ -171,7 +172,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   }, [Boolean(session), origin])
 
   // Routes: '' or '#/' — all projects; '#/<id>[/<rev>]' — project; '#/trash'; '#/presets[/<id>[/<rev>]]'.
-  const sections = ['trash', 'presets', 'diagnostics']
+  const sections = bridge?.workshop ? ['trash', 'presets', 'diagnostics', 'workshop'] : ['trash', 'presets', 'diagnostics']
   const route = sections.includes(path[0]) ? path[0] : path[0] ? 'project' : 'home'
   const showingCatalog = route === 'presets'
   const trash = data.trash ?? []
@@ -469,6 +470,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       <div className="live-region" role="status">{message && <p className="notice">{message}</p>}</div>
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} readLibrary={() => http('styles/library')} /> :
+        view === 'workshop' ? <Workshop bridge={bridge.workshop} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
       </section> : view === 'diagnostics' && data.diagnosticsEnabled ?

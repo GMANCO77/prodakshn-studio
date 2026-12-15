@@ -1,0 +1,86 @@
+import { useState } from 'react'
+import { checklist, statuses } from '../contracts/workshop.mjs'
+
+const seconds = value => (value / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 }) + ' с'
+
+export function Workshop({ bridge }) {
+  const [reference, setReference] = useState(null)
+  const [observations, setObservations] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [notice, setNotice] = useState(null)
+  const [error, setError] = useState(null)
+
+  async function run(action) {
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try { await action() } catch (failure) {
+      setError(failure.message.replace(/^Error invoking remote method '[^']+': Error: /, ''))
+    } finally { setBusy(false) }
+  }
+
+  async function open(picker) {
+    const result = await picker()
+    if (result) {
+      setReference(result)
+      setObservations(null)
+    }
+  }
+
+  return <section className="trash-view workshop" aria-busy={busy}>
+    <h1>Мастерская стилей</h1>
+    <div className="workshop-actions">
+      {bridge.analyze && <button type="button" disabled={busy} onClick={() => run(() => open(bridge.analyze))}>Выбрать MP4</button>}
+      <button type="button" disabled={busy} onClick={() => run(() => open(bridge.open))}>Открыть report.json</button>
+    </div>
+    {busy && <p role="status">Обрабатываем запрос…</p>}
+    {error && <p className="notice error" role="alert">{error}</p>}
+    {notice && <p className="notice" role="status">{notice}</p>}
+    {reference && <>
+      <p>{seconds(reference.media.durationMs)} · {reference.media.displayWidth && reference.media.displayHeight
+        ? reference.media.displayWidth + ' × ' + reference.media.displayHeight : 'Размер неизвестен'}
+        {' · '}{reference.media.hasAudio ? 'Есть аудиодорожка' : 'Без звука'}</p>
+      <p>Кандидаты склеек {reference.cutCandidatesMs.length
+        ? reference.cutCandidatesMs.map(seconds).join(', ') : 'не обнаружены'}</p>
+      {reference.warnings.length > 0 && <p className="notice">Предупреждения: {reference.warnings.join(', ')}</p>}
+      <div className="workshop-frames">
+        {reference.frames.map(({ timeMs, image }) => <figure key={timeMs}>
+          <img src={image} alt={'Кадр на ' + seconds(timeMs)} loading="lazy" />
+          <figcaption>{seconds(timeMs)}</figcaption>
+        </figure>)}
+      </div>
+      <h2>Разбор через ИИ</h2>
+      <div className="workshop-actions">
+        <button type="button" disabled={busy} onClick={() => run(async () => {
+          setAnalyzing(true)
+          try {
+            const answer = await bridge.claude(reference.referenceId)
+            if (answer) setObservations(answer)
+          } finally { setAnalyzing(false) }
+        })}>Разобрать через Claude Code</button>
+        {analyzing && <button type="button" onClick={() => bridge.cancelClaude(reference.referenceId).catch(() => {})}>Отменить разбор</button>}
+        <button type="button" disabled={busy} onClick={() => run(async () => {
+          if (await bridge.prepareAi(reference.referenceId)) setNotice('Пакет сохранён. Используй PROMPT.txt и кадры для разбора.')
+        })}>Сохранить пакет для ИИ</button>
+        <button type="button" disabled={busy} onClick={() => run(async () => {
+          const answer = await bridge.readAnswer(reference.referenceId)
+          if (answer) setObservations(answer)
+        })}>Импортировать ответ ИИ</button>
+        <button type="button" disabled={busy || observations === null} onClick={() => run(async () => {
+          if (await bridge.exportReport(reference.referenceId)) setNotice('Отчёт сохранён.')
+        })}>Сохранить отчёт</button>
+      </div>
+      {observations !== null && <div aria-label="Результат разбора">
+        {observations.length === 0 && <p>В этом ответе нет наблюдений.</p>}
+        {observations.map((row, index) => <article className="workshop-observation" key={index}>
+          <h3>{checklist[row.category]} · {statuses[row.status]}</h3>
+          {row.item && <p>{row.item.title} · {row.catalogId}{(row.item.url || row.item.source) && ' · ' + (row.item.url || row.item.source)}</p>}
+          <p>{row.observation}</p>
+          <p>{row.action}</p>
+          {row.evidenceMs.length > 0 && <p>Кадры: {row.evidenceMs.map(seconds).join(', ')}</p>}
+        </article>)}
+      </div>}
+    </>}
+  </section>
+}

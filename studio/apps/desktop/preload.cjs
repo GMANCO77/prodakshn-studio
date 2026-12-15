@@ -3,6 +3,14 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('studioDesktop', {
   getServer: () => ipcRenderer.invoke('studio:get-server'),
   getAppInfo: () => ipcRenderer.invoke('studio:get-app-info'),
+  workshop: {
+    open: () => ipcRenderer.invoke('studio:workshop-open'),
+    prepareAi: id => ipcRenderer.invoke('studio:workshop-ai-package', id),
+    claude: id => ipcRenderer.invoke('studio:workshop-claude', id),
+    cancelClaude: id => ipcRenderer.invoke('studio:workshop-cancel-claude', id),
+    readAnswer: id => ipcRenderer.invoke('studio:workshop-answer', id),
+    exportReport: id => ipcRenderer.invoke('studio:workshop-export', id),
+  },
   diagnosticSnapshot: () => ipcRenderer.invoke('studio:diagnostic-snapshot'),
   setServer: value => ipcRenderer.invoke('studio:set-server', value),
   request: (path, request) => ipcRenderer.invoke('studio:request', path, request),
