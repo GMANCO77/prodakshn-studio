@@ -8,6 +8,7 @@ export function Workshop({ bridge }) {
   const [observations, setObservations] = useState(null)
   const [busy, setBusy] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
+  const [readingVideo, setReadingVideo] = useState(false)
   const [notice, setNotice] = useState(null)
   const [error, setError] = useState(null)
 
@@ -31,7 +32,11 @@ export function Workshop({ bridge }) {
   return <section className="trash-view workshop" aria-busy={busy}>
     <h1>Мастерская стилей</h1>
     <div className="workshop-actions">
-      {bridge.analyze && <button type="button" disabled={busy} onClick={() => run(() => open(bridge.analyze))}>Выбрать MP4</button>}
+      <button type="button" disabled={busy} onClick={() => run(async () => {
+        setReadingVideo(true)
+        try { await open(bridge.analyze) } finally { setReadingVideo(false) }
+      })}>Выбрать MP4</button>
+      {readingVideo && <button type="button" onClick={() => bridge.cancelVideo().catch(() => {})}>Отменить извлечение</button>}
       <button type="button" disabled={busy} onClick={() => run(() => open(bridge.open))}>Открыть report.json</button>
     </div>
     {busy && <p role="status">Обрабатываем запрос…</p>}

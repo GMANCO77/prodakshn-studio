@@ -17,6 +17,7 @@ import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
 import { exportWorkshopPrompt, exportWorkshopReport, publicWorkshopPackage, readWorkshopAnswer, readWorkshopPackage, requestWorkshopAnalysis } from './workshop.mjs'
+import { analyzeWorkshopVideo } from './workshop-video.mjs'
 import { buildHeader, diagnosticBuildId, networkFailure, requestFields, StudioTransportError, traceHeader } from './observability/request.mjs'
 
 const run = promisify(execFile)
@@ -233,10 +234,12 @@ bind('sign-out', async () => {
 })
 bind('diagnostic-snapshot', () => diagnostics?.then(log => log.snapshot()).catch(() => []) ?? [])
 let workshop
+let workshopVideo
 let workshopGeneration = 0
 function clearWorkshop() {
   workshopGeneration++
   workshop?.claude?.abort()
+  workshopVideo?.abort()
   workshop = undefined
 }
 function activeWorkshop(id) {
@@ -249,6 +252,27 @@ function decodeWorkshopJpeg(bytes, size) {
   if (decoded.width !== size.width || decoded.height !== size.height) return null
   return image.toJPEG(88)
 }
+bind('workshop-video', async () => {
+  const { filePaths } = await dialog.showOpenDialog(window, {
+    title: 'Выбрать референс', properties: ['openFile'], filters: [{ name: 'Видео MP4', extensions: ['mp4'] }]
+  })
+  if (!filePaths[0] || workshopVideo) return null
+  const controller = new AbortController()
+  workshopVideo = controller
+  try {
+    const reference = await analyzeWorkshopVideo(filePaths[0], {
+      packaged: app.isPackaged, resources: process.resourcesPath, ffmpegPath: process.env.STUDIO_WORKSHOP_FFMPEG_PATH,
+      decodeJpeg: decodeWorkshopJpeg, signal: controller.signal,
+    })
+    if (!reference || controller.signal.aborted) return null
+    clearWorkshop()
+    workshop = { reference, observations: null }
+    return publicWorkshopPackage(reference)
+  } finally {
+    if (workshopVideo === controller) workshopVideo = undefined
+  }
+})
+bind('workshop-cancel-video', () => workshopVideo?.abort())
 bind('workshop-open', async () => {
   const { filePaths } = await dialog.showOpenDialog(window, {
     title: 'Открыть report.json', properties: ['openFile'], filters: [{ name: 'Пакет референса', extensions: ['json'] }]
@@ -483,6 +507,7 @@ function show() {
   window = new BrowserWindow({ width: 1320, height: 850, minWidth: 740, minHeight: 600,
     backgroundColor: '#F3F3F2', autoHideMenuBar: true,
     webPreferences: { preload: join(bundled, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
+  window.on('closed', clearWorkshop)
   window.loadFile(join(bundled, 'ui', 'index.html')).catch(error => dialog.showErrorBox('Продакшн Студио', error.message))
 }
 function handleWindowsInstaller() {

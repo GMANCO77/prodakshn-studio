@@ -13,3 +13,8 @@ for (const module of ['events.mjs', 'worker-fields.mjs', 'request.mjs']) {
 const mediaProbe = new URL('media-probe/', desktop)
 await rm(mediaProbe, { recursive: true, force: true })
 await cp(new URL('media-probe/', packages), mediaProbe, { recursive: true, filter: source => !source.endsWith('.md') })
+const referenceMedia = new URL('reference-media/', desktop)
+await mkdir(referenceMedia, { recursive: true })
+for (const module of ['index.mjs', 'ffmpeg.mjs', 'report.mjs']) {
+  await cp(new URL('reference-media/' + module, packages), new URL(module, referenceMedia))
+}
