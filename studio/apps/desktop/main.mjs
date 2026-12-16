@@ -16,9 +16,9 @@ import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.mjs'
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
-import { exportWorkshopPrompt, exportWorkshopReport, publicWorkshopPackage, readWorkshopAnswer, readWorkshopPackage, requestWorkshopAnalysis } from './workshop.mjs'
+import { exportWorkshopPrompt, exportWorkshopReport, prepareWorkshopTerminal, publicWorkshopPackage,
+  readWorkshopAnswer, readWorkshopPackage, requestWorkshopAnalysis } from './workshop.mjs'
 import { analyzeWorkshopVideo } from './workshop-video.mjs'
-import { miniMaxHost, miniMaxKey, requestMiniMaxWorkshopAnalysis } from './workshop-minimax.mjs'
 import { buildHeader, diagnosticBuildId, networkFailure, requestFields, StudioTransportError, traceHeader } from './observability/request.mjs'
 
 const run = promisify(execFile)
@@ -223,14 +223,12 @@ bind('set-server', async value => {
   const address = server(value)
   await remember({ server: address })
   signIn.clear()
-  workshopMiniMaxKey = ''
   clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
   return address
 })
 bind('sign-out', async () => {
   signIn.clear()
-  workshopMiniMaxKey = ''
   clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
   return true
@@ -238,11 +236,10 @@ bind('sign-out', async () => {
 bind('diagnostic-snapshot', () => diagnostics?.then(log => log.snapshot()).catch(() => []) ?? [])
 let workshop
 let workshopVideo
-let workshopMiniMaxKey = ''
 let workshopGeneration = 0
 function clearWorkshop() {
   workshopGeneration++
-  workshop?.analysis?.abort()
+  workshop?.claude?.abort()
   workshopVideo?.abort()
   workshop = undefined
 }
@@ -303,52 +300,63 @@ bind('workshop-ai-package', async id => {
   await shell.openPath(output).catch(() => {})
   return true
 })
+async function importWorkshopAnswer(current, filename) {
+  const observations = await readWorkshopAnswer(filename, current.reference).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('Попроси Claude Code сохранить answer.json и загрузи ответ снова.')
+    throw new Error('Ответ имеет неверный формат, не совпадает с референсом или ссылается на неизвестный кадр или элемент.')
+  })
+  if (workshop !== current) return null
+  current.observations = observations
+  return observations
+}
 bind('workshop-answer', async id => {
+  const current = activeWorkshop(id)
   const { filePaths } = await dialog.showOpenDialog(window, {
     title: 'Открыть ответ ИИ', properties: ['openFile'], filters: [{ name: 'Ответ ИИ', extensions: ['json'] }]
   })
-  if (!filePaths[0]) return null
-  const current = activeWorkshop(id)
-  const observations = await readWorkshopAnswer(filePaths[0], current.reference).catch(() => {
-    throw new Error('Ответ имеет неверный формат, не совпадает с референсом или ссылается на неизвестный кадр или элемент.')
-  })
-  if (activeWorkshop(id) !== current) return null
-  current.observations = observations
-  return observations
+  if (!filePaths[0] || workshop !== current) return null
+  return importWorkshopAnswer(current, filePaths[0])
 })
-async function runWorkshopAnalysis(id, provider, analyze) {
+bind('workshop-open-claude', async id => {
   const current = activeWorkshop(id)
-  if (current.analysis) throw new Error('Разбор уже выполняется.')
+  if (current.openingTerminal) return false
+  current.openingTerminal = true
+  try {
+    current.terminalFolder ??= await prepareWorkshopTerminal(join(app.getPath('userData'), 'workshop-claude'), current.reference)
+      .catch(() => { throw new Error('Не удалось подготовить папку Claude Code.') })
+    if (workshop !== current) return false
+    await startClaude(current.terminalFolder)
+    return true
+  } finally {
+    current.openingTerminal = false
+  }
+})
+bind('workshop-load-claude-answer', async id => {
+  const current = activeWorkshop(id)
+  if (!current.terminalFolder) throw new Error('Сначала открой Claude Code из «Мастерской».')
+  return importWorkshopAnswer(current, join(current.terminalFolder, 'answer.json'))
+})
+bind('workshop-claude', async id => {
+  const current = activeWorkshop(id)
+  if (current.claude) throw new Error('Разбор уже выполняется.')
   const { response } = await dialog.showMessageBox(window, {
     type: 'question', buttons: ['Отмена', 'Отправить кадры'], defaultId: 0, cancelId: 0,
-    message: 'Отправить кадры референса через ' + provider + '?',
-    detail: 'Будут отправлены ' + current.reference.frames.length + ' JPEG, таймкоды и чек-лист. Исходный MP4 и звук остаются на компьютере.'
+    message: 'Отправить кадры референса в Claude Code?',
+    detail: 'Anthropic получит ' + current.reference.frames.length + ' JPEG, таймкоды и чек-лист. Исходный MP4 и звук остаются на компьютере.'
   })
-  if (response !== 1 || workshop !== current || current.analysis) return null
+  if (response !== 1 || activeWorkshop(id) !== current || current.claude) return null
   const controller = new AbortController()
-  current.analysis = controller
+  current.claude = controller
   try {
-    const observations = await analyze(current.reference, controller.signal)
+    const observations = await requestWorkshopAnalysis(current.reference, { signal: controller.signal })
     if (!observations || workshop !== current) return null
     current.observations = observations
     return observations
   } finally {
-    current.analysis = undefined
+    current.claude = undefined
   }
-}
-bind('workshop-claude', id => runWorkshopAnalysis(id, 'Claude Code (Anthropic)', (reference, signal) =>
-  requestWorkshopAnalysis(reference, { signal })))
-bind('workshop-minimax', (id, supplied) => {
-  const typedKey = miniMaxKey(supplied)
-  const apiKey = typedKey || workshopMiniMaxKey || miniMaxKey(process.env.STUDIO_MINIMAX_API_KEY)
-  if (!apiKey) throw new Error('Введи ключ MiniMax для разбора.')
-  return runWorkshopAnalysis(id, 'MiniMax (' + miniMaxHost + ')', async (reference, signal) => {
-    const result = await requestMiniMaxWorkshopAnalysis(reference, { apiKey, signal })
-    if (result && typedKey && !signal.aborted) workshopMiniMaxKey = typedKey
-    return result
-  })
 })
-bind('workshop-cancel-claude', id => activeWorkshop(id).analysis?.abort())
+bind('workshop-cancel-claude', id => activeWorkshop(id).claude?.abort())
 bind('workshop-export', async id => {
   const { filePath } = await dialog.showSaveDialog(window, {
     title: 'Сохранить отчёт', defaultPath: 'reference-analysis.md', filters: [{ name: 'Markdown', extensions: ['md'] }]
@@ -523,10 +531,7 @@ function show() {
   window = new BrowserWindow({ width: 1320, height: 850, minWidth: 740, minHeight: 600,
     backgroundColor: '#F3F3F2', autoHideMenuBar: true,
     webPreferences: { preload: join(bundled, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
-  window.on('closed', () => {
-    workshopMiniMaxKey = ''
-    clearWorkshop()
-  })
+  window.on('closed', clearWorkshop)
   window.loadFile(join(bundled, 'ui', 'index.html')).catch(error => dialog.showErrorBox('Продакшн Студио', error.message))
 }
 function handleWindowsInstaller() {
