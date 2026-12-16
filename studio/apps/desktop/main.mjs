@@ -18,6 +18,7 @@ import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
 import { exportWorkshopPrompt, exportWorkshopReport, publicWorkshopPackage, readWorkshopAnswer, readWorkshopPackage, requestWorkshopAnalysis } from './workshop.mjs'
 import { analyzeWorkshopVideo } from './workshop-video.mjs'
+import { miniMaxHost, miniMaxKey, requestMiniMaxWorkshopAnalysis } from './workshop-minimax.mjs'
 import { buildHeader, diagnosticBuildId, networkFailure, requestFields, StudioTransportError, traceHeader } from './observability/request.mjs'
 
 const run = promisify(execFile)
@@ -222,12 +223,14 @@ bind('set-server', async value => {
   const address = server(value)
   await remember({ server: address })
   signIn.clear()
+  workshopMiniMaxKey = ''
   clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
   return address
 })
 bind('sign-out', async () => {
   signIn.clear()
+  workshopMiniMaxKey = ''
   clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
   return true
@@ -235,10 +238,11 @@ bind('sign-out', async () => {
 bind('diagnostic-snapshot', () => diagnostics?.then(log => log.snapshot()).catch(() => []) ?? [])
 let workshop
 let workshopVideo
+let workshopMiniMaxKey = ''
 let workshopGeneration = 0
 function clearWorkshop() {
   workshopGeneration++
-  workshop?.claude?.abort()
+  workshop?.analysis?.abort()
   workshopVideo?.abort()
   workshop = undefined
 }
@@ -312,27 +316,39 @@ bind('workshop-answer', async id => {
   current.observations = observations
   return observations
 })
-bind('workshop-claude', async id => {
+async function runWorkshopAnalysis(id, provider, analyze) {
   const current = activeWorkshop(id)
-  if (current.claude) throw new Error('Разбор уже выполняется.')
+  if (current.analysis) throw new Error('Разбор уже выполняется.')
   const { response } = await dialog.showMessageBox(window, {
     type: 'question', buttons: ['Отмена', 'Отправить кадры'], defaultId: 0, cancelId: 0,
-    message: 'Отправить кадры референса в Claude Code?',
-    detail: 'Anthropic получит ' + current.reference.frames.length + ' JPEG, таймкоды и чек-лист. Исходный MP4 и звук остаются на компьютере.'
+    message: 'Отправить кадры референса через ' + provider + '?',
+    detail: 'Будут отправлены ' + current.reference.frames.length + ' JPEG, таймкоды и чек-лист. Исходный MP4 и звук остаются на компьютере.'
   })
-  if (response !== 1 || activeWorkshop(id) !== current || current.claude) return null
+  if (response !== 1 || workshop !== current || current.analysis) return null
   const controller = new AbortController()
-  current.claude = controller
+  current.analysis = controller
   try {
-    const observations = await requestWorkshopAnalysis(current.reference, { signal: controller.signal })
+    const observations = await analyze(current.reference, controller.signal)
     if (!observations || workshop !== current) return null
     current.observations = observations
     return observations
   } finally {
-    current.claude = undefined
+    current.analysis = undefined
   }
+}
+bind('workshop-claude', id => runWorkshopAnalysis(id, 'Claude Code (Anthropic)', (reference, signal) =>
+  requestWorkshopAnalysis(reference, { signal })))
+bind('workshop-minimax', (id, supplied) => {
+  const typedKey = miniMaxKey(supplied)
+  const apiKey = typedKey || workshopMiniMaxKey || miniMaxKey(process.env.STUDIO_MINIMAX_API_KEY)
+  if (!apiKey) throw new Error('Введи ключ MiniMax для разбора.')
+  return runWorkshopAnalysis(id, 'MiniMax (' + miniMaxHost + ')', async (reference, signal) => {
+    const result = await requestMiniMaxWorkshopAnalysis(reference, { apiKey, signal })
+    if (result && typedKey && !signal.aborted) workshopMiniMaxKey = typedKey
+    return result
+  })
 })
-bind('workshop-cancel-claude', id => activeWorkshop(id).claude?.abort())
+bind('workshop-cancel-claude', id => activeWorkshop(id).analysis?.abort())
 bind('workshop-export', async id => {
   const { filePath } = await dialog.showSaveDialog(window, {
     title: 'Сохранить отчёт', defaultPath: 'reference-analysis.md', filters: [{ name: 'Markdown', extensions: ['md'] }]
@@ -507,7 +523,10 @@ function show() {
   window = new BrowserWindow({ width: 1320, height: 850, minWidth: 740, minHeight: 600,
     backgroundColor: '#F3F3F2', autoHideMenuBar: true,
     webPreferences: { preload: join(bundled, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
-  window.on('closed', clearWorkshop)
+  window.on('closed', () => {
+    workshopMiniMaxKey = ''
+    clearWorkshop()
+  })
   window.loadFile(join(bundled, 'ui', 'index.html')).catch(error => dialog.showErrorBox('Продакшн Студио', error.message))
 }
 function handleWindowsInstaller() {

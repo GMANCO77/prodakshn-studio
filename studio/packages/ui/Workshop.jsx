@@ -6,8 +6,10 @@ const seconds = value => (value / 1000).toLocaleString('ru-RU', { maximumFractio
 export function Workshop({ bridge }) {
   const [reference, setReference] = useState(null)
   const [observations, setObservations] = useState(null)
+  const [analysisSource, setAnalysisSource] = useState('')
   const [busy, setBusy] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
+  const [miniMaxOpen, setMiniMaxOpen] = useState(false)
   const [readingVideo, setReadingVideo] = useState(false)
   const [notice, setNotice] = useState(null)
   const [error, setError] = useState(null)
@@ -26,7 +28,19 @@ export function Workshop({ bridge }) {
     if (result) {
       setReference(result)
       setObservations(null)
+      setAnalysisSource('')
     }
+  }
+
+  async function analyze(start, source) {
+    setAnalyzing(true)
+    try {
+      const answer = await start()
+      if (answer) {
+        setObservations(answer)
+        setAnalysisSource(source)
+      }
+    } finally { setAnalyzing(false) }
   }
 
   return <section className="trash-view workshop" aria-busy={busy}>
@@ -57,26 +71,40 @@ export function Workshop({ bridge }) {
       </div>
       <h2>Разбор через ИИ</h2>
       <div className="workshop-actions">
-        <button type="button" disabled={busy} onClick={() => run(async () => {
-          setAnalyzing(true)
-          try {
-            const answer = await bridge.claude(reference.referenceId)
-            if (answer) setObservations(answer)
-          } finally { setAnalyzing(false) }
-        })}>Разобрать через Claude Code</button>
+        <button type="button" disabled={busy}
+          onClick={() => run(() => analyze(() => bridge.claude(reference.referenceId), 'Claude Code'))}>
+          Разобрать через Claude Code
+        </button>
+        <button type="button" disabled={busy} aria-expanded={miniMaxOpen}
+          onClick={() => setMiniMaxOpen(value => !value)}>Разобрать через MiniMax</button>
         {analyzing && <button type="button" onClick={() => bridge.cancelClaude(reference.referenceId).catch(() => {})}>Отменить разбор</button>}
         <button type="button" disabled={busy} onClick={() => run(async () => {
           if (await bridge.prepareAi(reference.referenceId)) setNotice('Пакет сохранён. Используй PROMPT.txt и кадры для разбора.')
         })}>Сохранить пакет для ИИ</button>
         <button type="button" disabled={busy} onClick={() => run(async () => {
           const answer = await bridge.readAnswer(reference.referenceId)
-          if (answer) setObservations(answer)
+          if (answer) {
+            setObservations(answer)
+            setAnalysisSource('Импортированный ответ')
+          }
         })}>Импортировать ответ ИИ</button>
         <button type="button" disabled={busy || observations === null} onClick={() => run(async () => {
           if (await bridge.exportReport(reference.referenceId)) setNotice('Отчёт сохранён.')
         })}>Сохранить отчёт</button>
       </div>
+      {miniMaxOpen && <form className="workshop-actions" autoComplete="off" onSubmit={event => {
+        event.preventDefault()
+        const form = event.currentTarget
+        const key = new FormData(form).get('miniMaxKey')
+        form.reset()
+        void run(() => analyze(() => bridge.miniMax(reference.referenceId, key), 'MiniMax'))
+      }}>
+        <label>Ключ MiniMax <input type="password" name="miniMaxKey" autoComplete="off" maxLength={512} disabled={busy} /></label>
+        <button type="submit" disabled={busy}>Начать разбор в MiniMax</button>
+        <small>При первом разборе введи ключ MiniMax. До выхода из Studio поле можно оставлять пустым.</small>
+      </form>}
       {observations !== null && <div aria-label="Результат разбора">
+        <p>{analysisSource}</p>
         {observations.length === 0 && <p>В этом ответе нет наблюдений.</p>}
         {observations.map((row, index) => <article className="workshop-observation" key={index}>
           <h3>{checklist[row.category]} · {statuses[row.status]}</h3>

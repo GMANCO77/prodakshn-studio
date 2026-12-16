@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { readWorkshopPackage, publicWorkshopPackage } from '../apps/desktop/workshop.mjs'
+import { requestMiniMaxWorkshopAnalysis } from '../apps/desktop/workshop-minimax.mjs'
 import { validateWorkshopAnalysis, workshopMarkdown } from '../packages/contracts/workshop.mjs'
 
 function manifest() {
@@ -63,4 +64,54 @@ test('workshop validates ref identity, evidence, catalogue ID and manual audio c
     assert.throws(() => validateWorkshopAnalysis({ ...answer, observations: [{ ...row, ...change }] }, reference))
   }
   assert.throws(() => validateWorkshopAnalysis({ ...answer, referenceId: 'different' }, reference))
+})
+
+test('MiniMax sends a JPEG and its timecode to the official API and validates the returned report', async () => {
+  const jpeg = Buffer.from('sample-jpeg')
+  const reference = { ...manifest(), referenceId: 'fixture', frames: [{ timeMs: 0, jpeg }] }
+  const answer = {
+    schemaVersion: 1, referenceId: reference.referenceId,
+    observations: [{ category: 'graphics', status: 'unknown', catalogId: null, evidenceMs: [0],
+      observation: 'Показан тестовый кадр', action: 'Сверить с референсом' }],
+  }
+  const rows = await requestMiniMaxWorkshopAnalysis(reference, {
+    apiKey: 'fixture-key', signal: new AbortController().signal,
+    request: async (address, options) => {
+      assert.equal(address, 'https://api.minimax.io/anthropic/v1/messages')
+      assert.equal(options.redirect, 'error')
+      assert.equal(options.headers.authorization, 'Bearer fixture-key')
+      assert.ok(!options.body.includes('fixture-key'))
+      const body = JSON.parse(options.body)
+      assert.equal(body.model, 'MiniMax-M3.1-Flash')
+      assert.deepEqual(body.messages[0].content.slice(1), [
+        { type: 'text', text: 'timeMs: 0' },
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg.toString('base64') } },
+      ])
+      return Response.json({ content: [
+        { type: 'thinking', thinking: 'Internal reasoning' }, { type: 'text', text: JSON.stringify(answer) },
+      ] })
+    },
+  })
+  assert.equal(rows[0].observation, 'Показан тестовый кадр')
+  assert.deepEqual(rows[0].evidenceMs, [0])
+})
+
+test('MiniMax distinguishes invalid credentials, quota and invalid report without exposing provider payload', async () => {
+  const reference = { ...manifest(), referenceId: 'fixture', frames: [{ timeMs: 0, jpeg: Buffer.from('frame') }] }
+  const options = { apiKey: 'fixture-key', signal: new AbortController().signal }
+  await assert.rejects(requestMiniMaxWorkshopAnalysis(reference, {
+    ...options, apiKey: 'invalid\nkey', request: () => assert.fail('unexpected request'),
+  }), /Ключ MiniMax имеет неверный формат/)
+  for (const [status, message] of [[401, /отклонил ключ/], [429, /Достигнут лимит/]]) {
+    await assert.rejects(requestMiniMaxWorkshopAnalysis(reference, {
+      ...options, request: async () => new Response('private response', { status }),
+    }), message)
+  }
+  await assert.rejects(requestMiniMaxWorkshopAnalysis(reference, {
+    ...options, request: async () => Response.json({ content: [{ type: 'text', text: '{"schemaVersion":1,"referenceId":"wrong","observations":[]}' }] }),
+  }), /не относится к открытому референсу/)
+  const cancelled = AbortSignal.abort()
+  assert.equal(await requestMiniMaxWorkshopAnalysis(reference, {
+    ...options, signal: cancelled, request: () => assert.fail('unexpected request'),
+  }), null)
 })

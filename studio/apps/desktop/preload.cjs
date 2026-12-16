@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('studioDesktop', {
     cancelVideo: () => ipcRenderer.invoke('studio:workshop-cancel-video'),
     prepareAi: id => ipcRenderer.invoke('studio:workshop-ai-package', id),
     claude: id => ipcRenderer.invoke('studio:workshop-claude', id),
+    miniMax: (id, key) => ipcRenderer.invoke('studio:workshop-minimax', id, key),
     cancelClaude: id => ipcRenderer.invoke('studio:workshop-cancel-claude', id),
     readAnswer: id => ipcRenderer.invoke('studio:workshop-answer', id),
     exportReport: id => ipcRenderer.invoke('studio:workshop-export', id),
