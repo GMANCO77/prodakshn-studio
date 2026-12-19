@@ -248,7 +248,7 @@ bind('use-project-source', async (projectId, release, asset) => {
 }, 'source_use')
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {
-  if (!settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||
+  if (!settings.server || options?.origin !== settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||
       !['GET', 'POST'].includes(options?.method) ||
       (options.body != null && (typeof options.body !== 'string' || Buffer.byteLength(options.body) > 256000))) {
     throw new Error('Недопустимый запрос к студии.')
@@ -257,12 +257,13 @@ bind('request', async (path, options) => {
   if (typeof options.authorization === 'string' && /^Bearer [A-Za-z0-9_.-]{1,4096}$/.test(options.authorization)) {
     headers.authorization = options.authorization
   }
+  const version = signIn.version()
   try {
     const { response, data, traceId, apiBuild } = await studioFetch(path, {
       method: options.method, body: options.body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
     })
     // Команды Claude Code используют авторизацию окна, которое опрашивает state.
-    signIn.observe(response.status, headers.authorization)
+    signIn.observe(response.status, headers.authorization, version)
     return { status: response.status, ok: response.ok, data, traceId, apiBuild }
   } catch (error) {
     if (!(error instanceof StudioTransportError)) throw error
@@ -271,14 +272,17 @@ bind('request', async (path, options) => {
 })
 const signIn = createSignIn()
 async function studioApi(path, init = {}) {
+  const version = signIn.version()
+  const epoch = signIn.epoch()
   const signedIn = signIn.header()
   if (!signedIn || !settings.server) throw new NotSignedIn()
   const { response, data } = await studioFetch(path, {
     method: init.method ?? 'GET', headers: { 'content-type': 'application/json', authorization: signedIn },
     body: init.body === undefined ? undefined : JSON.stringify(init.body), redirect: 'error', signal: AbortSignal.timeout(30_000)
   })
+  if (epoch !== signIn.epoch()) throw new NotSignedIn()
   if (response.status === 401) {
-    signIn.observe(401)
+    signIn.observe(401, signedIn, version)
     throw new NotSignedIn()
   }
   if (!response.ok) throw new CommandError(typeof data.error === 'string' ? data.error : 'Студия не ответила.')
@@ -291,8 +295,12 @@ function commandChannel() {
       throw new CommandError('Неизвестный проект. Открой его в студии заново.')
     }
     const media = typeof settings.media === 'string' ? settings.media : null
+    const epoch = signIn.epoch()
     const commands = createCommands({ draftDir: await draftFolder(projectId), mediaRoot: media, projectId: projectId.toLowerCase(),
-      api: studioApi })
+      api: (...args) => {
+        if (epoch !== signIn.epoch()) throw new NotSignedIn()
+        return studioApi(...args)
+      } })
     return commands(name, args)
   }).catch(error => {
     loopback = null
