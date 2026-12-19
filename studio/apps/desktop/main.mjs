@@ -271,22 +271,25 @@ bind('request', async (path, options) => {
   }
 })
 const signIn = createSignIn()
-async function studioApi(path, init = {}) {
-  const version = signIn.version()
+function apiForSession() {
   const epoch = signIn.epoch()
-  const signedIn = signIn.header()
-  if (!signedIn || !settings.server) throw new NotSignedIn()
-  const { response, data } = await studioFetch(path, {
-    method: init.method ?? 'GET', headers: { 'content-type': 'application/json', authorization: signedIn },
-    body: init.body === undefined ? undefined : JSON.stringify(init.body), redirect: 'error', signal: AbortSignal.timeout(30_000)
-  })
-  if (epoch !== signIn.epoch()) throw new NotSignedIn()
-  if (response.status === 401) {
-    signIn.observe(401, signedIn, version)
-    throw new NotSignedIn()
+  return async (path, init = {}) => {
+    if (epoch !== signIn.epoch()) throw new NotSignedIn()
+    const version = signIn.version()
+    const signedIn = signIn.header()
+    if (!signedIn || !settings.server) throw new NotSignedIn()
+    const { response, data } = await studioFetch(path, {
+      method: init.method ?? 'GET', headers: { 'content-type': 'application/json', authorization: signedIn },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body), redirect: 'error', signal: AbortSignal.timeout(30_000)
+    })
+    if (epoch !== signIn.epoch()) throw new NotSignedIn()
+    if (response.status === 401) {
+      signIn.observe(401, signedIn, version)
+      throw new NotSignedIn()
+    }
+    if (!response.ok) throw new CommandError(typeof data.error === 'string' ? data.error : 'Студия не ответила.')
+    return data
   }
-  if (!response.ok) throw new CommandError(typeof data.error === 'string' ? data.error : 'Студия не ответила.')
-  return data
 }
 let loopback = null
 function commandChannel() {
@@ -294,13 +297,10 @@ function commandChannel() {
     if (typeof projectId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(projectId)) {
       throw new CommandError('Неизвестный проект. Открой его в студии заново.')
     }
+    const studioApi = apiForSession()
     const media = typeof settings.media === 'string' ? settings.media : null
-    const epoch = signIn.epoch()
     const commands = createCommands({ draftDir: await draftFolder(projectId), mediaRoot: media, projectId: projectId.toLowerCase(),
-      api: (...args) => {
-        if (epoch !== signIn.epoch()) throw new NotSignedIn()
-        return studioApi(...args)
-      } })
+      api: studioApi })
     return commands(name, args)
   }).catch(error => {
     loopback = null
@@ -339,6 +339,7 @@ bind('load-draft', async (projectId, optional) => {
   return draft
 })
 bind('sync-draft', async (value, action) => {
+  const studioApi = apiForSession()
   if (!['push', 'pull'].includes(action)) throw new CommandError('Неизвестная операция с черновиком.')
   const projectId = uuid(value)
   const directory = await draftFolder(projectId)
