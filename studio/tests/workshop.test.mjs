@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { workshopOperation } from '../apps/desktop/workshop-operation.mjs'
+import { desktopBuild } from '../apps/desktop/build-info.mjs'
+import { createDesktopDiagnostics } from '../apps/desktop/diagnostics.mjs'
 import { prepareWorkshopTerminal, readWorkshopAnswer, readWorkshopPackage, publicWorkshopPackage } from '../apps/desktop/workshop.mjs'
 import { validateWorkshopAnalysis, workshopMarkdown } from '../packages/contracts/workshop.mjs'
 
@@ -79,8 +82,127 @@ test('opening Claude Code prepares a self-contained folder and loads its respons
   assert.equal(report.referenceId, reference.referenceId)
   const answerFile = join(workspace, 'answer.json')
   await assert.rejects(readWorkshopAnswer(answerFile, reference), { code: 'ENOENT' })
-  await writeFile(answerFile, JSON.stringify({ schemaVersion: 1, referenceId: reference.referenceId, observations: [] }))
-  assert.deepEqual(await readWorkshopAnswer(answerFile, reference), [])
+  await writeFile(answerFile, JSON.stringify(answer(reference)))
+  assert.equal((await readWorkshopAnswer(answerFile, reference))[0].item.title, 'Montserrat')
   await assert.rejects(readWorkshopAnswer(answerFile, { ...reference, referenceId: 'another-reference' }),
     /не относится к открытому референсу/)
+})
+
+function answer(reference, changes = {}) {
+  return { schemaVersion: 1, referenceId: reference.referenceId, observations: [
+    { category: 'typography', status: 'ready', catalogId: 'font-montserrat', evidenceMs: [0],
+      observation: 'Шрифт', action: 'Проверить', ...changes },
+  ] }
+}
+
+test('workshop checks catalog applicability and reports the specific invalid observation', () => {
+  const ref = { ...manifest(), referenceId: 'ref' }
+  const validate = data => validateWorkshopAnalysis(data, ref)
+  const good = answer(ref)
+  assert.throws(() => validate({ ...good, observations: [] }), /1 до 32/)
+  assert.throws(() => validate({ ...good, observations: Array(33).fill(good.observations[0]) }), /1 до 32/)
+  for (const changes of [
+    { catalogId: 'texture-crt-mask' }, { catalogId: 'vox-t01' }, { status: 'external', catalogId: 'stock-wikimedia' },
+    { category: 'graphics' }, { status: 'missing' }, { status: 'unknown' }, { observation: '   ' },
+    { action: 'я'.repeat(451) }, { evidenceMs: [] }, { evidenceMs: ['0'] }, { evidenceMs: [0, 0, 0, 0, 0] },
+  ]) {
+    const observations = [...good.observations, ...answer(ref, changes).observations]
+    assert.throws(() => validate({ ...good, observations }), /Наблюдение 2/)
+  }
+  for (const changes of [
+    { category: 'texture', catalogId: 'texture-crt-mask' }, { category: 'transition', catalogId: 'vox-t01' },
+    { category: 'graphics', status: 'external', catalogId: 'stock-wikimedia' },
+    { category: 'audio', status: 'unknown', catalogId: null, evidenceMs: [] },
+    { category: 'color', status: 'missing', catalogId: null },
+  ]) assert.equal(validate(answer(ref, changes)).length, 1)
+  assert.match(workshopMarkdown(ref, validate(good)), /Нет наблюдений.*Звук/)
+})
+
+test('bounded JSON accepts a full Cyrillic response with BOM, isolates invalid data and rejects oversize inputs', async t => {
+  const ref = { ...manifest(), frames: [0, 4000, 8000].map(timeMs => ({ timeMs })), referenceId: 'a'.repeat(64) }
+  const { dir, filename } = await writeBundle(t, manifest())
+  const file = join(dir, 'answer.json')
+  const data = answer(ref, { evidenceMs: [0, 4000, 8000], observation: 'ф'.repeat(450), action: 'я'.repeat(450) })
+  data.observations = Array(32).fill(data.observations[0])
+  const body = '\ufeff' + JSON.stringify(data, null, 4)
+  assert.ok(Buffer.byteLength(body) > 64 * 1024)
+  await writeFile(file, body)
+  assert.equal((await readWorkshopAnswer(file, ref)).length, 32)
+  await writeFile(file, 'invalid PRIVATE_TEXT')
+  await assert.rejects(readWorkshopAnswer(file, ref), e => /JSON/.test(e.message) && !e.message.includes('PRIVATE_TEXT'))
+  await writeFile(file, Buffer.alloc(256 * 1024 + 1))
+  await assert.rejects(readWorkshopAnswer(file, ref), /256 КиБ/)
+  await writeFile(filename, Buffer.alloc(64 * 1024 + 1))
+  await assert.rejects(readWorkshopPackage(filename, () => assert.fail()), /64 КиБ/)
+})
+
+test('export binds the answer to the written JPEGs, including after reopening, without trusting supplied IDs', async t => {
+  const { dir, filename } = await writeBundle(t, manifest())
+  const jpeg = n => Buffer.from('ffd8ffc0000b08016802800101110' + n + 'ffd9', 'hex')
+  await writeFile(join(dir, manifest().frames[0].path), jpeg(0))
+  const original = await readWorkshopPackage(filename, () => jpeg(1))
+  const out = await prepareWorkshopTerminal(dir, original)
+  const reportFile = join(out, 'report.json')
+  const report = JSON.parse(await readFile(reportFile, 'utf8'))
+  const reopened = await readWorkshopPackage(reportFile, () => jpeg(2))
+  assert.notEqual(original.referenceId, reopened.referenceId)
+  assert.equal(report.referenceId, reopened.referenceId)
+  assert.ok((await readFile(join(out, 'PROMPT.txt'), 'utf8')).includes(report.referenceId))
+  const file = join(out, 'answer.json')
+  await writeFile(file, JSON.stringify(answer(report)))
+  assert.deepEqual(await readWorkshopAnswer(file, original), await readWorkshopAnswer(file, reopened))
+  await writeFile(join(out, report.frames[0].path), jpeg(3))
+  await writeFile(reportFile, JSON.stringify({ ...report, packageId: report.referenceId }))
+  const changed = await readWorkshopPackage(reportFile, () => jpeg(4))
+  await assert.rejects(readWorkshopAnswer(file, changed), /не относится/)
+  await writeFile(file, JSON.stringify(answer(original)))
+  assert.equal((await readWorkshopAnswer(file, original)).length, 1)
+})
+
+test('workshop refuses a linked answer even after resolving its directory', async t => {
+  const { dir } = await writeBundle(t, manifest())
+  const file = join(dir, 'answer.json')
+  const ref = { ...manifest(), referenceId: 'ref' }
+  await writeFile(file, JSON.stringify(answer(ref)))
+  try {
+    await link(file, join(dir, 'linked.json'))
+  } catch (error) {
+    if (process.platform === 'win32' && error.code === 'EPERM') return t.skip('Windows sandbox prohibits hardlinks')
+    throw error
+  }
+  await assert.rejects(readWorkshopAnswer(file, ref), /обычный локальный файл/)
+})
+
+test('workshop events include build identity, timing and safe codes without paths or content', async t => {
+  const { dir } = await writeBundle(t, manifest())
+  const logger = await createDesktopDiagnostics(dir)
+  const buildId = 'a'.repeat(40)
+  const run = (name, task) => workshopOperation('workshop-' + name, task, logger.record, buildId)
+  const ref = { ...manifest(), referenceId: 'PRIVATE_REFERENCE' }
+  try {
+    assert.equal(await run('open', () => ref), ref)
+    assert.equal(await run('video', () => null), null)
+    await run('answer', () => answer(ref).observations)
+    await assert.rejects(run('answer', () => validateWorkshopAnalysis(answer(ref), { ...ref, referenceId: 'other' })), /не относится/)
+    await assert.rejects(run('load-claude-answer', () => readWorkshopAnswer(join(dir, 'PRIVATE_PATH'), ref)), /answer.json/)
+    await assert.rejects(run('claude', () => { throw Error('PRIVATE_KEY') }), e => !e.message.includes('PRIVATE'))
+    const lines = logger.snapshot()
+    assert.doesNotMatch(lines.join(''), /PRIVATE|Шрифт|Проверить/)
+    const events = lines.map(line => JSON.parse(line))
+    assert.deepEqual(events.map(e => e.event), ['workshop.open.finished', 'workshop.video.finished',
+      'workshop.import.finished', 'workshop.import.failed', 'workshop.terminal_answer.failed', 'workshop.analysis.failed'])
+    assert.ok(events.every(e => e.attributes.build_id === buildId && e.duration_ms >= 0))
+    assert.equal(events[0].attributes.source_duration_ms, 12000)
+    assert.equal(events[1].attributes.status, 'cancelled')
+    assert.equal(events[2].attributes.count, 1)
+    assert.deepEqual(events.slice(3).map(e => e.error.code), ['HASH_MISMATCH', 'NOT_FOUND', 'INTERNAL'])
+    assert.equal(await workshopOperation('workshop-export', () => true, () => { throw Error() }), true)
+  } finally { await logger.close() }
+})
+
+test('desktop build identity only carries validated build metadata across packaging', () => {
+  const build = { buildId: 'a'.repeat(40), sourceId: 'b'.repeat(40), run: '1234', attempt: '1' }
+  assert.deepEqual(desktopBuild({ ...build, secret: 'private' }), build)
+  assert.deepEqual(desktopBuild({ ...build, buildId: 'invalid' }), {})
+  assert.deepEqual(desktopBuild({ ...build, sourceId: 'invalid', attempt: 'private' }), { buildId: build.buildId })
 })

@@ -3,12 +3,15 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { contractsBase } from './contracts.mjs'
 
-const { validateWorkshopAnalysis, workshopMarkdown, workshopPrompt } = await import(new URL('workshop.mjs', contractsBase).href)
+const { WorkshopError, validateWorkshopAnalysis, workshopMarkdown, workshopPrompt } = await import(new URL('workshop.mjs', contractsBase).href)
 
-const maxJson = 64 * 1024
+export { WorkshopError }
+const maxReport = 64 * 1024
+// 32 observations with two 450-character fields each, including escaped Unicode.
+const maxAnswer = 256 * 1024
 const maxJpeg = 2 * 1024 ** 2
 const positive = n => Number.isSafeInteger(n) && n > 0
 const nullablePositive = n => n === null || positive(n)
@@ -35,7 +38,7 @@ function referenceManifest(value) {
       !frames.every(frame => frame.path === 'frames/' + String(frame.timeMs).padStart(6, '0') + '.jpg') ||
       !Array.isArray(cuts) || cuts.length > 128 || !ordered(cuts, media.durationMs, 0) ||
       !Array.isArray(warnings) || !warnings.every(code => typeof code === 'string' && /^[A-Z][A-Z0-9_]{0,47}$/.test(code))) {
-    throw new Error('Пакет не соответствует формату «Мастерской» v1.')
+    throw new WorkshopError('Пакет не соответствует формату «Мастерской» v1.')
   }
   return {
     schemaVersion: 1, media: {
@@ -48,13 +51,14 @@ function referenceManifest(value) {
 
 async function bounded(file, max) {
   const expected = await lstat(file, { bigint: true })
-  if (!expected.isFile() || expected.nlink !== 1n || await realpath(file) !== file) throw new Error('Выбери обычный локальный файл.')
-  if (!expected.size || expected.size > max) throw new Error('Файл пуст или превышает допустимый размер.')
+  if (!expected.isFile() || expected.nlink !== 1n || await realpath(file) !== file) throw new WorkshopError('Выбери обычный локальный файл.')
+  if (!expected.size) throw new WorkshopError('Файл пуст. Дождись окончания записи.')
+  if (expected.size > max) throw new WorkshopError('Превышен допустимый размер файла ' + max / 1024 + ' КиБ.')
   const handle = await open(file, 'r')
   try {
     const info = await handle.stat({ bigint: true })
     if (!info.isFile() || info.nlink !== 1n || (expected.dev !== 0n && info.dev !== expected.dev) || info.ino !== expected.ino ||
-        info.size !== expected.size || info.mtimeNs !== expected.mtimeNs || await realpath(file) !== file) throw new Error('Файл изменился при чтении.')
+        info.size !== expected.size || info.mtimeNs !== expected.mtimeNs || await realpath(file) !== file) throw new WorkshopError('Файл изменился при чтении.')
     const size = Number(info.size)
     const data = Buffer.alloc(size + 1)
     let offset = 0
@@ -63,10 +67,19 @@ async function bounded(file, max) {
       if (!bytesRead) break
       offset += bytesRead
     }
-    if (offset !== size) throw new Error('Файл изменился при чтении.')
+    if (offset !== size) throw new WorkshopError('Файл изменился при чтении.')
     return data.subarray(0, offset)
   } finally {
     await handle.close()
+  }
+}
+
+async function readJson(file, max, label) {
+  const data = await bounded(file, max)
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data))
+  } catch {
+    throw new WorkshopError(label + ' должен содержать один JSON в UTF-8. Проверь, что файл записан целиком и без разметки.')
   }
 }
 
@@ -89,44 +102,54 @@ export async function readWorkshopPackage(filename, decodeJpeg) {
   const chosen = resolve(filename)
   const root = await realpath(dirname(chosen))
   const reportPath = join(root, 'report.json')
-  if (await realpath(chosen) !== reportPath || !(await lstat(chosen)).isFile()) throw new Error('Выбери report.json из папки пакета.')
-  const manifest = referenceManifest(JSON.parse((await bounded(reportPath, maxJson)).toString('utf8')))
+  if (await realpath(chosen) !== reportPath || !(await lstat(chosen)).isFile()) throw new WorkshopError('Выбери report.json из папки пакета.')
+  const manifest = referenceManifest(await readJson(reportPath, maxReport, 'report.json'))
   const framesDir = join(root, 'frames')
-  if (!(await lstat(framesDir)).isDirectory() || await realpath(framesDir) !== framesDir) throw new Error('Нет папки frames внутри пакета.')
+  if (!(await lstat(framesDir)).isDirectory() || await realpath(framesDir) !== framesDir) throw new WorkshopError('Нет папки frames внутри пакета.')
+  // IDs are derived from actual bytes. Never use IDs supplied in an untrusted report.
   const hash = createHash('sha256').update(JSON.stringify(manifest))
+  const packageHash = hash.copy()
   const frames = []
   for (const frame of manifest.frames) {
     const bytes = await bounded(join(root, frame.path), maxJpeg)
     const size = jpegSize(bytes)
-    if (!size?.width || !size.height || Math.max(size.width, size.height) > 960) throw new Error('Кадр отсутствует или имеет недопустимый формат.')
+    if (!size?.width || !size.height || Math.max(size.width, size.height) > 960) throw new WorkshopError('Кадр отсутствует или имеет недопустимый формат.')
     const jpeg = decodeJpeg(bytes, size)
-    if (!Buffer.isBuffer(jpeg) || !jpeg.length || jpeg.length > maxJpeg) throw new Error('Не удалось декодировать один из кадров.')
+    if (!Buffer.isBuffer(jpeg) || !jpeg.length || jpeg.length > maxJpeg) throw new WorkshopError('Не удалось декодировать один из кадров.')
     hash.update(String(bytes.length) + ':').update(bytes)
+    packageHash.update(String(jpeg.length) + ':').update(jpeg)
     frames.push({ ...frame, jpeg })
   }
-  return { ...manifest, referenceId: hash.digest('hex'), frames }
+  return { ...manifest, referenceId: hash.digest('hex'), packageId: packageHash.digest('hex'), frames }
 }
 
-export function publicWorkshopPackage(reference) {
+export function publicWorkshopPackage({ packageId, ...reference }) {
   return { ...reference, frames: reference.frames.map(({ timeMs, jpeg }) => ({
     timeMs, image: 'data:image/jpeg;base64,' + jpeg.toString('base64'),
   })) }
 }
 
 export async function readWorkshopAnswer(filename, reference) {
-  return validateWorkshopAnalysis(JSON.parse((await bounded(resolve(filename), maxJson)).toString('utf8')), reference)
+  // Canonicalize the directory (including OS aliases), never the chosen file itself.
+  const chosen = resolve(filename)
+  const data = await readJson(join(await realpath(dirname(chosen)), basename(chosen)), maxAnswer, 'Ответ ИИ')
+  // Terminal/manual exports contain sanitized JPEGs. Direct analysis uses the original ID.
+  const referenceId = reference.packageId && data?.referenceId === reference.packageId
+    ? reference.packageId : reference.referenceId
+  return validateWorkshopAnalysis(data, { referenceId, frames: reference.frames })
 }
 
 export async function exportWorkshopPrompt(parent, reference) {
   const output = await mkdtemp(join(await realpath(parent), 'workshop-ai-'))
   try {
     await mkdir(join(output, 'frames'))
-    const { frames, ...manifest } = reference
+    const { frames, packageId, ...manifest } = reference
+    const referenceId = packageId ?? reference.referenceId
     for (const { path, jpeg } of frames) await writeFile(join(output, path), jpeg, { flag: 'wx' })
-    await writeFile(join(output, 'report.json'), JSON.stringify({
-      ...manifest, frames: frames.map(({ timeMs, path }) => ({ timeMs, path })),
-    }, null, 2), { flag: 'wx' })
-    await writeFile(join(output, 'PROMPT.txt'), workshopPrompt(reference), { flag: 'wx' })
+    const report = JSON.stringify({ ...manifest, referenceId, frames: frames.map(({ timeMs, path }) => ({ timeMs, path })) })
+    if (Buffer.byteLength(report) > maxReport) throw new WorkshopError('Размер report.json превышает 64 КиБ.')
+    await writeFile(join(output, 'report.json'), report, { flag: 'wx' })
+    await writeFile(join(output, 'PROMPT.txt'), workshopPrompt({ referenceId }), { flag: 'wx' })
     return output
   } catch (error) {
     await rm(output, { recursive: true, force: true }).catch(() => {})
@@ -173,7 +196,7 @@ const analysisSchema = {
 async function resolveClaude() {
   const override = process.env.STUDIO_CLAUDE_PATH
   if (override) {
-    if (!isAbsolute(override) || /^[\\/]{2}/.test(override)) throw new Error('Укажи абсолютный локальный путь к Claude Code.')
+    if (!isAbsolute(override) || /^[\\/]{2}/.test(override)) throw new WorkshopError('Укажи абсолютный локальный путь к Claude Code.')
     return override
   }
   const win = process.platform === 'win32'
@@ -187,7 +210,7 @@ async function resolveClaude() {
 
 export async function requestWorkshopAnalysis(reference, { signal }) {
   const frameBytes = reference.frames.reduce((total, frame) => total + frame.jpeg.length, 0)
-  if (frameBytes > 5 * 1024 ** 2) throw new Error('Кадры превышают лимит запроса к ИИ. Используй ручной разбор.')
+  if (frameBytes > 5 * 1024 ** 2) throw new WorkshopError('Кадры превышают лимит запроса к ИИ. Используй ручной разбор.')
   const cwd = await mkdtemp(join(tmpdir(), 'studio-workshop-claude-'))
   try {
     const executable = await resolveClaude()
@@ -199,12 +222,19 @@ export async function requestWorkshopAnalysis(reference, { signal }) {
       child.stdin.on('error', () => {})
       child.stdin.end(input)
     })
+    function checkProcessError(error) {
+      if (error.code === 'ENOENT') throw new WorkshopError('Claude Code не найден. Установи его и перезапусти Studio.', 'NOT_FOUND')
+      if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+        throw new WorkshopError('Слишком большой вывод Claude Code. Используй «Открыть Claude Code» или импорт файла.')
+      }
+      if (error.killed) throw new WorkshopError('Claude Code не ответил за 90 секунд. Повтори запрос или открой терминал.', 'TIMEOUT')
+    }
     const auth = await run(['auth', 'status']).then(JSON.parse).catch(error => {
-      if (error.code === 'ENOENT') throw new Error('Claude Code не найден. Установи его и перезапусти Studio.')
+      if (!signal.aborted) checkProcessError(error)
       return {}
     })
     if (signal.aborted) return null
-    if (!auth.loggedIn || auth.apiProvider !== 'firstParty') throw new Error('Для автоматического разбора войди в Claude Code с аккаунтом Anthropic.')
+    if (!auth.loggedIn || auth.apiProvider !== 'firstParty') throw new WorkshopError('Для авторазбора нужен аккаунт Anthropic. Для настроенной в терминале модели нажми «Открыть Claude Code».', 'AUTH_REQUIRED')
     const brief = workshopPrompt(reference) + '\nТехнические данные: ' +
       JSON.stringify({ media: reference.media, cutCandidatesMs: reference.cutCandidatesMs }) +
       '\nКадры приложены прямо к запросу. Перед каждым кадром указан его timeMs.'
@@ -221,10 +251,11 @@ export async function requestWorkshopAnalysis(reference, { signal }) {
     try {
       const output = await run(args, JSON.stringify(message) + '\n')
       result = output.trim().split('\n').map(line => JSON.parse(line)).find(event => event.type === 'result')
-      if (!result || result.is_error) throw new Error('NO_RESULT')
-    } catch {
+      if (!result || result.is_error) throw new WorkshopError('NO_RESULT')
+    } catch (error) {
       if (signal.aborted) return null
-      throw new Error('Claude Code не закончил запрос. Повтори разбор или используй ручной режим.')
+      checkProcessError(error)
+      throw new WorkshopError('Claude Code не вернул результат. Повтори разбор или открой терминал.', 'UNAVAILABLE')
     }
     return validateWorkshopAnalysis(result.structured_output, reference)
   } finally {

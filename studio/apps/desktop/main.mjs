@@ -16,13 +16,16 @@ import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.mjs'
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
-import { exportWorkshopPrompt, exportWorkshopReport, prepareWorkshopTerminal, publicWorkshopPackage,
+import { desktopBuild } from './build-info.mjs'
+import { workshopOperation } from './workshop-operation.mjs'
+import { WorkshopError, exportWorkshopPrompt, exportWorkshopReport, prepareWorkshopTerminal, publicWorkshopPackage,
   readWorkshopAnswer, readWorkshopPackage, requestWorkshopAnalysis } from './workshop.mjs'
 import { analyzeWorkshopVideo } from './workshop-video.mjs'
 import { buildHeader, diagnosticBuildId, networkFailure, requestFields, StudioTransportError, traceHeader } from './observability/request.mjs'
 
 const run = promisify(execFile)
 const bundled = dirname(fileURLToPath(import.meta.url))
+const build = await readFile(join(bundled, 'ui', 'build-info.json'), 'utf8').then(JSON.parse).then(desktopBuild).catch(() => ({}))
 const page = pathToFileURL(join(bundled, 'ui', 'index.html')).href
 const stateFile = () => join(app.getPath('userData'), 'studio-settings.json')
 let window
@@ -199,6 +202,12 @@ async function startClaude(directory) {
 function bind(name, method, operation) {
   ipcMain.handle('studio:' + name, async (event, ...args) => {
     if (event.senderFrame?.url.split('#')[0] !== page || event.sender !== window?.webContents) throw new Error('Недопустимый запрос.')
+    if (name.startsWith('workshop-')) {
+      const session = workshopSession
+      return workshopOperation(name, () => method(...args), (...fields) => {
+        if (session === workshopSession) record(...fields)
+      }, build.buildId)
+    }
     if (!operation) return method(...args)
     const project = name === 'open-claude' ? args[0]?.projectId : args[0]
     const projectId = typeof project === 'string' && /^[0-9a-f-]{36}$/i.test(project) ? project : undefined
@@ -218,17 +227,19 @@ function bind(name, method, operation) {
   })
 }
 bind('get-server', () => settings.server ?? '')
-bind('get-app-info', () => ({ version: app.getVersion(), platform: process.platform, arch: process.arch }))
+bind('get-app-info', () => ({ version: app.getVersion(), platform: process.platform, arch: process.arch, ...build }))
 bind('set-server', async value => {
   const address = server(value)
   await remember({ server: address })
   signIn.clear()
+  workshopSession++
   clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
   return address
 })
 bind('sign-out', async () => {
   signIn.clear()
+  workshopSession++
   clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
   return true
@@ -237,6 +248,7 @@ bind('diagnostic-snapshot', () => diagnostics?.then(log => log.snapshot()).catch
 let workshop
 let workshopVideo
 let workshopGeneration = 0
+let workshopSession = 0
 function clearWorkshop() {
   workshopGeneration++
   workshop?.claude?.abort()
@@ -244,7 +256,7 @@ function clearWorkshop() {
   workshop = undefined
 }
 function activeWorkshop(id) {
-  if (!workshop || workshop.reference.referenceId !== id) throw new Error('Открой пакет референса заново.')
+  if (!workshop || workshop.reference.referenceId !== id) throw new WorkshopError('Открой пакет референса заново.')
   return workshop
 }
 function decodeWorkshopJpeg(bytes, size) {
@@ -254,10 +266,11 @@ function decodeWorkshopJpeg(bytes, size) {
   return image.toJPEG(88)
 }
 bind('workshop-video', async () => {
+  const generation = workshopGeneration
   const { filePaths } = await dialog.showOpenDialog(window, {
     title: 'Выбрать референс', properties: ['openFile'], filters: [{ name: 'Видео MP4', extensions: ['mp4'] }]
   })
-  if (!filePaths[0] || workshopVideo) return null
+  if (!filePaths[0] || workshopVideo || generation !== workshopGeneration) return null
   const controller = new AbortController()
   workshopVideo = controller
   try {
@@ -276,14 +289,12 @@ bind('workshop-video', async () => {
 })
 bind('workshop-cancel-video', () => workshopVideo?.abort())
 bind('workshop-open', async () => {
+  const generation = workshopGeneration
   const { filePaths } = await dialog.showOpenDialog(window, {
     title: 'Открыть report.json', properties: ['openFile'], filters: [{ name: 'Пакет референса', extensions: ['json'] }]
   })
-  if (!filePaths[0]) return null
-  const generation = workshopGeneration
-  const reference = await readWorkshopPackage(filePaths[0], decodeWorkshopJpeg).catch(() => {
-    throw new Error('Не удалось открыть пакет. Проверь report.json и папку frames.')
-  })
+  if (!filePaths[0] || generation !== workshopGeneration) return null
+  const reference = await readWorkshopPackage(filePaths[0], decodeWorkshopJpeg)
   if (generation !== workshopGeneration) return null
   clearWorkshop()
   workshop = { reference, observations: null }
@@ -294,17 +305,12 @@ bind('workshop-ai-package', async id => {
     title: 'Куда сохранить пакет для ИИ', properties: ['openDirectory', 'createDirectory']
   })
   if (!filePaths[0]) return false
-  const output = await exportWorkshopPrompt(filePaths[0], activeWorkshop(id).reference).catch(() => {
-    throw new Error('Не удалось сохранить пакет для ИИ.')
-  })
+  const output = await exportWorkshopPrompt(filePaths[0], activeWorkshop(id).reference)
   await shell.openPath(output).catch(() => {})
   return true
 })
 async function importWorkshopAnswer(current, filename) {
-  const observations = await readWorkshopAnswer(filename, current.reference).catch(error => {
-    if (error.code === 'ENOENT') throw new Error('Попроси Claude Code сохранить answer.json и загрузи ответ снова.')
-    throw new Error('Ответ имеет неверный формат, не совпадает с референсом или ссылается на неизвестный кадр или элемент.')
-  })
+  const observations = await readWorkshopAnswer(filename, current.reference)
   if (workshop !== current) return null
   current.observations = observations
   return observations
@@ -323,9 +329,11 @@ bind('workshop-open-claude', async id => {
   current.openingTerminal = true
   try {
     current.terminalFolder ??= await prepareWorkshopTerminal(join(app.getPath('userData'), 'workshop-claude'), current.reference)
-      .catch(() => { throw new Error('Не удалось подготовить папку Claude Code.') })
+      .catch(() => { throw new WorkshopError('Не удалось подготовить папку Claude Code.', 'STORAGE') })
     if (workshop !== current) return false
-    await startClaude(current.terminalFolder)
+    await startClaude(current.terminalFolder).catch(() => {
+      throw new WorkshopError('Не удалось открыть Claude Code. Проверь команду claude в терминале и перезапусти Studio.', 'UNAVAILABLE')
+    })
     return true
   } finally {
     current.openingTerminal = false
@@ -333,12 +341,12 @@ bind('workshop-open-claude', async id => {
 })
 bind('workshop-load-claude-answer', async id => {
   const current = activeWorkshop(id)
-  if (!current.terminalFolder) throw new Error('Сначала открой Claude Code из «Мастерской».')
+  if (!current.terminalFolder) throw new WorkshopError('Сначала открой Claude Code из «Мастерской».')
   return importWorkshopAnswer(current, join(current.terminalFolder, 'answer.json'))
 })
 bind('workshop-claude', async id => {
   const current = activeWorkshop(id)
-  if (current.claude) throw new Error('Разбор уже выполняется.')
+  if (current.claude) throw new WorkshopError('Разбор уже выполняется.')
   const { response } = await dialog.showMessageBox(window, {
     type: 'question', buttons: ['Отмена', 'Отправить кадры'], defaultId: 0, cancelId: 0,
     message: 'Отправить кадры референса в Claude Code?',
@@ -349,7 +357,7 @@ bind('workshop-claude', async id => {
   current.claude = controller
   try {
     const observations = await requestWorkshopAnalysis(current.reference, { signal: controller.signal })
-    if (!observations || workshop !== current) return null
+    if (!observations || controller.signal.aborted || workshop !== current) return null
     current.observations = observations
     return observations
   } finally {
@@ -363,10 +371,8 @@ bind('workshop-export', async id => {
   })
   if (!filePath) return false
   const { reference, observations } = activeWorkshop(id)
-  if (!observations) throw new Error('Сначала импортируй ответ ИИ.')
-  await exportWorkshopReport(filePath, reference, observations).catch(() => {
-    throw new Error('Не удалось сохранить отчёт. Выбери новое имя файла.')
-  })
+  if (!observations) throw new WorkshopError('Сначала импортируй ответ ИИ.')
+  await exportWorkshopReport(filePath, reference, observations)
   return true
 })
 bind('add-source', chooseSource, 'source_import')
@@ -559,7 +565,7 @@ if (!handleWindowsInstaller()) {
   // Electron emits ready only after the entry module finishes loading.
   app.whenReady().then(async () => {
     diagnostics = createDesktopDiagnostics(app.getPath('userData'))
-    record('INFO', 'app.started')
+    record('INFO', 'app.started', { attributes: { build_id: build.buildId } })
     try {
       const saved = JSON.parse(await readFile(stateFile(), 'utf8'))
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) settings = saved

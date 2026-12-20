@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { checklist, statuses } from '../contracts/workshop.mjs'
+import { checklist, missingCategories, statuses } from '../contracts/workshop.mjs'
 
 const seconds = value => (value / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 }) + ' с'
 
@@ -12,6 +12,8 @@ export function Workshop({ bridge }) {
   const [readingVideo, setReadingVideo] = useState(false)
   const [notice, setNotice] = useState(null)
   const [error, setError] = useState(null)
+
+  const missing = observations ? missingCategories(observations) : []
 
   async function run(action) {
     setBusy(true)
@@ -42,7 +44,7 @@ export function Workshop({ bridge }) {
       <button type="button" disabled={busy} onClick={() => run(() => open(bridge.open))}>Открыть report.json</button>
     </div>
     {busy && <p role="status">Обрабатываем запрос…</p>}
-    {error && <p className="notice error" role="alert">{error}</p>}
+    {error && <p className="notice error" role="alert">{error}{observations && ' Ниже остаётся предыдущий разбор.'}</p>}
     {notice && <p className="notice" role="status">{notice}</p>}
     {reference && <>
       <p>{seconds(reference.media.durationMs)} · {reference.media.displayWidth && reference.media.displayHeight
@@ -87,7 +89,7 @@ export function Workshop({ bridge }) {
       </div>
       {terminalReady && <p>В терминале попроси Claude Code прочитать <code>PROMPT.txt</code> и сохранить разбор в <code>answer.json</code>.</p>}
       {observations !== null && <div aria-label="Результат разбора">
-        {observations.length === 0 && <p>В этом ответе нет наблюдений.</p>}
+        {missing.length > 0 && <p role="status">Неполный разбор. Нет наблюдений по разделам: {missing.join(', ')}.</p>}
         {observations.map((row, index) => <article className="workshop-observation" key={index}>
           <h3>{checklist[row.category]} · {statuses[row.status]}</h3>
           {row.item && <p>{row.item.title} · {row.catalogId}{(row.item.url || row.item.source) && ' · ' + (row.item.url || row.item.source)}</p>}

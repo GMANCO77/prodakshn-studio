@@ -95,7 +95,7 @@ export function DiagnosticCenter({
   const worker = onlineWorkers(workers)[0]
   const lastWorker = worker ?? [...workers].sort((a, b) => Date.parse(b.lastSeen) - Date.parse(a.lastSeen))[0]
   const builds = [
-    ['Установленное приложение', appInfo?.version], ['Сборка сайта', webBuild], ['Сборка API', apiBuild],
+    ['Установленное приложение', appInfo?.version], ['Сборка приложения', appInfo?.buildId], ['Сборка сайта', webBuild], ['Сборка API', apiBuild],
     [worker ? 'Движок Mac Worker' : 'Движок Mac Worker при последней связи', lastWorker?.engineReleaseId],
     ['Движок, ожидаемый API', expectedEngineRelease]
   ].filter(([, value]) => value)
