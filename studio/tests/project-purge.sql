@@ -23,7 +23,8 @@ begin
     values(job,rev,'preview',job::text || '/' || attempt_id::text || '.mp4',100,1000,repeat('a',64)) returning id into artifact;
   perform public.studio_comment(colleague,rev,500,'Test comment');
   final_job := (public.studio_enqueue(member_id,rev,'final')->>'jobId')::uuid;
-  insert into public.studio_source_checks(project_id,id,asset,status) values(project,src,'{}'::jsonb,'ready');
+  insert into public.studio_source_checks(project_id,id,asset) values(project,src,'{}'::jsonb);
+  insert into public.studio_worker_sources values(project,src,worker,'ready',now());
   begin
     perform public.studio_purge_project(member_id,project,now());
     raise exception 'Active project purged';
@@ -44,12 +45,12 @@ begin
     raise exception 'Active lease ignored';
   exception when invalid_parameter_value then null; end;
   update public.studio_jobs set lease_until=now()-interval '1 second' where id=final_job;
-  update public.studio_source_checks set status='checking',next_check_at=now()+interval '90 seconds' where project_id=project;
+  update public.studio_worker_sources set status='checking',next_check_at=now()+interval '90 seconds' where project_id=project;
   begin
     perform public.studio_purge_project(member_id,project,archived);
     raise exception 'Active source check ignored';
   exception when invalid_parameter_value then null; end;
-  update public.studio_source_checks set next_check_at=now()-interval '1 second' where project_id=project;
+  update public.studio_worker_sources set next_check_at=now()-interval '1 second' where project_id=project;
   -- Deliberately corrupt a cross-project parent link; must fail without partial deletion.
   update public.studio_revisions set parent_id=rev where id=other_rev;
   begin
@@ -85,6 +86,7 @@ begin
     or exists(select 1 from public.studio_artifacts where id=artifact)
     or exists(select 1 from public.studio_comments where revision_id=rev)
     or exists(select 1 from public.studio_source_checks where project_id=project)
+    or exists(select 1 from public.studio_worker_sources where project_id=project)
     or not exists(select 1 from public.studio_revisions where id=other_rev)
     then raise exception 'Purge isolation or completeness failed'; end if;
   if public.studio_purge_project(member_id,project,archived)->>'alreadyDeleted' is distinct from 'true'

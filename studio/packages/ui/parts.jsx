@@ -27,7 +27,7 @@ export const clock = ms => {
 }
 export const date = value => new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value))
 
-// A Mac counts as online if it reported in the last 35 seconds.
+// A builder counts as online if it reported in the last 35 seconds.
 export const onlineWorkers = workers => workers.filter(worker => Date.now() - Date.parse(worker.lastSeen) < 35000)
 
 export const catalogHref = (projectId, revisionId) =>

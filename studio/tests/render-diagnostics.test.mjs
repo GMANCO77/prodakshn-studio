@@ -280,6 +280,27 @@ test('Vision falls back without disrupting rendering and reports no geometry or 
     assert.doesNotMatch(JSON.stringify(events), /fixture-only|face_boxes|"boxes"|"text"/)
   })
 
+test('the Windows face finder answers with one list per frame and survives a broken file',
+  { timeout: 20000, skip: process.platform !== 'win32' && 'Windows required' }, async t => {
+    const area = await temporary(t)
+    const blank = join(area, 'кадр 1.bmp')
+    // A 64x64 grey 24-bit bitmap.
+    const header = Buffer.alloc(54)
+    header.write('BM')
+    header.writeUInt32LE(54 + 64 * 64 * 3, 2)
+    for (const [value, offset] of [[54, 10], [40, 14], [64, 18], [64, 22]]) header.writeUInt32LE(value, offset)
+    header.writeUInt16LE(1, 26)
+    header.writeUInt16LE(24, 28)
+    await writeFile(blank, Buffer.concat([header, Buffer.alloc(64 * 64 * 3, 128)]))
+    const broken = join(area, 'broken.jpg')
+    await writeFile(broken, 'not an image')
+    const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+      join(workspaceRoot, 'tools', 'faces.ps1'), blank, broken, join(area, 'missing.jpg')], { encoding: 'utf8', windowsHide: true })
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout), [[], [], []])
+    assert.equal(result.stderr.match(/faces: /g).length, 2, 'the blank frame opens, the other two do not')
+  })
+
 test('losing a lease cancels the render child and prevents publication',
   { timeout: 15000, skip: !supported && 'Python 3.11+, FFmpeg and FFprobe required' }, async t => {
     const { events, requests } = await worker('cancelled', t, { cancel: true })

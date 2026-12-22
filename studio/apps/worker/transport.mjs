@@ -7,6 +7,9 @@ function httpError(message, status) {
   return Object.assign(new Error(message), { code: 'HTTP_ERROR', status })
 }
 
+const driveSettings = ['STUDIO_DRIVE_CLIENT_ID', 'STUDIO_DRIVE_CLIENT_SECRET', 'STUDIO_DRIVE_REFRESH_TOKEN', 'STUDIO_DRIVE_FOLDER_ID']
+export const canExport = env => driveSettings.every(key => Boolean(env[key]))
+
 export function createTransport(config, log, fetcher = fetch) {
   async function measured(operation, context, timeoutMs, run, { quiet = false, retryDelayMs, requestAttributes } = {}) {
     const start = performance.now()
@@ -74,8 +77,7 @@ export function createTransport(config, log, fetcher = fetch) {
 
   async function publishDrive(context, job, file, size, signal) {
     const env = config.env
-    const required = ['STUDIO_DRIVE_CLIENT_ID', 'STUDIO_DRIVE_CLIENT_SECRET', 'STUDIO_DRIVE_REFRESH_TOKEN', 'STUDIO_DRIVE_FOLDER_ID']
-    if (required.some(key => !env[key])) throw new Error('Для финала настрой папку экспорта Google Drive на Mac.')
+    if (!canExport(env)) throw new Error('Для финала настрой на этом сборщике папку экспорта Google Drive.')
     const timeoutMs = 15_000
     const { access_token } = await measured('drive.oauth', context, timeoutMs, async send => {
       const response = await send('https://oauth2.googleapis.com/token', {
@@ -83,7 +85,7 @@ export function createTransport(config, log, fetcher = fetch) {
         body: new URLSearchParams({ client_id: env.STUDIO_DRIVE_CLIENT_ID, client_secret: env.STUDIO_DRIVE_CLIENT_SECRET,
           refresh_token: env.STUDIO_DRIVE_REFRESH_TOKEN, grant_type: 'refresh_token' })
       })
-      if (!response.ok) throw httpError('Пройдите авторизацию Google Drive на Mac.', response.status)
+      if (!response.ok) throw httpError('Пройдите авторизацию Google Drive на этом сборщике.', response.status)
       return response.json()
     })
     const location = await measured('drive.start', context, timeoutMs, async send => {

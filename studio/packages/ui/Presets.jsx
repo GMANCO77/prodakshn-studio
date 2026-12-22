@@ -4,7 +4,7 @@ import { isImagePath, timelineDurationMs } from '../contracts/revision.mjs'
 import { styles } from '../contracts/style-techniques.mjs'
 import { StyleLibrary } from './StyleLibrary.jsx'
 
-// Место быстрой вставки; «Авто» — по лицу в кадре (ищет сборщик на Маке).
+// Место быстрой вставки; «Авто» — по лицу в кадре (ищет сборщик).
 const placementOptions = [['auto', 'Авто — не закрывать лицо'], ['top', 'Сверху'], ['bottom', 'Снизу, над субтитрами'],
   ['left', 'Слева'], ['right', 'Справа']]
 
@@ -38,12 +38,12 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
       {project && <a className="outline-button" href={'#/' + project.id + (selected ? '/' + selected.id : '')}>К проекту</a>}
     </header>
     {!available ? <p className="preset-hint" role="status">{sync === 'offline' ? 'Нет связи со студией. Примеры доступны.' :
-      sync === 'loading' ? 'Подключаемся к студии…' : 'Примеры доступны. Применение откроется после обновления сборщика Mac.'}</p> :
+      sync === 'loading' ? 'Подключаемся к студии…' : 'Примеры доступны. Применение откроется после обновления сборщика.'}</p> :
       !selected && <p className="preset-hint">{project
         ? 'Сохрани первую версию проекта, чтобы добавить пресет.'
         : 'Открой проект, чтобы применить пресет.'}</p>}
     <h2 className="preset-style">Стиль ролика</h2>
-    {!stylesAvailable && sync === 'ready' && <p className="preset-hint">Полные стили и приёмы включатся после обновления сборщика Mac.</p>}
+    {!stylesAvailable && sync === 'ready' && <p className="preset-hint">Полные стили и приёмы включатся после обновления сборщика.</p>}
     <div className="preset-grid">
       {styles.map(style => <article className="preset-card" key={style.id}><div className="preset-card-body">
         <h3>{style.title}</h3><p>{style.description}</p>

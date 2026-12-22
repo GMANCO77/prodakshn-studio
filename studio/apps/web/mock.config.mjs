@@ -35,10 +35,12 @@ const state = {
     { id: rev(final, 1), project_id: final, author_name: 'Автор', created_at: ago(2880), engineReleaseId: engine },
     { id: rev(long, 1), project_id: long, author_name: 'Claude', created_at: ago(60), engineReleaseId: engine }
   ],
+  sources: [{ project_id: building, status: 'ready', asset: { id: uid(900), path: 'Кофейня/открытие.mp4', size: 1, sha256: 'a'.repeat(64) },
+    checks: [{ workerId: uid(801), status: 'waiting' }, { workerId: uid(802), status: 'ready' }] }],
   jobs: [
     { revision_id: rev(review, 3), profile: 'preview', state: 'succeeded' },
     { revision_id: rev(review, 2), profile: 'preview', state: 'succeeded' },
-    { revision_id: rev(building, 1), profile: 'preview', state: 'running', phase: 'rendering' },
+    { revision_id: rev(building, 1), profile: 'preview', state: 'running', phase: 'rendering', worker_name: 'Windows автора' },
     { revision_id: rev(final, 2), profile: 'preview', state: 'succeeded' },
     { revision_id: rev(final, 2), profile: 'final', state: 'succeeded' },
     { revision_id: rev(long, 1), profile: 'preview', state: 'succeeded' }
@@ -114,7 +116,9 @@ async function handle(req, res, path) {
   if (path === 'login') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' }) // any email and password
   if (path === 'session/refresh') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' })
   if (path === 'state') {
-    const workers = [{ name: 'Mac редактора', lastSeen: new Date().toISOString(), engineReleaseId: engine }]
+    const lastSeen = new Date().toISOString()
+    const workers = [{ id: uid(801), name: 'Mac редактора', lastSeen, engineReleaseId: engine, canExport: true },
+      { id: uid(802), name: 'Windows автора', lastSeen, engineReleaseId: engine, canExport: false }]
     return send(res, { ...state, workers, diagnosticsEnabled: true, projectPurgeEnabled: true })
   }
   if (path === 'diagnostics/events' && method === 'POST') {

@@ -80,7 +80,7 @@ begin
     or jsonb_array_length(snapshot->'comments') <> 1 then raise exception 'Project was not fully restored'; end if;
   if (public.studio_claim(worker, repeat('a',40))->>'profile') is distinct from 'final'
     then raise exception 'Restored pending job did not resume'; end if;
-  if has_function_privilege('anon','public.studio_claim(uuid,text)','execute') then raise exception 'Public worker scope'; end if;
+  if has_function_privilege('anon','public.studio_claim(uuid,text,boolean)','execute') then raise exception 'Public worker scope'; end if;
   if has_function_privilege('authenticated','public.studio_change_project(uuid,uuid,text,text)','execute')
     or has_function_privilege('anon','public.studio_change_project(uuid,uuid,text,text)','execute')
     or not has_function_privilege('service_role','public.studio_change_project(uuid,uuid,text,text)','execute')

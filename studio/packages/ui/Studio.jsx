@@ -3,7 +3,7 @@ import { withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { sourceOf } from '../contracts/source-media.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
-import { archiveWithReadback, versionDetails } from './model.mjs'
+import { archiveWithReadback, queueHint, sourceSummary, versionDetails } from './model.mjs'
 import { Brand, date, onlineWorkers, projectHref } from './parts.jsx'
 import { Player } from './Player.jsx'
 import { ProjectsHome } from './ProjectsHome.jsx'
@@ -22,15 +22,6 @@ const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [],
 
 function readSession() {
   try { return JSON.parse(sessionStorage.getItem('prodakshn-studio-session') ?? 'null') } catch { return null }
-}
-
-function sourceStatus(status, workerOnline) {
-  if (status === 'ready') return 'Исходник готов на Mac'
-  if (!workerOnline) return 'Mac не в сети. Проверка продолжится после подключения.'
-  if (status === 'checking') return 'Проверяем исходник на Mac'
-  if (status === 'changed') return 'Файл на Mac отличается. Проверь исходник в общей папке.'
-  if (status === 'unavailable') return 'Mac не смог прочитать файл. Проверь общую папку Google Drive на Mac.'
-  return 'Ждём синхронизацию исходника с Mac'
 }
 
 export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {}) {
@@ -189,13 +180,10 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     ? sources.find(item => item.asset.id === currentAsset.id)
     : selected ? null : sources[0]
   const unsentSource = !selected && data.sourceChecksEnabled && localAsset && !registeredSource
-  const sourceWait = registeredSource && registeredSource.status !== 'ready'
   const progress = importProgress?.projectId === project?.id ? importProgress : null
   const wrongEngine = worker && selected?.engineReleaseId &&
     !online.some(item => item.engineReleaseId === selected.engineReleaseId)
-  const queuedHint = !worker ? 'Mac не в сети. Сборка начнётся, когда он подключится.' :
-    wrongEngine ? 'Версия собрана для другого движка. Нажми „Пересобрать на текущем движке“.' :
-    sourceWait ? 'Сборка начнётся после проверки исходника на Mac.' : 'Задание в очереди.'
+  const hint = profile => queueHint({ profile, engineReleaseId: selected?.engineReleaseId, source: registeredSource, online })
 
   useEffect(() => {
     if (bridge?.onSourceProgress) return bridge.onSourceProgress(setImportProgress)
@@ -290,7 +278,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   }
   async function saveVersion(fromFile) {
     const source = fromFile ?? await (selected ? bridge.loadDraft(project.id) : prepareFirstDraft())
-    const next = revision({ ...withCurrentEngine(source, data.workers), projectId: project.id,
+    const next = revision({ ...withCurrentEngine(source, data.workers, data.expectedEngineRelease), projectId: project.id,
       parentRevisionId: Object.hasOwn(source, 'parentRevisionId') ? source.parentRevisionId : selected?.id ?? null })
     const approved = fromFile == null ? await bridge.reviewDraft(project.id, source) : null
     const snapshot = JSON.stringify(next)
@@ -318,7 +306,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   }
   async function addSource() {
     try {
-      const { engineReleaseId } = withCurrentEngine({}, data.workers)
+      const { engineReleaseId } = withCurrentEngine({}, data.workers, data.expectedEngineRelease)
       const draft = await bridge.addSource(project.id, engineReleaseId)
       if (!draft) return
       const asset = sourceOf(draft)
@@ -339,7 +327,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   async function prepareFirstDraft() {
     let draft = await bridge.loadDraft(project.id, true)
     if (!draft && registeredSource) {
-      const { engineReleaseId } = withCurrentEngine({}, data.workers)
+      const { engineReleaseId } = withCurrentEngine({}, data.workers, data.expectedEngineRelease)
       draft = await bridge.useProjectSource(project.id, engineReleaseId, registeredSource.asset)
     }
     if (!draft) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
@@ -493,14 +481,14 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
           {progress.phase === 'copying' ? 'Копируем исходник в общую папку' : 'Читаем исходник'} · {progress.percent}%
         </p> : unsentSource ? <p className="notice" role="status">
           Исходник сохранён. <button type="button" className="text-button" disabled={busy}
-            onClick={actions.registerSource}>Отправить на проверку Mac</button>
+            onClick={actions.registerSource}>Отправить на проверку</button>
         </p> : registeredSource && <p className="notice" role="status">
-          <strong>{registeredSource.asset.path.split('/').at(-1)}</strong> · {sourceStatus(registeredSource.status, Boolean(worker))}
+          <strong>{registeredSource.asset.path.split('/').at(-1)}</strong> · {sourceSummary(registeredSource, online)}
         </p>}
         <div className="workspace">
           <Player playback={playback} artifact={artifact} preview={preview} final={final} finalJob={finalJob}
             status={details.status} selected={selected} titleOf={titleOf} revisionMap={revisionMap} notes={notes}
-            queuedHint={queuedHint} rebuildButton={rebuildButton} bridge={bridge} onTime={setPlayerTime}
+            queuedHint={hint('preview')} finalHint={hint('final')} rebuildButton={rebuildButton} bridge={bridge} onTime={setPlayerTime}
             controlRef={playerControl} onCommentKey={() => reviewControl.current?.focusComment() ?? false} busy={busy}
             onBuildPreview={() => actions.build('preview')} onExport={() => actions.build('final')}
             onVideoError={() => setError('Превью недоступно. Открой версию повторно или обнови страницу.')} />

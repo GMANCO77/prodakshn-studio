@@ -35,7 +35,8 @@ function integerOr(value, fallback, min, max) {
 
 export function diagnosticsConfig(env) {
   return {
-    directory: env.STUDIO_WORKER_LOG_DIR || join(homedir(), 'Library', 'Logs', 'ProdakshnStudio', 'worker'),
+    directory: env.STUDIO_WORKER_LOG_DIR || (process.platform === 'win32'
+      ? join(homedir(), '.prodakshn-studio', 'logs') : join(homedir(), 'Library', 'Logs', 'ProdakshnStudio', 'worker')),
     level: env.STUDIO_WORKER_LOG_LEVEL?.toUpperCase(),
     maxFileBytes: integerOr(env.STUDIO_WORKER_LOG_MAX_FILE_BYTES, defaults.maxFileBytes, 2048, 100 * MiB),
     maxTotalBytes: integerOr(env.STUDIO_WORKER_LOG_MAX_TOTAL_BYTES, defaults.maxTotalBytes, 2048, 1024 * MiB),

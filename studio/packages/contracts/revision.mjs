@@ -64,7 +64,7 @@ export function timelineDurationMs(segments) {
   return Math.round(segments.reduce((sum, { start, end }) => sum + end - start, 0) * 1000)
 }
 
-// Место быстрой вставки: «Авто» — по лицу в кадре (ищет сборщик на Маке), остальное — ручной выбор.
+// Место быстрой вставки: «Авто» — по лицу в кадре (ищет сборщик), остальное — ручной выбор.
 export const placements = ['auto', 'top', 'bottom', 'left', 'right']
 
 export const isImagePath = path => typeof path === 'string' && /\.(png|jpe?g|webp)$/i.test(path)

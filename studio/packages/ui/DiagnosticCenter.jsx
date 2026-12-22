@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { diagnosticLevels } from '../contracts/diagnostic-event.mjs'
 import { diagnosticJsonl, diagnosticReport, readDiagnosticLines } from '../observability/report.mjs'
+import { builderSummary } from './model.mjs'
 import { date, onlineWorkers } from './parts.jsx'
 
-const componentNames = { desktop: 'Приложение', web: 'Веб', api: 'API', worker: 'Mac Worker' }
+const componentNames = { desktop: 'Приложение', web: 'Веб', api: 'API', worker: 'Сборщик' }
 const dateLabel = event => date(event.timestamp)
 
 function download(events) {
@@ -92,16 +93,15 @@ export function DiagnosticCenter({
     } finally { setSaving(false) }
   }
 
-  const worker = onlineWorkers(workers)[0]
-  const lastWorker = worker ?? [...workers].sort((a, b) => Date.parse(b.lastSeen) - Date.parse(a.lastSeen))[0]
+  const online = onlineWorkers(workers)
   const builds = [
     ['Установленное приложение', appInfo?.version], ['Сборка приложения', appInfo?.buildId], ['Сборка сайта', webBuild], ['Сборка API', apiBuild],
-    [worker ? 'Движок Mac Worker' : 'Движок Mac Worker при последней связи', lastWorker?.engineReleaseId],
+    ...workers.map(worker => ['Движок: ' + worker.name + (online.includes(worker) ? '' : ', не в сети'), worker.engineReleaseId]),
     ['Движок, ожидаемый API', expectedEngineRelease]
   ].filter(([, value]) => value)
   return <section className="diagnostic-center">
     <h1>Диагностика</h1>
-    <p className="eyebrow">{worker ? worker.name + ' в сети' : 'Mac Worker не в сети'}</p>
+    <p className="eyebrow">{builderSummary(online)}</p>
     {builds.length > 0 && <dl className="diagnostic-builds">
       {builds.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code title={value}>{value.slice(0, 12)}</code></dd></div>)}
     </dl>}
@@ -136,7 +136,7 @@ export function DiagnosticCenter({
           <th scope="col">Событие</th><th scope="col">Детали</th></tr></thead>
         <tbody>{events.map(event => <tr key={event.event_id}>
           <td><time dateTime={event.timestamp}>{dateLabel(event)}</time></td>
-          <td>{componentNames[event.component]}</td>
+          <td>{event.worker_name ?? componentNames[event.component]}</td>
           <td>{event.level}</td>
           <td><code>{event.event}</code></td>
           <td>{[event.attributes.route ?? event.attributes.operation, event.attributes.dependency, event.error?.code, event.attributes.network_reason,

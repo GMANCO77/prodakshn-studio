@@ -197,7 +197,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const state = await call('state')
     let next
     try {
-      next = { ...withCurrentEngine(checked.revision, state.workers), projectId }
+      next = { ...withCurrentEngine(checked.revision, state.workers, state.expectedEngineRelease), projectId }
     } catch (error) {
       throw new CommandError(error.message)
     }

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { revision, uuid } from '../../packages/contracts/revision.mjs'
 import { engineRelease } from './engine-release.mjs'
 import { verifyPendingSource } from './source-check.mjs'
-import { createTransport } from './transport.mjs'
+import { canExport, createTransport } from './transport.mjs'
 import { createDiagnostics, diagnosticsConfig, elapsed } from './diagnostics/logger.mjs'
 import { heartbeatObserver } from './diagnostics/heartbeat.mjs'
 import { captureProcessLogs, captureToolLifecycle, observeRemotionProgress } from './diagnostics/process-logs.mjs'
@@ -23,7 +23,7 @@ function configuration(env) {
   }
   return {
     root, origin: url.origin, token: env.STUDIO_WORKER_TOKEN, media: resolve(env.STUDIO_MEDIA_ROOT),
-    python: env.STUDIO_PYTHON ?? join(root, 'tools', 'venv', 'bin', 'python'),
+    python: env.STUDIO_PYTHON ?? join(root, 'tools', 'venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python'])),
     engine: engineRelease(root),
     env
   }
@@ -57,7 +57,9 @@ function renderChild(config, args, signal, log, context) {
       if (!child.pid) return
       try {
         if (grouped) process.kill(-child.pid, 'SIGTERM')
-        else child.kill()
+        // Windows has no process groups: killing Python alone would leave FFmpeg, Node and the browser running.
+        else spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true })
+          .once('error', () => child.kill())
       } catch (error) {
         if (error.code !== 'ESRCH') console.warn('Render shutdown:', error.code)
       }
@@ -88,7 +90,7 @@ function renderChild(config, args, signal, log, context) {
         return
       }
       const error = spawnError ?? Object.assign(
-        new Error(mediaError ?? ('Движок завершился с ошибкой ' + (code ?? exitSignal) + '. Журнал на Mac содержит подробности.')),
+        new Error(mediaError ?? ('Движок завершился с ошибкой ' + (code ?? exitSignal) + '. Журнал сборщика содержит подробности.')),
         { code: signal.aborted ? 'RENDER_CANCELLED' : exitSignal ? 'RENDER_PROCESS_SIGNAL' : 'RENDER_EXIT' }
       )
       if (validationError && !signal.aborted) {
@@ -264,8 +266,8 @@ export async function runWorker({
   try {
     let config
     try {
-      if (process.platform !== 'darwin' && env.STUDIO_WORKER_ALLOW_OTHER_OS !== '1') {
-        throw new Error('Фоновый рендер Продакшн Студио рассчитан на Mac.')
+      if (!['darwin', 'win32'].includes(process.platform) && env.STUDIO_WORKER_ALLOW_OTHER_OS !== '1') {
+        throw new Error('Фоновый рендер Продакшн Студио рассчитан на Mac и Windows.')
       }
       config = configuration(env)
       log.setEngineRelease(config.engine)
@@ -288,7 +290,9 @@ export async function runWorker({
         log.emit('TRACE', 'job.claim.started')
         let next
         try {
-          next = await transport.request('claim', { engineReleaseId: config.engine, sourceChecks: true })
+          next = await transport.request('claim', {
+            engineReleaseId: config.engine, sourceChecks: true, canExport: canExport(config.env)
+          })
         } catch (error) {
           log.emit('WARN', 'job.claim.failed', {
             durationMs: elapsed(claimStart), error, retryable: true, attributes: { retry_delay_ms: 10_000 }
