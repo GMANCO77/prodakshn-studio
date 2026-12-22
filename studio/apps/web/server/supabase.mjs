@@ -44,6 +44,19 @@ export function supabase(env = process.env, request = fetch, observe = () => {})
       try { observe({ dependency, status, failure, durationMs: Math.round(performance.now() - started) }) } catch {}
     }
   }
+  function checkAuth({ response, payload }, message) {
+    const status = response.status
+    if ([400, 401, 403, 422].includes(status)) throw new StudioError(401, message)
+    if (status === 429) throw new StudioError(429, 'Слишком много запросов. Повтори чуть позже.')
+    if (!response.ok || !payload) throw new StudioError(503, 'Сервис входа временно недоступен.')
+  }
+  function checkTokens(result, message) {
+    checkAuth(result, message)
+    const { access_token, refresh_token } = result.payload
+    if (typeof access_token !== 'string' || !access_token || typeof refresh_token !== 'string' || !refresh_token) {
+      throw new StudioError(503, 'Сервис входа вернул неполную сессию.')
+    }
+  }
   const denied = () => new StudioError(403, 'Доступ к студии не выдан.')
   const session = payload => ({ accessToken: payload.access_token, refreshToken: payload.refresh_token })
   const objectPath = key => key.split('/').map(encodeURIComponent).join('/')
@@ -57,7 +70,7 @@ export function supabase(env = process.env, request = fetch, observe = () => {})
       const { response, payload } = await call('/auth/v1/token?grant_type=password', {
         method: 'POST', key: anon, data: { email, password }
       })
-      if (!response.ok || !payload?.access_token) throw new StudioError(401, 'Проверь почту и пароль.')
+      checkTokens({ response, payload }, 'Проверь почту и пароль.')
       await this.user(payload.access_token)
       return session(payload)
     },
@@ -65,13 +78,14 @@ export function supabase(env = process.env, request = fetch, observe = () => {})
       const { response, payload } = await call('/auth/v1/token?grant_type=refresh_token', {
         method: 'POST', key: anon, data: { refresh_token: refreshToken }
       })
-      if (!response.ok || !payload?.access_token) throw new StudioError(401, 'Войди в студию заново.')
+      checkTokens({ response, payload }, 'Войди в студию заново.')
       await this.user(payload.access_token)
       return session(payload)
     },
     async user(token) {
       const result = await call('/auth/v1/user', { key: anon, token })
-      if (!result.response.ok || !result.payload?.id) throw new StudioError(401, 'Войди в студию.')
+      checkAuth(result, 'Войди в студию.')
+      if (!result.payload.id) throw new StudioError(503, 'Сервис входа не подтвердил пользователя.')
       const id = result.payload.id
       const membership = await call('/rest/v1/studio_members?select=user_id&user_id=eq.' + encodeURIComponent(id) + '&limit=1')
       if (!membership.response.ok) throw new Error('Membership lookup failed')

@@ -16,6 +16,7 @@ import { Workshop } from './Workshop.jsx'
 import { buildHeader, diagnosticBuildId, StudioTransportError, traceHeader } from '../observability/request.mjs'
 import { diagnosticTraceId } from '../contracts/diagnostic-event.mjs'
 
+import { sessionRequests } from './session-request.mjs'
 const bridge = globalThis.studioDesktop
 const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [], sources: [] }
 
@@ -38,8 +39,8 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   const [appInfo, setAppInfo] = useState(null)
   const [mediaFolder, setMediaFolder] = useState('')
   const [session, setSession] = useState(readSession)
-  const sessionRef = useRef(session)
-  const refreshRef = useRef()
+  const [auth] = useState(() => sessionRequests(session, applySession))
+  const setLogin = auth.replace
   const operationRef = useRef()
   const presetOperation = useRef()
   const [data, setData] = useState(empty)
@@ -64,11 +65,15 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   const [localSource, setLocalSource] = useState(null)
   const [importProgress, setImportProgress] = useState(null)
 
-  function setLogin(next) {
-    sessionRef.current = next
+  function applySession(next) {
     setSession(next)
     if (!next) {
+      bridge?.signOut().catch(() => {})
       diagnostics?.clear()
+      setPlayback('')
+      setLoadedMap(null)
+      setNotesDraft({})
+      operationRef.current = null
       stateGeneration.current++
       setData(empty)
       setSync('loading')
@@ -84,13 +89,10 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     } catch {}
   }
 
-  async function http(pathname, options = {}) {
-    const { method = 'GET', body, anonymous = false, retry = true } = options
-    const authorization = !anonymous && sessionRef.current ? 'Bearer ' + sessionRef.current.accessToken : undefined
-    const payload = body === undefined ? undefined : JSON.stringify(body)
+  async function send(pathname, { method, payload, authorization }) {
     let response
     try {
-      response = bridge ? await bridge.request(pathname, { method, body: payload, authorization }) :
+      response = bridge ? await bridge.request(pathname, { method, body: payload, authorization, origin }) :
         await request('/api/v1/' + pathname, {
           method, cache: 'no-store', headers: { 'content-type': 'application/json', ...(authorization ? { authorization } : {}) },
           body: payload
@@ -106,23 +108,12 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       if (!response.ok || error.name === 'SyntaxError') return {}
       throw new StudioTransportError(trace)
     })
-    if (response.status === 401 && !anonymous && retry && sessionRef.current?.refreshToken) {
-      refreshRef.current ??= http('session/refresh', { method: 'POST', anonymous: true, body: {
-        refreshToken: sessionRef.current.refreshToken
-      } }).then(setLogin).catch(failure => { setLogin(null); throw failure }).finally(() => { refreshRef.current = null })
-      await refreshRef.current
-      return http(pathname, { ...options, retry: false })
-    }
-    if (response.status === 401 && !anonymous) setLogin(null)
-    if (!response.ok) {
-      const message = value?.error ?? 'Студия недоступна.'
-      throw new Error(response.status >= 500 && trace ? message + ' Код запроса ' + trace + '.' : message)
-    }
-    if (pathname === 'state') {
-      const apiBuild = diagnosticBuildId(bridge ? response.apiBuild : response.headers?.get(buildHeader))
-      return { ...value, apiBuild }
-    }
-    return value
+    const apiBuild = diagnosticBuildId(bridge ? response.apiBuild : response.headers?.get(buildHeader))
+    return { response: { ok: response.ok, status: response.status, apiBuild }, value, trace }
+  }
+
+  function http(pathname, options) {
+    return auth.http(pathname, options, send)
   }
 
   async function run(action, onFailure = setError) {
@@ -464,7 +455,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     <Sidebar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync}
       query={query} setQuery={setQuery} busy={busy} bridge={bridge} appInfo={appInfo}
       onCreate={() => showProjectDialog('create')} onSettings={() => setConfiguration(true)}
-      onSignOut={() => { bridge?.signOut().catch(() => {}); setLogin(null) }} />
+      onSignOut={() => setLogin(null)} />
     <main>
       {error && <p className="notice error" role="alert">{error}</p>}
       <div className="live-region" role="status">{message && <p className="notice">{message}</p>}</div>
