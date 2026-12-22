@@ -186,7 +186,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const checked = explainRevision(local.card)
     if (!checked.ok) return checked.text
     const { warning } = reviewTiming(checked.revision, local)
-    return warning ? 'Требуется подтверждение в Studio. ' + warning : checked.text
+    return warning ? 'Проверь нарезку: build соберёт её без вопроса. ' + warning : checked.text
   }
 
   async function build() {

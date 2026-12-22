@@ -461,12 +461,9 @@ async function startCommandChannel() {
   const channel = await commandChannel()
   await refreshDraftSessions(join(app.getPath('userData'), 'drafts'), await claudeFiles(channel))
 }
-async function confirmBuild(warning) {
-  const choice = await dialog.showMessageBox(window, {
-    type: 'warning', title: 'Проверка монтажа', message: 'Подтвердить нарезку перед сборкой?',
-    detail: warning, buttons: ['Отмена', 'Подтвердить и собрать'], defaultId: 0, cancelId: 0
-  })
-  return choice.response === 1
+// Решение автора 2026-12-22: собирать сразу, без окна с вопросом. О смене нарезки Claude предупреждает команда check.
+async function confirmBuild() {
+  return true
 }
 bind('load-draft', async (projectId, optional) => {
   const directory = await draftFolder(projectId)
