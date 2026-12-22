@@ -18,6 +18,10 @@ export const icons = {
   sound: 'M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
   soundOff: 'M4 9h4l5-4v14l-5-4H4zM17 9.5l5 5M22 9.5l-5 5',
   expand: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  menu: 'M4 7h16M4 12h16M4 17h16',
+  close: 'M6 6l12 12M18 6L6 18',
+  keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M8 14h8',
+  wand: 'M5 19L15 9M17 3v4M15 5h4M19 11v3M17.500 12.500h3M8 4v3M6.500 5.500h3',
   shrink: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'
 }
 
@@ -58,5 +62,5 @@ export function Brand() {
 }
 
 export function StatusBadge({ status }) {
-  return <span className={'status-badge status-' + status.key}>{status.label}</span>
+  return <span className={'status status-' + status.key}>{status.label}</span>
 }

@@ -1,16 +1,15 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { commentMarkers, hotkey, stages, timecode, timelineLanes } from './model.mjs'
-import { clock, icon, icons, StatusBadge } from './parts.jsx'
+import { clock, icon, icons } from './parts.jsx'
 
 const frame = 1 / 30 // seconds: one step of the position slider
-const keysHint = 'Пробел — пауза · ← → — кадр · Shift — секунда · C — комментарий · F — во весь экран · M — звук'
+const keys = [['Пробел', 'пауза'], ['← →', 'кадр'], ['Shift + ← →', 'секунда'], ['C', 'правка'], ['F', 'весь экран'], ['M', 'звук']]
 const lanePosition = item => ({ left: item.left + '%', width: item.width + '%' })
 
 // The preview of the selected version: video with its own controls, comment markers, the cut at a glance,
-// keyboard shortcuts, and the build / export buttons. Without a preview it shows the build state instead.
+// and keyboard shortcuts. Without a preview it shows the build state; what to press is in the next-step line above.
 // `controlRef.current.seek(ms)` moves the video from outside (the comment cards of the review panel).
-export function Player({ playback, artifact, preview, final, finalJob, status, selected, titleOf, revisionMap, notes,
-  queuedHint, finalHint, rebuildButton, bridge, onTime, controlRef, onCommentKey, busy, onBuildPreview, onExport, onVideoError }) {
+export function Player({ playback, artifact, preview, selected, revisionMap, notes, onTime, controlRef, onCommentKey, onVideoError }) {
   const root = useRef(null)
   const frameRef = useRef(null)
   const playerRef = useRef(null)
@@ -19,12 +18,15 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
   const [time, setTime] = useState(0)
   const [videoDuration, setVideoDuration] = useState(0)
   const [playing, setPlaying] = useState(false)
+  const [showKeys, setShowKeys] = useState(false)
+  const [ratio, setRatio] = useState(null) // the video's own proportions: reels are vertical, interviews are not
   const [source, setSource] = useState(playback)
   if (source !== playback) {
     setSource(playback)
     setTime(0)
     setVideoDuration(0)
     setPlaying(false)
+    setRatio(null)
   }
 
   const durationMs = videoDuration || artifact?.duration_ms || 0
@@ -115,10 +117,13 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
   const readDuration = event => {
     const seconds = event.currentTarget.duration
     setVideoDuration(Number.isFinite(seconds) ? seconds * 1000 : 0)
+    const { videoWidth, videoHeight } = event.currentTarget
+    if (videoWidth && videoHeight) setRatio(videoWidth / videoHeight)
   }
 
   return <section className="player" aria-label="Плеер" ref={root}>
-    <div className="player-frame" ref={frameRef}>
+    <div className={playback ? 'player-frame has-video' : 'player-frame'} ref={frameRef}
+      style={ratio ? { '--ratio': ratio } : undefined}>
       {playback ? <video ref={playerRef} src={playback} preload="metadata" playsInline onClick={toggle}
         onPlay={() => setPlaying(true)}
         onPause={event => { setPlaying(false); report(event.currentTarget) }}
@@ -128,31 +133,25 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
         onLoadedMetadata={readDuration} onDurationChange={readDuration}
         onVolumeChange={event => setMuted(event.currentTarget.muted)}
         onError={onVideoError} /> :
-        <div className="monitor-empty">{icon(icons.film, 34)}
-          <strong>{artifact ? 'Загружаем превью' : preview ? stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
-          {preview?.state === 'queued' ? <><p>{queuedHint}</p>{rebuildButton}</> :
-            preview?.error ? <><p role="alert">{(preview.worker_name ? preview.worker_name + ': ' : '') + preview.error}</p>
-              {rebuildButton}</> :
-            preview?.state === 'running' && preview.worker_name ? <p>Собирает {preview.worker_name}</p> :
-            !preview && <p>{selected ? 'Нажми «Собрать превью».' : bridge ?
-              'Добавь исходник, затем сохрани версию для сборки.' : 'Импортируй монтажную карту для сборки.'}</p>}
+        <div className="monitor-empty">{icon(icons.film, 30)}
+          <strong>{artifact ? 'Загружаем превью…' : preview && preview.state !== 'succeeded' ?
+            stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
+          {['queued', 'running'].includes(preview?.state) && <i className="working" aria-hidden="true" />}
         </div>}
-      {selected && <div className="player-badges">
-        <span className="player-badge">{titleOf(selected)} · {selected.author_name}</span>
-        <StatusBadge status={status} />
-      </div>}
     </div>
 
-    <div className="player-body">
+    {(playback || lanes.durationMs > 0) && <div className="player-body">
       {playback && <>
         <div className="player-bar">
           <button type="button" className="play-button" aria-label={playing ? 'Пауза' : 'Воспроизвести'} onClick={toggle}>
             {icon(playing ? icons.pause : icons.play, 16)}</button>
           <span className="player-time">{timecode(time)} <span>/ {timecode(durationMs)}</span></span>
           <div className="player-tools">
-            <button type="button" className="player-icon-button" aria-label="Без звука" title="Без звука" aria-pressed={muted}
+            <button type="button" className="icon-button" aria-label="Горячие клавиши" title="Горячие клавиши"
+              aria-expanded={showKeys} aria-controls="player-keys" onClick={() => setShowKeys(value => !value)}>{icon(icons.keyboard, 18)}</button>
+            <button type="button" className="icon-button" aria-label="Без звука" title="Без звука" aria-pressed={muted}
               onClick={toggleMute}>{icon(muted ? icons.soundOff : icons.sound, 18)}</button>
-            <button type="button" className="player-icon-button" aria-label={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+            <button type="button" className="icon-button" aria-label={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
               title={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
               onClick={toggleFullscreen}>{icon(fullscreen ? icons.shrink : icons.expand, 18)}</button>
           </div>
@@ -161,7 +160,7 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
           <div className="player-markers">
             {markers.map(marker => <button type="button" key={marker.id} className="player-marker"
               style={{ left: marker.left + '%' }} title={(marker.author ?? '') + ', ' + clock(marker.timeMs)}
-              aria-label={['Комментарий', marker.author, clock(marker.timeMs)].filter(Boolean).join(' ')}
+              aria-label={['Правка', marker.author, clock(marker.timeMs)].filter(Boolean).join(' ')}
               onClick={() => seek(marker.timeMs)}><span aria-hidden="true">{marker.initial}</span></button>)}
           </div>
           <input type="range" className="player-range" aria-label="Позиция" aria-valuetext={timecode(time)}
@@ -183,23 +182,8 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
           <span key={index} style={lanePosition(item)} />)}</div>
       </div>}
 
-      <div className="player-foot">
-        {playback && <p className="player-keys">{keysHint}</p>}
-        <div className="player-actions">
-          {selected && !(rebuildButton && preview?.state === 'failed') && <button type="button" className="outline-button"
-            disabled={busy || ['queued', 'running'].includes(preview?.state) || Boolean(artifact)}
-            onClick={onBuildPreview}>{preview?.state === 'failed' ? 'Повторить сборку' : 'Собрать превью'}</button>}
-          {final ? <a className="outline-button" href={'https://drive.google.com/file/d/' + final.drive_id + '/view'}
-            target="_blank" rel="noreferrer">Финал в Drive ↗</a> :
-            artifact && <button type="button" className="outline-button" title={finalJob?.error ?? undefined}
-              disabled={busy || ['queued', 'running'].includes(finalJob?.state)} onClick={onExport}>
-              {finalJob?.state === 'failed' ? 'Повторить экспорт' :
-                finalJob ? stages[finalJob.phase ?? finalJob.state] : 'Экспортировать финал'}</button>}
-        </div>
-      </div>
-      {finalJob?.state === 'queued' && <div className="player-note"><p className="queue-hint">{finalHint}</p>{rebuildButton}</div>}
-      {finalJob?.state === 'running' && finalJob.worker_name && <p className="player-note queue-hint">Финал собирает {finalJob.worker_name}</p>}
-      {finalJob?.error && <p className="player-note player-error">{(finalJob.worker_name ? finalJob.worker_name + ': ' : '') + finalJob.error}</p>}
-    </div>
+      {playback && showKeys && <dl className="player-keys" id="player-keys">{keys.map(([key, what]) =>
+        <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}</dl>}
+    </div>}
   </section>
 }

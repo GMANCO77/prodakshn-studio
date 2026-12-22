@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { builderSummary, commentMarkers, contrast, filterProjects, hotkey, palette, plural, projectSteps, queueHint, sourceSummary, projectStatus, projectSummary,
-  splitTitle, stages, timecode, timelineLanes, versionDetails, versionStatus } from '../packages/ui/model.mjs'
+import { builderSummary, commentMarkers, contrast, filterProjects, hotkey, nextStep, palette, plural, projectSteps, queueHint, sourceSummary, projectStatus, projectSummary,
+  stages, timecode, timelineLanes, versionDetails, versionStatus } from '../packages/ui/model.mjs'
 
 test('palette text pairs meet 4.5:1', () => {
-  for (const [fg, bg] of [['text','bg'],['text2','s2'],['text2','s3'],['muted','bg'],['muted','s1'],['muted','s2'],['acc','bg'],['acc','s1'],['onAcc','acc'],['onAcc','text'],['ok','s1']])
+  for (const [fg, bg] of [['text','bg'],['text2','s2'],['text2','s3'],['muted','bg'],['muted','s1'],['muted','s2'],['acc','bg'],['acc','s1'],['onAcc','acc'],['onAcc','text'],['ok','s1'],['bad','bg'],['bad','s1'],['onAcc','bad']])
     assert.ok(contrast(palette[fg], palette[bg]) >= 4.5, fg + ' on ' + bg)
   assert.ok(contrast(palette.muted, palette.s3) < 4.5) // поэтому muted на s3 запрещён
   assert.equal(contrast('#FFFFFF', '#000000').toFixed(1), '21.0')
@@ -41,12 +41,6 @@ test('plural picks the Russian form', () => {
   const f = n => plural(n, 'правка', 'правки', 'правок')
   assert.deepEqual([1, 2, 4, 5, 11, 12, 14, 21, 22, 25, 111].map(f),
     ['правка', 'правки', 'правки', 'правок', 'правок', 'правок', 'правок', 'правка', 'правки', 'правок', 'правок'])
-})
-
-test('splitTitle keeps the exact title', () => {
-  assert.deepEqual(splitTitle('Рост подписчиков ×3'), ['Рост подписчиков ', '×3'])
-  assert.deepEqual(splitTitle('Подкаст'), ['Подкаст', ''])
-  for (const t of ['a b', '  x  y ', 'Кофейня «Зерно»']) assert.equal(splitTitle(t).join(''), t)
 })
 
 test('version status order', () => {
@@ -130,11 +124,13 @@ test('steps: first unfinished is current, review counts notes', () => {
   const base = { project: { brief: '' }, selected: null, preview: null, final: null, finalJob: null, notes: [] }
   const steps = projectSteps(base)
   assert.deepEqual(steps.map(s => s.key), ['brief', 'edit', 'preview', 'review', 'final'])
-  assert.deepEqual(steps.map(s => s.label), ['Задание', 'Монтаж с Claude', 'Превью', 'Правки клиента', 'Финал в Drive'])
+  assert.deepEqual(steps.map(s => s.label), ['Задание', 'Монтаж', 'Превью', 'Правки', 'Финал'])
   assert.deepEqual(states(base), ['current', 'todo', 'todo', 'todo', 'todo'])
   assert.deepEqual(states({ ...base, project: { brief: '  ' } }), ['current', 'todo', 'todo', 'todo', 'todo'])
   assert.deepEqual(states({ ...base, project: { brief: 'x' } }), ['done', 'current', 'todo', 'todo', 'todo'])
   assert.deepEqual(states({ ...base, project: { brief: 'x' }, selected: {}, preview: {} }), ['done', 'done', 'done', 'current', 'todo'])
+  // без текста задания ролик с версией всё равно ушёл дальше: этап должен совпадать со «следующим шагом»
+  assert.deepEqual(states({ ...base, selected: {}, preview: {} }), ['done', 'done', 'done', 'current', 'todo'])
   const notes = [{}, {}, {}]
   const withFinal = projectSteps({ project: { brief: 'x' }, selected: {}, preview: {}, final: {}, finalJob: null, notes })
   assert.deepEqual(withFinal.map(s => s.state), ['done', 'done', 'done', 'done', 'current'])
@@ -229,4 +225,31 @@ test('versionDetails gathers what one version has, newest job first', () => {
 test('theme.css contains every palette color', () => {
   const css = readFileSync(new URL('../packages/ui/theme.css', import.meta.url), 'utf8').toUpperCase()
   for (const [name, hex] of Object.entries(palette)) assert.ok(css.includes(hex), name + ' ' + hex)
+})
+
+test('the next step has one main button for every stage', () => {
+  const step = (details = {}, rest = {}) => {
+    const { tone, title, text, action, label } = nextStep({ desktop: true, hasSource: true, selected: {}, wrongEngine: false,
+      previewHint: 'подсказка превью', finalHint: 'подсказка финала', ...rest,
+      details: { artifact: undefined, preview: undefined, final: undefined, finalJob: undefined, notes: [], ...details } })
+    return { tone, title, text, action, label }
+  }
+  const artifact = {}
+  assert.equal(step({}, { selected: null, hasSource: false }).action, 'addSource')
+  assert.equal(step({}, { selected: null }).action, 'openClaude')
+  assert.equal(step({}, { selected: null, desktop: false }).action, 'importMap')
+  assert.equal(step().action, 'buildPreview')
+  const queued = step({ preview: { state: 'queued' } })
+  assert.deepEqual([queued.title, queued.text, queued.action], ['Превью: в очереди', 'подсказка превью', null])
+  assert.equal(step({ preview: { state: 'queued' } }, { wrongEngine: true }).action, 'rebuild')
+  assert.equal(step({ preview: { state: 'running', phase: 'rendering', worker_name: 'Mac редактора' } }).text, 'Собирает Mac редактора.')
+  const failed = step({ preview: { state: 'failed', worker_name: 'Mac редактора', error: 'нет файла' } })
+  assert.deepEqual([failed.tone, failed.text, failed.label], ['bad', 'Mac редактора: нет файла', 'Повторить сборку'])
+  assert.equal(step({ preview: { state: 'failed' } }, { wrongEngine: true }).label, 'Пересобрать на текущем движке')
+  assert.equal(step({ artifact }).action, 'buildFinal')
+  assert.deepEqual([step({ artifact, notes: [{}, {}] }).title, step({ artifact, notes: [{}, {}] }).action], ['2 правки к этой версии', 'openClaude'])
+  assert.equal(step({ artifact, notes: [{}] }, { desktop: false }).action, null) // на сайте Claude Code нет
+  assert.equal(step({ artifact, notes: [{}], finalJob: { state: 'queued' } }).text, 'подсказка финала')
+  assert.equal(step({ artifact, finalJob: { state: 'failed', error: 'Drive' } }).label, 'Повторить сборку финала')
+  assert.equal(step({ artifact, notes: [{}], final: {}, finalJob: { state: 'succeeded' } }).action, 'openFinal')
 })

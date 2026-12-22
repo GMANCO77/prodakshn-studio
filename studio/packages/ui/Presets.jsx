@@ -29,20 +29,20 @@ function PresetRelations({ preset }) {
 }
 
 export function PresetCatalog({ available, stylesAvailable, sync, project, selected, onApply, readLibrary }) {
-  return <section className="preset-catalog" aria-labelledby="preset-catalog-title">
-    <header className="preset-heading">
+  return <section className="page preset-catalog" aria-labelledby="preset-catalog-title">
+    <header className="page-head">
       <div>
-        <p className="eyebrow">{project ? 'Каталог · ' + project.title : 'Каталог'}</p>
-        <h1 id="preset-catalog-title">Стили <em>и пресеты</em></h1>
+        <h1 id="preset-catalog-title">Стили и приёмы</h1>
+        {project && <p>Для проекта «{project.title}»</p>}
       </div>
-      {project && <a className="outline-button" href={'#/' + project.id + (selected ? '/' + selected.id : '')}>К проекту</a>}
+      {project && <a className="outline-button" href={'#/' + project.id + (selected ? '/' + selected.id : '')}>Вернуться к проекту</a>}
     </header>
     {!available ? <p className="preset-hint" role="status">{sync === 'offline' ? 'Нет связи со студией. Примеры доступны.' :
       sync === 'loading' ? 'Подключаемся к студии…' : 'Примеры доступны. Применение откроется после обновления сборщика.'}</p> :
       !selected && <p className="preset-hint">{project
-        ? 'Сохрани первую версию проекта, чтобы добавить пресет.'
-        : 'Открой проект, чтобы применить пресет.'}</p>}
-    <h2 className="preset-style">Стиль ролика</h2>
+        ? 'Сохрани первую версию проекта, чтобы добавлять приёмы.'
+        : 'Открой проект, чтобы применить стиль или приём.'}</p>}
+    <h2 className="section-title">Стиль ролика</h2>
     {!stylesAvailable && sync === 'ready' && <p className="preset-hint">Полные стили и приёмы включатся после обновления сборщика.</p>}
     <div className="preset-grid">
       {styles.map(style => <article className="preset-card" key={style.id}><div className="preset-card-body">
@@ -52,7 +52,7 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
       </div></article>)}
     </div>
     <StyleLibrary readLibrary={readLibrary} canApply={Boolean(stylesAvailable && selected)} onApply={onApply} />
-    <h2 className="preset-style">Быстрые вставки VOX</h2>
+    <h2 className="section-title">Быстрые вставки VOX</h2>
     <div className="preset-grid">
       {presets.map(preset => <article className="preset-card" key={preset.id}>
         <video id={'example-' + preset.id} src={demoPath(preset.demo)} poster={demoPath(preset.poster)} controls playsInline
@@ -61,7 +61,7 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
           <h3>{preset.title}</h3>
           <p>{preset.use}</p>
           <p className="preset-guidance">{preset.guidance}</p>
-          <button className="cream-button" disabled={!available || !selected} onClick={() => onApply(preset)}>Применить к версии</button>
+          <button type="button" className="outline-button" disabled={!available || !selected} onClick={() => onApply(preset)}>Добавить в ролик</button>
           <PresetRelations preset={preset} />
         </div>
       </article>)}
@@ -192,7 +192,7 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
       {(error || fieldError) && <p className="dialog-error" role="alert">{fieldError || error}</p>}
       <div className="dialog-actions">
         <button type="button" disabled={busy || picking} onClick={onClose}>Отмена</button>
-        <button className="cream-button" disabled={busy || picking || !enoughTime}>{busy ? 'Отправляем…' : 'Применить и собрать'}</button>
+        <button className="primary-button" disabled={busy || picking || !enoughTime}>{busy ? 'Отправляем…' : 'Применить и собрать'}</button>
       </div>
     </form>
   </dialog>

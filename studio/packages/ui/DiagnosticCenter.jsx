@@ -99,9 +99,9 @@ export function DiagnosticCenter({
     ...workers.map(worker => ['Движок: ' + worker.name + (online.includes(worker) ? '' : ', не в сети'), worker.engineReleaseId]),
     ['Движок, ожидаемый API', expectedEngineRelease]
   ].filter(([, value]) => value)
-  return <section className="diagnostic-center">
+  return <section className="page diagnostic-center">
     <h1>Диагностика</h1>
-    <p className="eyebrow">{builderSummary(online)}</p>
+    <p>{builderSummary(online)}</p>
     {builds.length > 0 && <dl className="diagnostic-builds">
       {builds.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code title={value}>{value.slice(0, 12)}</code></dd></div>)}
     </dl>}

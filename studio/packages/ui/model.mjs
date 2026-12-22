@@ -7,7 +7,7 @@ export const stages = { queued: 'В очереди', preparing: 'Подгото�
   running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' }
 
 export const palette = { bg: '#F3F3F2', s1: '#FFFFFF', s2: '#F8F8F7', s3: '#E9E9E7', line: '#E2E2DF', line2: '#CFCFCB',
-  text: '#1A1B1D', text2: '#45474C', muted: '#686A70', acc: '#2F57D9', onAcc: '#FFFFFF', ok: '#23794A' }
+  text: '#1A1B1D', text2: '#45474C', muted: '#686A70', acc: '#2F57D9', onAcc: '#FFFFFF', ok: '#23794A', bad: '#B3261E' }
 
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -26,11 +26,6 @@ export function plural(n, one, few, many) {
   if (m10 === 1) return one
   if (m10 >= 2 && m10 <= 4) return few
   return many
-}
-
-export function splitTitle(title) {
-  const match = title.match(/^([\s\S]*\s)(\S[\s\S]*)$/)
-  return match && match[1].trim() ? [match[1], match[2]] : [title, '']
 }
 
 export function versionStatus(revisionId, jobs = [], artifacts = []) {
@@ -93,6 +88,19 @@ export function builderSummary(online) {
   return online.length === 1 ? online[0].name + ' в сети' : 'В сети: ' + online.map(worker => worker.name).join(', ')
 }
 
+// The button of the builder on this computer. `release` is the version in its folder, `expected` is what the studio waits for.
+export function localBuilderView({ found, running, updating, release, pressed, expected }) {
+  const outdated = Boolean(release && expected && release !== expected)
+  if (updating) return { button: 'Обновляем сборщик…', waiting: true, main: false,
+    text: 'Он закончит текущую сборку, обновится и включится сам.' }
+  if (running) return outdated ?
+    { button: 'Обновить сборщик', waiting: false, main: true, text: 'Вышла новая версия. Без обновления сборщик не возьмёт задания.' } :
+    { button: 'Обновить сборщик', waiting: false, main: false, text: release && expected ? 'Работает, версия свежая.' : 'Работает на этом компьютере.' }
+  if (pressed) return { button: 'Запускаем сборщик…', waiting: true, main: false, text: 'Открылось окно сборщика. Не закрывай его.' }
+  return { button: 'Запустить сборщик', waiting: false, main: false,
+    text: found ? 'На этом компьютере он выключен. При запуске обновится сам.' : 'Понадобится указать папку сборщика.' }
+}
+
 // 12080 → '00:12.08' (minutes, seconds, hundredths).
 export function timecode(ms) {
   const hundredths = Number.isFinite(ms) && ms > 0 ? Math.round(ms / 10) : 0
@@ -132,11 +140,11 @@ export function filterProjects(projects, data, filter, query) {
 
 export function projectSteps({ project, selected, preview, final, finalJob, notes }) {
   const steps = [
-    { key: 'brief', label: 'Задание', done: Boolean(project.brief?.trim()) },
-    { key: 'edit', label: 'Монтаж с Claude', done: Boolean(selected) },
+    { key: 'brief', label: 'Задание', done: Boolean(selected || project.brief?.trim()) },
+    { key: 'edit', label: 'Монтаж', done: Boolean(selected) },
     { key: 'preview', label: 'Превью', done: Boolean(preview) },
-    { key: 'review', label: 'Правки клиента', done: Boolean(finalJob || final), count: notes.length },
-    { key: 'final', label: 'Финал в Drive', done: Boolean(final) },
+    { key: 'review', label: 'Правки', done: Boolean(finalJob || final), count: notes.length },
+    { key: 'final', label: 'Финал', done: Boolean(final) },
   ]
   const first = steps.findIndex(step => !step.done)
   const current = first === -1 ? steps.length - 1 : first
@@ -144,6 +152,46 @@ export function projectSteps({ project, selected, preview, final, finalJob, note
     key, label, count: count ?? 0,
     state: index === current && (first !== -1 || index === steps.length - 1) ? 'current' : done ? 'done' : 'todo',
   }))
+}
+
+// The one thing to do next, shown under the project's title. `action` is the main button, null while there is nothing to press.
+// `desktop` is false on the site: sources and Claude Code live only in the program.
+export function nextStep({ desktop, hasSource, selected, details, wrongEngine, previewHint, finalHint }) {
+  if (!selected) {
+    if (!desktop) return { tone: 'todo', title: 'Версий пока нет',
+      text: 'Сохрани первую версию в программе на компьютере или загрузи готовую монтажную карту.', action: 'importMap', label: 'Импортировать карту' }
+    if (!hasSource) return { tone: 'todo', title: 'Добавь исходник',
+      text: 'Видео скопируется в общую папку, и сборщик сможет его прочитать.', action: 'addSource', label: 'Добавить исходник' }
+    return { tone: 'todo', title: 'Смонтируй первую версию',
+      text: 'Открой проект в Claude Code, а когда монтаж готов, сохрани версию.', action: 'openClaude', label: 'Открыть в Claude Code' }
+  }
+  const { artifact, preview, final, finalJob, notes } = details
+  const active = job => job?.state === 'queued' || job?.state === 'running'
+  const rebuild = { action: 'rebuild', label: 'Пересобрать на текущем движке' }
+  const waiting = (name, job, hint) => ({ tone: 'wait', title: name + ': ' + stages[job.phase ?? job.state].toLocaleLowerCase('ru-RU'),
+    text: job.state === 'queued' ? hint : job.worker_name ? 'Собирает ' + job.worker_name + '.' : '',
+    ...(job.state === 'queued' && wrongEngine ? rebuild : { action: null }) })
+  const failed = (name, job) => ({ tone: 'bad', title: name + ' не удалось собрать',
+    text: (job.worker_name ? job.worker_name + ': ' : '') + (job.error ?? 'Причина в разделе «Диагностика».') })
+
+  if (final) return { tone: 'done', title: 'Финал готов', text: 'Файл лежит на Google Drive.', action: 'openFinal', label: 'Открыть финал' }
+  if (active(finalJob)) return waiting('Финал', finalJob, finalHint)
+  if (!artifact) {
+    if (active(preview)) return waiting('Превью', preview, previewHint)
+    if (preview?.state === 'failed') return { ...failed('Превью', preview),
+      ...(wrongEngine ? rebuild : { action: 'buildPreview', label: 'Повторить сборку' }) }
+    return { tone: 'todo', title: 'Версия ещё не собрана', text: 'Собери превью, чтобы посмотреть ролик и оставить правки.',
+      action: 'buildPreview', label: 'Собрать превью' }
+  }
+  if (finalJob?.state === 'failed') return { ...failed('Финал', finalJob), action: 'buildFinal', label: 'Повторить сборку финала' }
+  if (notes.length) {
+    const count = notes.length + ' ' + plural(notes.length, 'правка', 'правки', 'правок')
+    return desktop ? { tone: 'todo', title: count + ' к этой версии', text: 'Внеси их в Claude Code и сохрани новую версию.',
+      action: 'openClaude', label: 'Открыть в Claude Code' } :
+      { tone: 'todo', title: count + ' к этой версии', text: 'Внести их можно в программе на компьютере.', action: null }
+  }
+  return { tone: 'todo', title: 'Превью готово', text: 'Посмотри ролик и оставь правки. Если всё хорошо, собирай финал.',
+    action: 'buildFinal', label: 'Собрать финал' }
 }
 
 const percent = value => Math.round(Math.min(100, Math.max(0, value)) * 100) / 100

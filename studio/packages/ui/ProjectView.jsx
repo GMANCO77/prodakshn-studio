@@ -1,15 +1,15 @@
 import { useId, useRef, useState } from 'react'
-import { projectSteps, splitTitle } from './model.mjs'
-import { catalogHref, clock, icon, icons, Tabs } from './parts.jsx'
+import { nextStep, projectSteps } from './model.mjs'
+import { catalogHref, icon, icons, projectHref, Tabs } from './parts.jsx'
 
-const tabs = [{ key: 'review', label: 'Превью и правки' }, { key: 'brief', label: 'Задание' }]
+const tabs = [{ key: 'review', label: 'Ролик' }, { key: 'brief', label: 'Задание' }]
 const briefLimit = 4000
-const longTitle = 60 // characters; longer titles get a smaller heading so the header stays compact
 
-// The project screen: header, the five-step path, and the «Превью и правки» / «Задание» tabs.
-// `children` is the content of «Превью и правки»; `actions` are the Studio handlers, already wrapped in run();
-// `details` is versionDetails() of the selected version.
-export function ProjectView({ project, versions, selected, titleOf, details, bridge, sharedDraftEnabled, busy, actions, revisionMap, children }) {
+// The project screen: title, the path of the reel, the one next step, and the «Ролик» / «Задание» tabs.
+// `children` is the content of «Ролик»; `actions` are the Studio handlers, already wrapped in run();
+// `details` is versionDetails() of the selected version; `source` is the line about the source file.
+export function ProjectView({ project, versions, selected, titleOf, details, bridge, sharedDraftEnabled, busy, actions,
+  hasSource, wrongEngine, previewHint, finalHint, source, children }) {
   const [tab, setTab] = useState('review')
   const [tabProject, setTabProject] = useState(project.id)
   if (tabProject !== project.id) {
@@ -18,13 +18,10 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
   }
   const reviewPanel = useRef(null)
   const ids = useId()
-
   const { artifact, final, finalJob, notes } = details
   const steps = projectSteps({ project, selected, preview: artifact, final, finalJob, notes })
-  const [head, tail] = splitTitle(project.title)
-  // The style is known only once the version's map has loaded; until then (or if it fails) the eyebrow leaves it out.
-  const style = revisionMap ? revisionMap.styleId || 'без стиля' : null
-  const eyebrow = [style, artifact ? clock(artifact.duration_ms) : 'нет превью'].filter(Boolean).join(' · ')
+  const next = nextStep({ desktop: Boolean(bridge), hasSource, selected, details, wrongEngine, previewHint, finalHint })
+  const older = selected && versions.indexOf(selected) > 0
 
   function choose(name) {
     // Both panels stay mounted (the brief keeps its draft), so stop the preview from playing out of sight.
@@ -34,47 +31,37 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
 
   return <section className="project-view">
     <header className="project-header">
-      <div className="project-title">
-        <p className="eyebrow">{eyebrow}</p>
-        <h1 className={project.title.length > longTitle ? 'long' : undefined}>{head}{tail && <em>{tail}</em>}</h1>
-        <div className="project-meta">
-          <span>{selected ? titleOf(selected) + ' · ' + selected.author_name : 'Версий пока нет'}</span>
-          <button className="project-settings" disabled={busy} onClick={actions.openSettings}>
-            {icon(icons.settings, 15)}Настройки проекта</button>
-        </div>
-      </div>
-      <div className="project-actions">
-        {selected && <a className="outline-button" href={catalogHref(project.id, selected.id)}>Добавить пресет</a>}
-        {bridge ? <>
-          {versions.length === 0 &&
-            <button className="outline-button" disabled={busy} onClick={actions.addSource}>Добавить исходник</button>}
-          <button className="outline-button" disabled={busy} onClick={actions.openClaude}>Открыть в Claude Code</button>
-          <button className="cream-button" disabled={busy} onClick={actions.saveVersion}>Сохранить версию и собрать</button>
-        </> : <label className="outline-button upload">Импортировать карту<input type="file" accept=".json,application/json"
-          onChange={event => {
-            const file = event.currentTarget.files[0]
-            event.currentTarget.value = ''
-            if (file) actions.importMap(file)
-          }} /></label>}
+      <h1 title={project.title}>{project.title}</h1>
+      <div className="project-meta">
+        <span>{selected ? titleOf(selected) + ', ' + selected.author_name : 'Версий пока нет'}</span>
+        {older && <a href={projectHref(project.id)}>Открыть последнюю</a>}
+        {selected && <a className="quiet" href={catalogHref(project.id, selected.id)}>{icon(icons.wand, 15)}Добавить приём</a>}
+        {!bridge && selected && <ImportMap className="quiet" label="Импортировать карту" busy={busy} onFile={actions.importMap} />}
+        <button type="button" className="quiet" disabled={busy} onClick={actions.openSettings}>
+          {icon(icons.settings, 15)}Настройки проекта</button>
       </div>
     </header>
 
-    <ol className="project-steps" aria-label="Этапы ролика">
-      {steps.map((step, index) => <li key={step.key} className={'step-' + step.state}
-        aria-current={step.state === 'current' ? 'step' : undefined}>
-        <span className="step-number">{String(index + 1).padStart(2, '0')}</span>
-        {step.label}{step.key === 'review' && step.count > 0 && ' · ' + step.count}
-        {step.state === 'done' && <>{icon(icons.check, 14)}<span className="visually-hidden">, готово</span></>}
-      </li>)}
-    </ol>
+    <div className="project-nav">
+      <Tabs className="tabs" id={ids} label="Разделы проекта" tabs={tabs} current={tab} onChoose={choose} />
+      <ol className="project-steps" aria-label="Этапы ролика">
+        {steps.map(step => <li key={step.key} className={'step-' + step.state}
+          aria-current={step.state === 'current' ? 'step' : undefined}>
+          <i aria-hidden="true">{step.state === 'done' && icon(icons.check, 11)}</i>{step.label}
+          {step.state === 'done' && <span className="visually-hidden">, готово</span>}
+        </li>)}
+      </ol>
+    </div>
 
-    <Tabs className="project-tabs" id={ids} label="Разделы проекта" tabs={tabs} current={tab} onChoose={choose} />
+    <NextStep next={next} selected={selected} details={details} bridge={bridge} busy={busy} actions={actions} />
+    {source}
+
     <div className="project-panel" id={ids + 'review-panel'} role="tabpanel" aria-labelledby={ids + 'review-tab'}
       hidden={tab !== 'review'} ref={reviewPanel}>{children}</div>
     <div className="project-panel" id={ids + 'brief-panel'} role="tabpanel" aria-labelledby={ids + 'brief-tab'}
       hidden={tab !== 'brief'}>
       <BriefForm key={project.id} initial={project.brief ?? ''} busy={busy} onSave={actions.saveBrief} />
-      {sharedDraftEnabled && bridge?.syncDraft && <div className="project-actions" aria-label="Общий черновик">
+      {sharedDraftEnabled && bridge?.syncDraft && <div className="shared-draft" aria-label="Общий черновик">
         <button type="button" className="outline-button" disabled={busy} onClick={actions.saveSharedDraft}>Сохранить общий черновик</button>
         <button type="button" className="outline-button" disabled={busy} onClick={actions.openSharedDraft}>Открыть общий в Claude Code</button>
       </div>}
@@ -82,17 +69,58 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
   </section>
 }
 
+// One line that says where the reel is and what to press. The main button follows the stage, the rest stay quiet beside it.
+function NextStep({ next, selected, details, bridge, busy, actions }) {
+  const { artifact, final, finalJob } = details
+  const can = {
+    openClaude: Boolean(bridge),
+    saveVersion: Boolean(bridge),
+    buildFinal: Boolean(artifact && !final && !finalJob),
+  }
+  const labels = { openClaude: 'Открыть в Claude Code', saveVersion: 'Сохранить версию и собрать', buildFinal: 'Собрать финал' }
+  const button = (key, label, className) => key === 'importMap' ?
+    <ImportMap key={key} className={className} label={label} busy={busy} onFile={actions.importMap} /> :
+    key === 'openFinal' ? <a key={key} className={className} href={'https://drive.google.com/file/d/' + final.drive_id + '/view'}
+      target="_blank" rel="noreferrer">{label}</a> :
+    <button key={key} type="button" className={className} disabled={busy} onClick={actions[key]}>{label}</button>
+  return <div className={'next-step next-' + next.tone}>
+    <div className="next-text">
+      <b>{next.title}</b>
+      {next.text && <p role={next.tone === 'bad' ? 'alert' : undefined}>{next.text}</p>}
+    </div>
+    <div className="next-actions">
+      {Object.keys(can).filter(key => can[key] && key !== next.action && (selected || key !== 'buildFinal'))
+        .map(key => button(key, labels[key], 'outline-button'))}
+      {next.action && button(next.action, next.label, 'primary-button')}
+    </div>
+  </div>
+}
+
+// The site has no Claude Code: a finished edit map comes as a file.
+function ImportMap({ className, label, busy, onFile }) {
+  return <label className={className + ' upload'} aria-disabled={busy || undefined}>{label}<input type="file" accept=".json,application/json"
+    disabled={busy} onChange={event => {
+      const file = event.currentTarget.files[0]
+      event.currentTarget.value = ''
+      if (file) onFile(file)
+    }} /></label>
+}
+
 function BriefForm({ initial, busy, onSave }) {
   const [text, setText] = useState(initial)
   const hint = useId()
+  const changed = text !== initial
   return <form className="brief-form" onSubmit={event => { event.preventDefault(); onSave(text) }}>
     <label>Задание для Claude<textarea rows={14} maxLength={briefLimit} value={text} aria-describedby={hint}
       onChange={event => setText(event.target.value)}
       placeholder="Что хочет клиент: стиль, где титры, какие приёмы и на каких секундах." /></label>
     <div className="brief-foot">
-      <p id={hint}>Метки пиши так: 00:12 — крупная цифра ×3. Claude их не двигает.</p>
-      <span className="brief-count">{text.length} / {briefLimit}</span>
+      <p id={hint}>Моменты отмечай временем, например «00:12 крупная цифра ×3». Claude их не двигает.</p>
+      <span className="brief-count">{text.length} из {briefLimit}</span>
     </div>
-    <button className="outline-button" disabled={busy || text === initial}>Сохранить задание</button>
+    <div className="brief-save">
+      <button className="primary-button" disabled={busy || !changed}>Сохранить задание</button>
+      {changed && <span>Есть несохранённые изменения</span>}
+    </div>
   </form>
 }

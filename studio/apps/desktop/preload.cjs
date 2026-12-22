@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('studioDesktop', {
     readAnswer: id => ipcRenderer.invoke('studio:workshop-answer', id),
     exportReport: id => ipcRenderer.invoke('studio:workshop-export', id),
   },
+  builderStatus: () => ipcRenderer.invoke('studio:builder-status'),
+  startBuilder: () => ipcRenderer.invoke('studio:builder-start'),
   diagnosticSnapshot: () => ipcRenderer.invoke('studio:diagnostic-snapshot'),
   setServer: value => ipcRenderer.invoke('studio:set-server', value),
   request: (path, request) => ipcRenderer.invoke('studio:request', path, request),

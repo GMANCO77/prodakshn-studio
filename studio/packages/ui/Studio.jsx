@@ -4,7 +4,8 @@ import { revision } from '../contracts/revision.mjs'
 import { sourceOf } from '../contracts/source-media.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
 import { archiveWithReadback, queueHint, sourceSummary, versionDetails } from './model.mjs'
-import { Brand, date, onlineWorkers, projectHref } from './parts.jsx'
+import { clearFrames } from './frames.mjs'
+import { Brand, date, icon, icons, onlineWorkers, projectHref } from './parts.jsx'
 import { Player } from './Player.jsx'
 import { ProjectsHome } from './ProjectsHome.jsx'
 import { ProjectView } from './ProjectView.jsx'
@@ -61,6 +62,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     if (!next) {
       bridge?.signOut().catch(() => {})
       diagnostics?.clear()
+      clearFrames()
       setPlayback('')
       setLoadedMap(null)
       setNotesDraft({})
@@ -215,6 +217,16 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     }).catch(() => {}) // without the map the player just hides the mini-timeline
     return () => { current = false }
   }, [selected?.id, origin])
+
+  // A confirmation leaves by itself; an error stays until it is closed or the next action starts.
+  useEffect(() => {
+    if (!message) return
+    const timer = setTimeout(() => setMessage(''), 7000)
+    return () => clearTimeout(timer)
+  }, [message])
+
+  const pageTitle = project?.title ?? { presets: 'Стили и приёмы', trash: 'Корзина', diagnostics: 'Диагностика', workshop: 'Мастерская стилей' }[view]
+  useEffect(() => { document.title = (session && pageTitle ? pageTitle + ' · ' : '') + 'Продакшн Студио' }, [Boolean(session), pageTitle])
 
   function select(projectId, rev) { location.hash = projectHref(projectId, rev) }
 
@@ -371,14 +383,22 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     addSource: () => run(addSource),
     registerSource: () => run(() => registerSource(localAsset)),
     importMap: file => run(() => importMap(file)),
-    build: profile => run(() => build(profile)),
+    buildPreview: () => run(() => build('preview')),
+    buildFinal: () => run(() => build('final')),
     rebuild: () => run(rebuild),
     saveBrief: text => run(() => saveBrief(text)),
-    addComment: () => run(addComment),
+    addComment: () => note.trim() && !busy && run(addComment),
     openSettings,
   }
-  const rebuildButton = wrongEngine &&
-    <button className="outline-button" disabled={busy} onClick={actions.rebuild}>Пересобрать на текущем движке</button>
+  const sourceLine = progress ? <p className="source-line" role="status">
+    {progress.phase === 'copying' ? 'Копируем исходник в общую папку' : 'Читаем исходник'}: {progress.percent}%
+    <progress max={100} value={progress.percent} aria-hidden="true" />
+  </p> : unsentSource ? <p className="source-line" role="status">
+    Исходник сохранён, но сборщики о нём ещё не знают. <button type="button" className="link-button" disabled={busy}
+      onClick={actions.registerSource}>Отправить на проверку</button>
+  </p> : registeredSource && <p className="source-line" role="status">
+    <strong>{registeredSource.asset.path.split('/').at(-1)}</strong><span>{sourceSummary(registeredSource, online)}</span>
+  </p>
   function titleOf(item) { return 'Версия ' + (versions.length - versions.indexOf(item)) }
 
   function openPreset(preset) {
@@ -419,7 +439,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
         const url = new FormData(event.currentTarget).get('address')
         run(async () => { const value = await bridge.setServer(url); setLogin(null); setOrigin(value); setConfiguration(false) })
       }}><label>Адрес студии<input name="address" type="url" placeholder="https://studio.example" defaultValue={origin ?? ''} required /></label>
-        <button className="cream-button" disabled={busy}>Подключить</button>
+        <button className="primary-button" disabled={busy}>Подключить</button>
         {session && <button type="button" className="text-button" onClick={() => setConfiguration(false)}>Назад к проектам</button>}</form> :
         <form onSubmit={event => {
           event.preventDefault()
@@ -429,7 +449,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
         }}>
           <label>Почта<input name="email" type="email" autoComplete="username" required /></label>
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
-          <button className="cream-button" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</button>
+          <button className="primary-button" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</button>
         </form>}
       {configuration && bridge?.pickMediaFolder && session && <div>
         {mediaFolder && <p>{mediaFolder}</p>}
@@ -447,8 +467,6 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       onCreate={() => showProjectDialog('create')} onSettings={() => setConfiguration(true)}
       onSignOut={() => setLogin(null)} />
     <main>
-      {error && <p className="notice error" role="alert">{error}</p>}
-      <div className="live-region" role="status">{message && <p className="notice">{message}</p>}</div>
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} readLibrary={() => http('styles/library')} /> :
         view === 'workshop' ? <Workshop bridge={bridge.workshop} /> :
@@ -458,39 +476,31 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
         <DiagnosticCenter projects={data.projects} trash={trash} workers={data.workers} request={http}
           appInfo={appInfo} webBuild={bridge ? undefined : webBuild} apiBuild={data.apiBuild} expectedEngineRelease={data.expectedEngineRelease}
           localSnapshot={bridge?.diagnosticSnapshot ?? diagnostics?.snapshot} localComponent={bridge ? 'desktop' : 'web'} /> :
-        view === 'trash' ? <section className="trash-view">
+        view === 'trash' ? <section className="page trash-view">
         <h1>Корзина</h1>
-        {trash.length === 0 ? <p>Здесь будут проекты, которые можно восстановить.</p> :
+        {trash.length === 0 ? <p>Корзина пуста. Удалённые проекты попадают сюда, и их можно восстановить.</p> :
           <ul>{trash.map(item => <li key={item.id}>
             <div><strong>{item.title}</strong><span>В корзине с {date(item.archived_at)}</span></div>
-            <button disabled={busy || sync !== 'ready'} aria-label={'Восстановить ' + item.title}
+            <button type="button" className="outline-button" disabled={busy || sync !== 'ready'} aria-label={'Восстановить ' + item.title}
               onClick={() => updateProject('restore', item)}>Восстановить</button>
             {data.projectPurgeEnabled && <button className="danger-button" type="button" disabled={busy || sync !== 'ready'}
               aria-label={'Удалить навсегда ' + item.title} onClick={() => showProjectDialog('purge', item)}>Удалить навсегда</button>}
           </li>)}</ul>}
-        {data.projectPurgeEnabled && <div>
-          <p>Очистка превью доступна через 24 часа после удаления проекта. Исходники и финалы на Google Drive сохраняются.</p>
-          <button type="button" disabled={busy || sync !== 'ready'} onClick={cleanupPurgedPreviews}>Очистить превью удалённых проектов</button>
+        {data.projectPurgeEnabled && <div className="trash-cleanup">
+          <h2>Превью удалённых проектов</h2>
+          <p>Они занимают место ещё сутки после удаления, потом их можно стереть. Исходники и финалы на Google Drive останутся.</p>
+          <button type="button" className="outline-button" disabled={busy || sync !== 'ready'} onClick={cleanupPurgedPreviews}>Стереть превью</button>
         </div>}
       </section> : !project ? <ProjectsHome data={data} query={query} sync={sync} busy={busy}
-        onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())} /> :
+        onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())}
+        readPlayback={id => http('artifacts/' + id + '/play').then(value => value.url)} /> :
       <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} details={details} bridge={bridge}
         sharedDraftEnabled={data.sharedDraftEnabled}
-        busy={busy} actions={actions} revisionMap={revisionMap}>
-        {progress ? <p className="notice" role="status">
-          {progress.phase === 'copying' ? 'Копируем исходник в общую папку' : 'Читаем исходник'} · {progress.percent}%
-        </p> : unsentSource ? <p className="notice" role="status">
-          Исходник сохранён. <button type="button" className="text-button" disabled={busy}
-            onClick={actions.registerSource}>Отправить на проверку</button>
-        </p> : registeredSource && <p className="notice" role="status">
-          <strong>{registeredSource.asset.path.split('/').at(-1)}</strong> · {sourceSummary(registeredSource, online)}
-        </p>}
+        busy={busy} actions={actions} hasSource={Boolean(registeredSource || localAsset)} wrongEngine={wrongEngine}
+        previewHint={hint('preview')} finalHint={hint('final')} source={sourceLine}>
         <div className="workspace">
-          <Player playback={playback} artifact={artifact} preview={preview} final={final} finalJob={finalJob}
-            status={details.status} selected={selected} titleOf={titleOf} revisionMap={revisionMap} notes={notes}
-            queuedHint={hint('preview')} finalHint={hint('final')} rebuildButton={rebuildButton} bridge={bridge} onTime={setPlayerTime}
-            controlRef={playerControl} onCommentKey={() => reviewControl.current?.focusComment() ?? false} busy={busy}
-            onBuildPreview={() => actions.build('preview')} onExport={() => actions.build('final')}
+          <Player playback={playback} artifact={artifact} preview={preview} selected={selected} revisionMap={revisionMap} notes={notes}
+            onTime={setPlayerTime} controlRef={playerControl} onCommentKey={() => reviewControl.current?.focusComment() ?? false}
             onVideoError={() => setError('Превью недоступно. Открой версию повторно или обнови страницу.')} />
           <ReviewPanel project={project} versions={versions} selected={selected} titleOf={titleOf} notes={notes}
             artifact={artifact} playerTime={playerTime} note={note} setNote={setNote} busy={busy} commentRef={commentRef}
@@ -498,6 +508,11 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
         </div>
       </ProjectView>}
     </main>
+    <div className="toasts">
+      {error && <p className="toast bad" role="alert"><span>{error}</span>
+        <button type="button" className="icon-button" aria-label="Закрыть сообщение" onClick={() => setError('')}>{icon(icons.close, 15)}</button></p>}
+      <div className="live-region" role="status">{message && <p className="toast">{message}</p>}</div>
+    </div>
     {projectDialog && <ProjectDialog key={projectDialog.kind} {...projectDialog} busy={busy} error={projectError}
       onClose={() => setProjectDialog(null)} onTrash={() => showProjectDialog('trash')}
       onSubmit={title => updateProject(projectDialog.kind, projectDialog.project, title)} />}
@@ -546,7 +561,7 @@ function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit 
       <div className="dialog-actions">
         {kind === 'rename' && <button className="text-button danger-link" type="button" disabled={busy} onClick={onTrash}>Удалить проект…</button>}
         <button className="dialog-cancel" type="button" disabled={busy} data-dialog-focus={removing ? '' : undefined} onClick={onClose}>Отмена</button>
-        <button className={removing ? 'danger-button' : 'cream-button'} type="submit" disabled={busy || (purging && !confirmed)}>
+        <button className={removing ? 'danger-button' : 'primary-button'} type="submit" disabled={busy || (purging && !confirmed)}>
           {purging ? 'Удалить навсегда' : removing ? 'Переместить в корзину' : creating ? 'Создать' : 'Сохранить название'}
         </button>
       </div>

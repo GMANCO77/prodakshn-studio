@@ -18,6 +18,7 @@ import { authorizeBuild, draftSnapshot, replaceDraft, rememberBuild } from './dr
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
 import { desktopBuild } from './build-info.mjs'
+import { createLocalBuilder } from './builder.mjs'
 import { workshopOperation } from './workshop-operation.mjs'
 import { WorkshopError, exportWorkshopPrompt, exportWorkshopReport, prepareWorkshopTerminal, publicWorkshopPackage,
   readWorkshopAnswer, readWorkshopPackage, requestWorkshopAnalysis } from './workshop.mjs'
@@ -224,6 +225,17 @@ function bind(name, method, operation) {
 }
 bind('get-server', () => settings.server ?? '')
 bind('get-app-info', () => ({ version: app.getVersion(), platform: process.platform, arch: process.arch, ...build }))
+const builder = createLocalBuilder({
+  savedFolder: () => settings.builder,
+  pickFolder: async () => {
+    const chosen = await dialog.showOpenDialog(window, { title: 'Где лежит папка сборщика prodakshn-studio?', properties: ['openDirectory'] })
+    return chosen.canceled ? null : realpath(chosen.filePaths[0])
+  },
+  rememberFolder: folder => remember({ builder: folder }),
+  open: path => shell.openPath(path)
+})
+bind('builder-status', () => builder.status())
+bind('builder-start', () => builder.start())
 bind('set-server', async value => {
   const address = server(value)
   await remember({ server: address })

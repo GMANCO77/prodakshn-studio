@@ -1,4 +1,5 @@
 import { spawn, execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -285,6 +286,11 @@ export async function runWorker({
     log.emit('INFO', 'worker.ready', { durationMs: elapsed(started) })
     console.info('Исполнитель готов. Версия движка:', config.engine)
     while (!shutdown.aborted) {
+      // «Обновить сборщик» в программе для Windows: уходим только здесь, между заданиями, чтобы не оборвать сборку.
+      if (env.STUDIO_RESTART_REQUEST && existsSync(env.STUDIO_RESTART_REQUEST)) {
+        console.info('Просьба обновиться: сборщик освобождается.')
+        break
+      }
       try {
         const claimStart = performance.now()
         log.emit('TRACE', 'job.claim.started')
