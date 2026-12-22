@@ -1,54 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path'
+import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { extname, join, relative, sep } from 'node:path'
 import { catalogText, explainRevision, mediaPath, StudioError, techniqueText, withCurrentEngine } from './contracts.mjs'
-import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds } from './duration.mjs'
+import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
+import { CommandError, inside, readObject, writeObject, draftSnapshot, authorizeBuild, rememberBuild } from './draft-state.mjs'
 
 // Команды, которыми Claude Code работает с проектом через открытую студию.
 export class NotSignedIn extends Error {
   constructor() { super('Открой Продакшн Студио и войди, затем повтори команду.') }
 }
-export class CommandError extends Error {}
-
-export function inside(root, item) {
-  const path = relative(root, item)
-  return path.length > 0 && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)
-}
-export async function writeAtomically(file, text) {
-  const temporary = join(dirname(file), '.' + randomUUID() + '.tmp')
-  try {
-    await writeFile(temporary, text, { flag: 'wx', encoding: 'utf8' })
-    await rename(temporary, file)
-  } finally {
-    await rm(temporary, { force: true }).catch(() => {})
-  }
-}
-export async function readObject(directory, name, optional = false) {
-  try {
-    const root = await realpath(directory)
-    const file = await realpath(join(root, name))
-    if (!inside(root, file) || (await stat(file)).size > 256000) throw new Error('Монтажная карта недоступна или слишком велика.')
-    return JSON.parse(await readFile(file, 'utf8'))
-  } catch (error) {
-    if (optional && error.code === 'ENOENT') return null
-    throw error
-  }
-}
-export async function writeObject(directory, name, value) {
-  const root = await realpath(directory)
-  const requested = join(root, name)
-  const parent = await realpath(dirname(requested))
-  const path = join(parent, basename(requested))
-  const current = await realpath(path).catch(error => {
-    if (error.code === 'ENOENT') return path
-    throw error
-  })
-  if (!inside(root, path) || !inside(root, current)) throw new Error('Рабочий файл выходит за пределы проекта.')
-  const text = JSON.stringify(value, null, 2) + '\n'
-  if (Buffer.byteLength(text) > 256000) throw new Error('Монтажная карта слишком велика.')
-  await writeAtomically(path, text)
-}
+export { CommandError, inside, readObject, writeAtomically, writeObject } from './draft-state.mjs'
 
 const kinds = {
   изображение: { extensions: ['png', 'jpg', 'jpeg', 'webp'], max: 50 * 1024 ** 2 },
@@ -70,17 +32,18 @@ export function withDraftLock(key, task) {
   return next
 }
 
-export function createCommands({ draftDir, mediaRoot, projectId, api }) {
-  async function draft() {
+export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBuild }) {
+  async function currentDraft() {
     try {
-      const value = await readObject(draftDir, 'studio-revision.json', true)
-      if (!value) throw new CommandError('Черновика нет: добавь исходник в Studio.')
-      return value
+      const snapshot = await draftSnapshot(draftDir)
+      if (!snapshot.card) throw new CommandError('Черновика нет: добавь исходник в Studio.')
+      return snapshot
     } catch (error) {
       if (error instanceof CommandError) throw error
       throw new CommandError('Карта не читается: ' + error.message.replace(/\.$/, '') + '.')
     }
   }
+  async function draft() { return (await currentDraft()).card }
   async function call(path, init) {
     try {
       return await api(path, init)
@@ -218,9 +181,19 @@ export function createCommands({ draftDir, mediaRoot, projectId, api }) {
     return durationSummary(card)
   }
 
+  async function check() {
+    const local = await currentDraft()
+    const checked = explainRevision(local.card)
+    if (!checked.ok) return checked.text
+    const { warning } = reviewTiming(checked.revision, local)
+    return warning ? 'Требуется подтверждение в Studio. ' + warning : checked.text
+  }
+
   async function build() {
-    const checked = explainRevision(await draft())
+    const local = await currentDraft()
+    const checked = explainRevision(local.card)
     if (!checked.ok) throw new CommandError(checked.text)
+    if (checked.revision.projectId !== projectId) throw new CommandError('Карта относится к другому проекту.')
     const state = await call('state')
     let next
     try {
@@ -233,9 +206,12 @@ export function createCommands({ draftDir, mediaRoot, projectId, api }) {
     const saved = await readObject(join(draftDir, '.studio'), 'operation.json', true).catch(() => null)
     const operation = saved?.snapshot === snapshot && typeof saved.id === 'string' ? saved : { snapshot, id: randomUUID() }
     await writeObject(join(draftDir, '.studio'), 'operation.json', operation)
+    const approved = await authorizeBuild(draftDir, local, checked.revision, confirmBuild)
     const result = await call('projects/' + projectId + '/revisions', { method: 'POST', body: {
       revision: next, operationId: operation.id, enqueuePreview: true
     } })
+    // The POST is already committed. Never report it as failed because a local edit arrived meanwhile.
+    await rememberBuild(draftDir, local, approved).catch(() => {})
     const fresh = await call('state').catch(() => null)
     const versions = (fresh?.revisions ?? []).filter(item => item.project_id === projectId)
     const index = versions.findIndex(item => item.id === result?.revisionId)
@@ -256,7 +232,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api }) {
     },
     brief, transcript, files, build, duration,
     'add-file': addFile,
-    check: async () => explainRevision(await draft()).text
+    check
   }
   return async function runCommand(name, args = []) {
     const command = Object.hasOwn(commands, name) ? commands[name] : null

@@ -292,11 +292,13 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     const source = fromFile ?? await (selected ? bridge.loadDraft(project.id) : prepareFirstDraft())
     const next = revision({ ...withCurrentEngine(source, data.workers), projectId: project.id,
       parentRevisionId: Object.hasOwn(source, 'parentRevisionId') ? source.parentRevisionId : selected?.id ?? null })
+    const approved = fromFile == null ? await bridge.reviewDraft(project.id, source) : null
     const snapshot = JSON.stringify(next)
     if (operationRef.current?.snapshot !== snapshot) operationRef.current = { snapshot, id: crypto.randomUUID() }
     const value = await http('projects/' + project.id + '/revisions', { method: 'POST', body: {
       revision: next, operationId: operationRef.current.id, enqueuePreview: true
     } })
+    if (approved) await bridge.draftSaved(project.id, source, approved).catch(() => {})
     select(project.id, value.revisionId)
     try {
       await refreshStudio()

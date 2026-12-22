@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   request: (path, request) => ipcRenderer.invoke('studio:request', path, request),
   openClaude: request => ipcRenderer.invoke('studio:open-claude', request),
   loadDraft: (projectId, optional) => ipcRenderer.invoke('studio:load-draft', projectId, optional),
+  reviewDraft: (projectId, card) => ipcRenderer.invoke('studio:review-draft', projectId, card),
+  draftSaved: (projectId, card, approved) => ipcRenderer.invoke('studio:draft-saved', projectId, card, approved),
   syncDraft: (projectId, action) => ipcRenderer.invoke('studio:sync-draft', projectId, action),
   addSource: (projectId, engineReleaseId) => ipcRenderer.invoke('studio:add-source', projectId, engineReleaseId),
   getMediaFolder: () => ipcRenderer.invoke('studio:get-media-folder'),

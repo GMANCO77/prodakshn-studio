@@ -6,14 +6,15 @@ import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { CommandError, createCommands, inside, NotSignedIn, readObject, withDraftLock, writeAtomically, writeObject } from './commands.mjs'
+import { CommandError, createCommands, inside, NotSignedIn, withDraftLock, writeAtomically } from './commands.mjs'
 import { macClaudeProbe, refreshDraftSessions, writeClaudeFiles } from './draft-files.mjs'
 import { createSignIn } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
 import { sourceAsset, sourceExtensions } from './contracts.mjs'
 import { createDesktopDiagnostics } from './diagnostics.mjs'
-import { durationFile, initialSourceTiming, sourceTimingFile } from './duration.mjs'
+import { initialSourceTiming, editBaseline } from './duration.mjs'
+import { authorizeBuild, draftSnapshot, replaceDraft, rememberBuild } from './draft-state.mjs'
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
 import { desktopBuild } from './build-info.mjs'
@@ -104,7 +105,7 @@ async function draftFolder(projectId) {
   await mkdir(directory, { recursive: true })
   const verified = await realpath(directory)
   if (!inside(actual, verified)) throw new Error('Неверная рабочая папка проекта.')
-  await copyLegacyDraft(id, verified)
+  await withDraftLock(verified, () => copyLegacyDraft(id, verified))
   return verified
 }
 // Старые версии держали черновик в prodakshn-studio/studio/.work/<id>: копируем его один раз, оригинал не трогаем.
@@ -144,18 +145,14 @@ async function chooseMedia(title, name, extensions, maxSize) {
   for await (const buffer of createReadStream(path)) hash.update(buffer)
   return { id: randomUUID(), path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size: info.size }
 }
-async function saveSourceDraft(directory, projectId, engineReleaseId, asset, probeResult) {
+async function saveSourceDraft(directory, before, projectId, engineReleaseId, asset, probeResult) {
   if (typeof engineReleaseId !== 'string' || !/^[0-9a-f]{40}$/i.test(engineReleaseId)) throw new Error('Проверь поле версия движка.')
   const engine = engineReleaseId.toLowerCase()
-  const previous = await readObject(directory, durationFile, true).catch(() => null)
-  const { cut, sourceTiming } = initialSourceTiming(asset.id, probeResult, previous?.targetDurationMs)
+  const { cut, sourceTiming } = initialSourceTiming(asset.id, probeResult, before.preference?.targetDurationMs)
   const draft = { schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: engine,
     compositionId: 'studio-demo', sourceAssetId: asset.id, assets: [asset],
     cut, captions: [], inserts: [], audioCues: [] }
-  await writeObject(directory, 'studio-revision.json', draft)
-  await writeObject(directory, 'cut.json', draft.cut)
-  if (sourceTiming.sourceDurationMs !== null) await writeObject(directory, sourceTimingFile, sourceTiming)
-  return draft
+  return replaceDraft(directory, before, draft, { timing: sourceTiming })
 }
 const inspectVideo = file => probeDesktopSource(file, { packaged: app.isPackaged, resources: process.resourcesPath })
 
@@ -165,8 +162,8 @@ async function chooseSource(projectId, engineReleaseId) {
   const chosen = await dialog.showOpenDialog(window, { title: 'Выбери исходник', defaultPath: media,
     properties: ['openFile'], filters: [{ name: 'Видео', extensions: sourceExtensions }] })
   if (chosen.canceled) return null
-  const existing = await readDraft(directory)
-  if (existing) {
+  const before = await withDraftLock(directory, () => draftSnapshot(directory))
+  if (before.card) {
     const answer = await dialog.showMessageBox(window, { type: 'question', message: 'Заменить исходник локального черновика?',
       buttons: ['Отмена', 'Заменить'], defaultId: 0, cancelId: 0 })
     if (answer.response !== 1) return null
@@ -180,8 +177,7 @@ async function chooseSource(projectId, engineReleaseId) {
     if (error.code === 'ENOENT') throw new Error('Исходник или общая папка недоступны. Проверь Google Drive.')
     throw error
   })
-  if (existing) await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', existing)
-  return saveSourceDraft(directory, projectId, engineReleaseId, asset, probeResult)
+  return withDraftLock(directory, () => saveSourceDraft(directory, before, projectId, engineReleaseId, asset, probeResult))
 }
 async function startClaude(directory) {
   if (process.platform === 'win32') {
@@ -380,16 +376,14 @@ bind('get-media-folder', () => settings.media ?? '')
 bind('pick-media-folder', selectMediaFolder)
 bind('use-project-source', async (projectId, release, asset) => {
   const directory = await draftFolder(projectId)
-  const existing = await readDraft(directory)
-  if (existing) return existing
-  const root = await mediaFolder()
-  const validated = sourceAsset(asset)
   return withDraftLock(directory, async () => {
-    const current = await readDraft(directory)
-    if (current) return current
+    const before = await draftSnapshot(directory)
+    if (before.card) return before.card
+    const root = await mediaFolder()
+    const validated = sourceAsset(asset)
     const source = await realpath(join(root, ...validated.path.split('/')))
     if (!inside(root, source)) throw new Error('Исходник должен быть внутри общей папки медиа.')
-    return saveSourceDraft(directory, projectId, release, validated, await inspectVideo(source))
+    return saveSourceDraft(directory, before, projectId, release, validated, await inspectVideo(source))
   })
 }, 'source_use')
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
@@ -445,7 +439,7 @@ function commandChannel() {
     }
     const studioApi = apiForSession()
     const media = typeof settings.media === 'string' ? settings.media : null
-    const commands = createCommands({ draftDir: await draftFolder(projectId), mediaRoot: media, projectId: projectId.toLowerCase(),
+    const commands = createCommands({ confirmBuild, draftDir: await draftFolder(projectId), mediaRoot: media, projectId: projectId.toLowerCase(),
       api: studioApi })
     return commands(name, args)
   }).catch(error => {
@@ -467,22 +461,37 @@ async function startCommandChannel() {
   const channel = await commandChannel()
   await refreshDraftSessions(join(app.getPath('userData'), 'drafts'), await claudeFiles(channel))
 }
-async function readDraft(directory) {
-  const document = await readObject(directory, 'studio-revision.json', true)
-  if (!document) return null
-  const cut = await readObject(directory, 'cut.json', true)
-  if (cut && JSON.stringify(cut) !== JSON.stringify(document.cut)) {
-    const manifestPath = join(directory, 'studio-revision.json')
-    const legacyPath = join(directory, 'cut.json')
-    const [manifest, legacy] = await Promise.all([stat(manifestPath), stat(legacyPath)])
-    if (legacy.mtimeMs > manifest.mtimeMs) document.cut = { ...document.cut, ...cut }
-  }
-  return document
+async function confirmBuild(warning) {
+  const choice = await dialog.showMessageBox(window, {
+    type: 'warning', title: 'Проверка монтажа', message: 'Подтвердить нарезку перед сборкой?',
+    detail: warning, buttons: ['Отмена', 'Подтвердить и собрать'], defaultId: 0, cancelId: 0
+  })
+  return choice.response === 1
 }
 bind('load-draft', async (projectId, optional) => {
-  const draft = await readDraft(await draftFolder(projectId))
-  if (!draft && optional !== true) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
-  return draft
+  const directory = await draftFolder(projectId)
+  const { card } = await withDraftLock(directory, () => draftSnapshot(directory))
+  if (!card && optional !== true) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
+  return card
+})
+bind('review-draft', async (projectId, expected) => {
+  const directory = await draftFolder(projectId)
+  return withDraftLock(directory, async () => {
+    const local = await draftSnapshot(directory)
+    if (!local.card || local.card.projectId !== projectId || JSON.stringify(expected) !== JSON.stringify(local.card)) {
+      throw new CommandError('Локальный черновик изменился. Открой его повторно.')
+    }
+    return authorizeBuild(directory, local, local.card, confirmBuild)
+  })
+})
+bind('draft-saved', async (projectId, expected, approved) => {
+  const directory = await draftFolder(projectId)
+  return withDraftLock(directory, async () => {
+    const local = await draftSnapshot(directory)
+    if (!local.card || JSON.stringify(expected) !== JSON.stringify(local.card)) return
+    const baseline = editBaseline(local.card, local.preference?.targetDurationMs)
+    if (JSON.stringify(approved) === JSON.stringify(baseline)) await rememberBuild(directory, local, baseline)
+  })
 })
 bind('sync-draft', async (value, action) => {
   const studioApi = apiForSession()
@@ -490,7 +499,7 @@ bind('sync-draft', async (value, action) => {
   const projectId = uuid(value)
   const directory = await draftFolder(projectId)
   return withDraftLock(directory, () => syncSharedDraft({
-    action, directory, projectId, origin: settings.server, api: studioApi, loadLocal: readDraft,
+    action, directory, projectId, origin: settings.server, api: studioApi,
     confirm: async () => {
       const choice = await dialog.showMessageBox(window, {
         type: 'question', title: 'Открыть общий черновик?',
@@ -504,7 +513,8 @@ bind('sync-draft', async (value, action) => {
 })
 bind('open-claude', async value => {
   const directory = await draftFolder(value.projectId)
-  const existing = await readDraft(directory)
+  const before = await withDraftLock(directory, () => draftSnapshot(directory))
+  const existing = before.card
   if (!existing && !value.draft) throw new Error('Сначала добавь исходник.')
   if (value.draft && existing?.parentRevisionId !== value.parentId) {
     const parentRevisionId = uuid(value.parentId)
@@ -515,10 +525,12 @@ bind('open-claude', async value => {
         defaultId: 0, cancelId: 0
       })
       if (choice.response !== 1) return false
-      await writeObject(directory, 'draft-backup-' + randomUUID() + '.json', existing)
     }
-    await writeObject(directory, 'studio-revision.json', { ...value.draft, parentRevisionId })
-    await writeObject(directory, 'cut.json', value.draft.cut)
+    if (value.draft.projectId !== value.projectId) throw new CommandError('Карта относится к другому проекту.')
+    await withDraftLock(directory, () => replaceDraft(directory, before, { ...value.draft, parentRevisionId }))
+  } else if (!before.baseline) {
+    await withDraftLock(directory, () => rememberBuild(directory, before,
+      editBaseline(existing, before.preference?.targetDurationMs)))
   }
   await prepareClaude(directory, uuid(value.projectId))
   await startClaude(directory)

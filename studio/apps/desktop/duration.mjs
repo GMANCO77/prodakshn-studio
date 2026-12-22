@@ -40,3 +40,32 @@ export function describeDraftDurations(card, { sourceTiming, targetDurationMs, a
       ? positiveMs(artifact.duration_ms) : null
   }
 }
+
+export function editBaseline(card, targetDurationMs) {
+  return { sourceAssetId: card.sourceAssetId, targetDurationMs: targetMs(targetDurationMs),
+    ranges: card.cut.segments.map(({ start, end }) => [start, end]) }
+}
+
+export function reviewTiming(card, { timing, preference, baseline }) {
+  const target = preference?.targetDurationMs
+  const { timelineDurationMs: actual, targetDurationMs: goal, sourceDurationMs: source } =
+    describeDraftDurations(card, { sourceTiming: timing, targetDurationMs: target })
+  const seconds = ms => String(ms / 1000).replace('.', ',') + ' с'
+  const next = editBaseline(card, goal)
+  const previous = baseline?.sourceAssetId === card.sourceAssetId && Array.isArray(baseline.ranges) ? baseline : null
+  const warnings = []
+  // Allow rounding at frame boundaries. A changed cut still needs review even with an equal total.
+  if (goal && Math.abs(actual - goal) > 100) {
+    warnings.push('Цель ' + seconds(goal) + ', монтажная карта ' + seconds(actual) + '.')
+  }
+  if (previous && JSON.stringify(previous.ranges) !== JSON.stringify(next.ranges)) {
+    const index = next.ranges.findIndex((range, i) => JSON.stringify(range) !== JSON.stringify(previous.ranges[i]))
+    const at = index < 0 ? next.ranges.length : index
+    const range = pair => pair ? pair.join('–') + ' с' : 'нет'
+    warnings.push('Изменились отрезки исходника. Отрезок №' + (at + 1) + ' был ' + range(previous.ranges[at]) +
+      ', стал ' + range(next.ranges[at]) + '. Если менялось только оформление, отмени сборку и восстанови нарезку.')
+  } else if (!previous && actual <= 1100 && (!source || source > actual + 100) && goal !== actual) {
+    warnings.push('Очень короткая карта (' + seconds(actual) + '). Проверь, что это задумано.')
+  }
+  return { next, warning: warnings.join('\n') }
+}
