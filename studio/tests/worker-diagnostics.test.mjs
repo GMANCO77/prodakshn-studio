@@ -325,8 +325,16 @@ test('failed child retains the exit code, scrubbed output and the original failu
   assert.doesNotMatch(JSON.stringify(events), /never-store-this|private-file\.mp4/)
 })
 
+function alive(pid) {
+  try { return process.kill(pid, 0) } catch { return false }
+}
+
 test('lease rejection kills the process group without sending fail, upload or completion', { timeout: 8000 }, async t => {
-  const script = "require('node:fs').writeFileSync('renderer-ready', '1'); setInterval(() => {}, 1000)"
+  // The renderer starts its own child, as Python does with FFmpeg and Remotion. On Windows Node ends its children
+  // itself and Python does not, so there the child is detached to behave like Python's.
+  const script = "const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore', windowsHide: true, detached: process.platform === 'win32' }); " +
+    "require('node:fs').writeFileSync('renderer-child', String(child.pid)); " +
+    "require('node:fs').writeFileSync('renderer-ready', '1'); setInterval(() => {}, 1000)"
   const { root, directory, env, job } = await workerFixture(t, script)
   const controller = new AbortController()
   const requests = []
@@ -356,7 +364,13 @@ test('lease rejection kills the process group without sending fail, upload or co
   for (const name of ['heartbeat.failed', 'heartbeat.lease_rejected', 'heartbeat.aborted', 'job.lease.lost', 'job.aborted']) {
     assert.ok(events.some(event => event.event === name && event.job_id === job.id), name)
   }
-  assert.ok(events.some(event => event.event === 'render.process.exited' && event.attributes.signal === 'SIGTERM'))
+  const exited = events.find(event => event.event === 'render.process.exited')
+  assert.equal(exited.attributes.process_outcome, 'cancelled')
+  if (process.platform !== 'win32') assert.equal(exited.attributes.signal, 'SIGTERM')
+  const child = Number(await readFile(join(root, 'renderer-child'), 'utf8'))
+  t.after(() => { if (alive(child)) process.kill(child) })
+  for (let checks = 0; alive(child) && checks < 50; checks++) await delay(20)
+  assert.equal(alive(child), false, 'the renderer child is stopped too')
 })
 
 test('failed mock API calls record timeout and retry policy before the Worker polls again', { timeout: 8000 }, async t => {
