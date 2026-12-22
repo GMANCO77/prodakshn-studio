@@ -90,12 +90,14 @@ test('source routes authenticate, reject invalid paths and support older workers
   assert.equal((await request(projectRoute, asset)).status, 201)
   assert.equal((await request('worker/jobs/claim', { engineReleaseId })).status, 200)
   assert.equal((await request('worker/jobs/claim', { engineReleaseId, sourceChecks: true })).status, 200)
+  assert.equal((await request('worker/jobs/claim', { engineReleaseId, sourceChecks: true, canExport: false })).status, 200)
   assert.equal((await request('worker/jobs/source-report', { projectId, sourceId: asset.id, attemptId, result: 'nope' })).status, 400)
   assert.equal((await request('worker/jobs/source-report', { projectId, sourceId: asset.id, attemptId, result: 'ready' })).status, 200)
   assert.deepEqual(rpc, [
     { name: 'studio_register_source', payload: { actor, proj: projectId, source_id: asset.id, source_asset: asset } },
     { name: 'studio_claim', payload: { worker_id: worker, engine_release: engineReleaseId } },
     { name: 'studio_worker_next', payload: { worker_id: worker, engine_release: engineReleaseId } },
+    { name: 'studio_worker_next', payload: { worker_id: worker, engine_release: engineReleaseId, can_export: false } },
     { name: 'studio_report_source', payload: { worker_id: worker, proj: projectId, source_id: asset.id, attempt_id: attemptId, result: 'ready' } }
   ])
 })

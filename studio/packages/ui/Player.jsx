@@ -10,7 +10,7 @@ const lanePosition = item => ({ left: item.left + '%', width: item.width + '%' }
 // keyboard shortcuts, and the build / export buttons. Without a preview it shows the build state instead.
 // `controlRef.current.seek(ms)` moves the video from outside (the comment cards of the review panel).
 export function Player({ playback, artifact, preview, final, finalJob, status, selected, titleOf, revisionMap, notes,
-  queuedHint, rebuildButton, bridge, onTime, controlRef, onCommentKey, busy, onBuildPreview, onExport, onVideoError }) {
+  queuedHint, finalHint, rebuildButton, bridge, onTime, controlRef, onCommentKey, busy, onBuildPreview, onExport, onVideoError }) {
   const root = useRef(null)
   const frameRef = useRef(null)
   const playerRef = useRef(null)
@@ -131,7 +131,9 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
         <div className="monitor-empty">{icon(icons.film, 34)}
           <strong>{artifact ? 'Загружаем превью' : preview ? stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
           {preview?.state === 'queued' ? <><p>{queuedHint}</p>{rebuildButton}</> :
-            preview?.error ? <p role="alert">{preview.error}</p> :
+            preview?.error ? <><p role="alert">{(preview.worker_name ? preview.worker_name + ': ' : '') + preview.error}</p>
+              {rebuildButton}</> :
+            preview?.state === 'running' && preview.worker_name ? <p>Собирает {preview.worker_name}</p> :
             !preview && <p>{selected ? 'Нажми «Собрать превью».' : bridge ?
               'Добавь исходник, затем сохрани версию для сборки.' : 'Импортируй монтажную карту для сборки.'}</p>}
         </div>}
@@ -184,7 +186,7 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
       <div className="player-foot">
         {playback && <p className="player-keys">{keysHint}</p>}
         <div className="player-actions">
-          {selected && <button type="button" className="outline-button"
+          {selected && !(rebuildButton && preview?.state === 'failed') && <button type="button" className="outline-button"
             disabled={busy || ['queued', 'running'].includes(preview?.state) || Boolean(artifact)}
             onClick={onBuildPreview}>{preview?.state === 'failed' ? 'Повторить сборку' : 'Собрать превью'}</button>}
           {final ? <a className="outline-button" href={'https://drive.google.com/file/d/' + final.drive_id + '/view'}
@@ -195,8 +197,9 @@ export function Player({ playback, artifact, preview, final, finalJob, status, s
                 finalJob ? stages[finalJob.phase ?? finalJob.state] : 'Экспортировать финал'}</button>}
         </div>
       </div>
-      {finalJob?.state === 'queued' && <div className="player-note"><p className="queue-hint">{queuedHint}</p>{rebuildButton}</div>}
-      {finalJob?.error && <p className="player-note player-error">{finalJob.error}</p>}
+      {finalJob?.state === 'queued' && <div className="player-note"><p className="queue-hint">{finalHint}</p>{rebuildButton}</div>}
+      {finalJob?.state === 'running' && finalJob.worker_name && <p className="player-note queue-hint">Финал собирает {finalJob.worker_name}</p>}
+      {finalJob?.error && <p className="player-note player-error">{(finalJob.worker_name ? finalJob.worker_name + ': ' : '') + finalJob.error}</p>}
     </div>
   </section>
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { commentMarkers, contrast, filterProjects, hotkey, palette, plural, projectSteps, projectStatus, projectSummary,
+import { builderSummary, commentMarkers, contrast, filterProjects, hotkey, palette, plural, projectSteps, queueHint, sourceSummary, projectStatus, projectSummary,
   splitTitle, stages, timecode, timelineLanes, versionDetails, versionStatus } from '../packages/ui/model.mjs'
 
 test('palette text pairs meet 4.5:1', () => {
@@ -9,6 +9,27 @@ test('palette text pairs meet 4.5:1', () => {
     assert.ok(contrast(palette[fg], palette[bg]) >= 4.5, fg + ' on ' + bg)
   assert.ok(contrast(palette.muted, palette.s3) < 4.5) // поэтому muted на s3 запрещён
   assert.equal(contrast('#FFFFFF', '#000000').toFixed(1), '21.0')
+})
+
+test('the studio tells builders apart', () => {
+  const engineReleaseId = 'a'.repeat(40)
+  const mac = { id: 'm', name: 'Mac редактора', engineReleaseId, canExport: true }
+  const windows = { id: 'w', name: 'Windows автора', engineReleaseId, canExport: false }
+  const source = { status: 'ready', checks: [{ workerId: 'm', status: 'ready' }, { workerId: 'w', status: 'waiting' }] }
+  const hint = (online, profile = 'preview', own = source) => queueHint({ profile, engineReleaseId, source: own, online })
+  assert.equal(builderSummary([]), 'Сборщики не в сети')
+  assert.equal(builderSummary([windows]), 'Windows автора в сети')
+  assert.equal(builderSummary([mac, windows]), 'В сети: Mac редактора, Windows автора')
+  assert.equal(sourceSummary(source, [mac, windows]), 'Mac редактора: исходник готов · Windows автора: ждёт файл из Google Drive')
+  assert.equal(sourceSummary({ status: 'ready', checks: [] }, [windows]), 'Windows автора: ещё не проверял исходник')
+  assert.equal(sourceSummary({ status: 'checking' }, [mac]), 'Mac редактора: проверяет исходник') // прежний сервер
+  assert.equal(hint([mac, windows]), 'Задание в очереди.')
+  assert.equal(hint([windows]), 'Сборка начнётся, когда сборщик проверит исходник.')
+  assert.equal(hint([windows], 'final'), 'Финал собирает сборщик с доступом к Google Drive. Сейчас такого нет в сети.')
+  assert.equal(hint([mac, windows], 'final'), 'Задание в очереди.')
+  assert.match(hint([{ ...mac, engineReleaseId: 'b'.repeat(40) }]), /Пересобрать/)
+  assert.match(hint([]), /не в сети/)
+  assert.equal(hint([windows], 'preview', null), 'Задание в очереди.')
 })
 
 test('stages map is exported verbatim', () => {

@@ -790,6 +790,7 @@ button:disabled {
 }
 .machine-name {
   min-width: 0;
+  max-width: calc(100% - 16px);
   overflow-wrap: anywhere;
 }
 .machine-queue {

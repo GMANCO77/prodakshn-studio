@@ -46,7 +46,7 @@ begin
     or public.studio_worker_next(worker, repeat('d',40))->>'sourceCheck' is not null then
     raise exception 'Drive sync wait was skipped';
   end if;
-  update public.studio_source_checks set next_check_at = now() - interval '1 second' where id = source_id;
+  update public.studio_worker_sources c set next_check_at = now() - interval '1 second' where c.source_id = (asset->>'id')::uuid;
   active := (public.studio_worker_next(worker, repeat('d',40)) #>> '{sourceCheck,attemptId}')::uuid;
   if active is null or active = expired or public.studio_report_source(worker, project, source_id, expired, 'ready') is not null then
     raise exception 'Expired check changed readiness';

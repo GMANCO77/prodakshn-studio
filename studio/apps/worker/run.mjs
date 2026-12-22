@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { revision, uuid } from '../../packages/contracts/revision.mjs'
 import { engineRelease } from './engine-release.mjs'
 import { verifyPendingSource } from './source-check.mjs'
-import { createTransport } from './transport.mjs'
+import { canExport, createTransport } from './transport.mjs'
 import { createDiagnostics, diagnosticsConfig, elapsed } from './diagnostics/logger.mjs'
 import { heartbeatObserver } from './diagnostics/heartbeat.mjs'
 import { captureProcessLogs, captureToolLifecycle, observeRemotionProgress } from './diagnostics/process-logs.mjs'
@@ -290,7 +290,9 @@ export async function runWorker({
         log.emit('TRACE', 'job.claim.started')
         let next
         try {
-          next = await transport.request('claim', { engineReleaseId: config.engine, sourceChecks: true })
+          next = await transport.request('claim', {
+            engineReleaseId: config.engine, sourceChecks: true, canExport: canExport(config.env)
+          })
         } catch (error) {
           log.emit('WARN', 'job.claim.failed', {
             durationMs: elapsed(claimStart), error, retryable: true, attributes: { retry_delay_ms: 10_000 }

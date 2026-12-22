@@ -19,6 +19,10 @@ function sourceChanged() {
   return Object.assign(new Error('Source identity changed before reading'), { code: 'EAGAIN', sourceChanged: true })
 }
 
+// Node на Windows может вернуть для пути на обычном диске номер диска 0, а для открытого файла — настоящий.
+// Ноль значит «неизвестно»: тогда файл сверяется по номеру файла и пути.
+const sameDisk = (left, right) => left === right || (process.platform === 'win32' && (!left || !right))
+
 async function* checkedReadStream(file, { signal, before }) {
   // Open the validated target once and confirm it is still the same file
   // before letting the stream consume bytes.
@@ -27,7 +31,7 @@ async function* checkedReadStream(file, { signal, before }) {
   })
   try {
     const current = await handle.stat()
-    if (!current.isFile() || current.dev !== before.dev || current.ino !== before.ino || await realpath(file) !== file) {
+    if (!current.isFile() || !sameDisk(current.dev, before.dev) || current.ino !== before.ino || await realpath(file) !== file) {
       throw sourceChanged()
     }
     signal?.throwIfAborted()

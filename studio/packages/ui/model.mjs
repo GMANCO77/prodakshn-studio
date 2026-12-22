@@ -59,6 +59,40 @@ export function versionDetails(data, revisionId) {
   }
 }
 
+const sourcePhrases = { ready: 'исходник готов', checking: 'проверяет исходник', waiting: 'ждёт файл из Google Drive',
+  changed: 'файл отличается, проверь его в общей папке', unavailable: 'не смог прочитать файл, проверь Google Drive на этом компьютере' }
+
+// Прежний сервер присылает одну отметку на всех, новый — по каждому сборщику.
+const sourceCheck = (source, worker) => Array.isArray(source.checks) ?
+  source.checks.find(item => item.workerId === worker.id)?.status : source.status
+
+// Что с исходником у каждого сборщика, который сейчас в сети.
+export function sourceSummary(source, online) {
+  if (!online.length) return source.status === 'ready' ? 'исходник готов, но сборщики не в сети' :
+    'сборщики не в сети, проверка продолжится после подключения'
+  return online.map(worker => worker.name + ': ' +
+    (sourcePhrases[sourceCheck(source, worker)] ?? 'ещё не проверял исходник')).join(' · ')
+}
+
+// Почему задание стоит в очереди. Собрать его может только сборщик с той же версией движка, проверивший файл;
+// финалу нужен ещё доступ к Google Drive.
+export function queueHint({ profile, engineReleaseId, source, online }) {
+  if (!online.length) return 'Сборщики не в сети. Сборка начнётся, когда один из них подключится.'
+  const matching = online.filter(worker => worker.engineReleaseId === engineReleaseId)
+  if (engineReleaseId && !matching.length) return 'Версия собрана для другого движка. Нажми „Пересобрать на текущем движке“.'
+  const able = matching.filter(worker => profile !== 'final' || worker.canExport !== false)
+  if (engineReleaseId && !able.length) return 'Финал собирает сборщик с доступом к Google Drive. Сейчас такого нет в сети.'
+  if (source && !able.some(worker => sourceCheck(source, worker) === 'ready')) {
+    return 'Сборка начнётся, когда сборщик проверит исходник.'
+  }
+  return 'Задание в очереди.'
+}
+
+export function builderSummary(online) {
+  if (!online.length) return 'Сборщики не в сети'
+  return online.length === 1 ? online[0].name + ' в сети' : 'В сети: ' + online.map(worker => worker.name).join(', ')
+}
+
 // 12080 → '00:12.08' (minutes, seconds, hundredths).
 export function timecode(ms) {
   const hundredths = Number.isFinite(ms) && ms > 0 ? Math.round(ms / 10) : 0

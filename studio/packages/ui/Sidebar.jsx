@@ -1,4 +1,4 @@
-import { filterProjects, projectStatus } from './model.mjs'
+import { builderSummary, filterProjects, projectStatus } from './model.mjs'
 import { Brand, catalogHref, icon, icons, onlineWorkers } from './parts.jsx'
 import { AboutStudio } from './AboutStudio.jsx'
 
@@ -8,11 +8,11 @@ const labOrigin = 'https://library.example.invalid'
 export function Sidebar({ data, current, sync, query, setQuery, busy, onCreate, onSettings, onSignOut, bridge, appInfo }) {
   const projects = filterProjects(data.projects, data, 'all', query)
   const trashCount = (data.trash ?? []).length
-  const worker = onlineWorkers(data.workers)[0]
+  const online = onlineWorkers(data.workers)
   const queued = data.jobs.filter(job => job.state === 'queued').length
   const machine = sync === 'offline' ? 'Нет связи со студией' : sync === 'loading' ? 'Подключаемся…' :
-    worker ? worker.name + ' в сети' : 'Mac не в сети'
-  const dot = sync === 'offline' ? 'offline' : worker && sync === 'ready' ? 'live' : ''
+    builderSummary(online)
+  const dot = sync === 'offline' ? 'offline' : online.length && sync === 'ready' ? 'live' : ''
   const name = data.displayName ?? 'Студия'
   const section = (view, href, label, iconPath, extra) => <a href={href} className={current.view === view ? 'active' : ''}
     aria-current={current.view === view ? 'page' : undefined}>{icon(iconPath, 17)}<span>{label}</span>{extra}</a>

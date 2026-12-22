@@ -27,6 +27,10 @@ begin
     raise exception 'Retried events were not deduplicated';
   end if;
   perform public.studio_diagnostic_ingest(null,worker,project,jsonb_build_array(worker_event));
+  if (select count(*) from jsonb_array_elements(public.studio_diagnostic_recent(actor,project,50)) e
+      where e->>'worker_name' = 'Diagnostics Worker' and e->>'component' = 'worker') <> 1 then
+    raise exception 'Builder name is missing from its events';
+  end if;
   if jsonb_array_length(public.studio_diagnostic_recent(actor,project,50)) <> 2
     or jsonb_array_length(public.studio_diagnostic_recent(outsider,null,50)) <> 0 then
     raise exception 'Diagnostic query crossed a workspace or lost events';

@@ -50,6 +50,8 @@ async function workerRoutes(request, path, store, correlate) {
     const release = hex(data.engineReleaseId, 40, 'версия движка')
     correlate({ engine_release: release })
     const args = { worker_id: worker.id, engine_release: release }
+    // Прежний сборщик поле не присылает: база считает, что доступ к Google Drive у него есть.
+    if (typeof data.canExport === 'boolean') args.can_export = data.canExport
     if (data.sourceChecks === true) return json(await store.rpc('studio_worker_next', args))
     return json({ job: await store.rpc('studio_claim', args) })
   }
@@ -109,7 +111,7 @@ async function applyPreset(request, store, actor, projectId, presetEngine, style
   const changingStyle = Object.hasOwn(input, 'styleId')
   if (!changingStyle && !technique && !findPreset(input.presetId)) throw new StudioError(400, 'Выбери пресет из каталога.')
   const engineReleaseId = changingStyle || technique ? styleEngine : styleEngine ?? presetEngine
-  if (!engineReleaseId) throw new StudioError(503, 'Применение откроется после обновления сборщика Mac.')
+  if (!engineReleaseId) throw new StudioError(503, 'Применение откроется после обновления сборщика.')
   const base = await store.rpc('studio_revision_body', { actor, rev: parentRevisionId })
   if (!base || base.projectId !== projectId) throw new StudioError(404, 'Версия проекта не найдена.')
   const next = { ...base, parentRevisionId, engineReleaseId }

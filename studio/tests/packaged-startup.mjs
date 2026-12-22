@@ -263,9 +263,9 @@ try {
   assert.equal(operations[0], operations[1], 'A retry of the same draft must reuse its operation ID')
   assert.equal(revisions.size, 1)
   assert.equal(sources.size, 1)
-  await hasText('Ждём синхронизацию исходника с Mac')
+  await hasText('ждёт файл из Google Drive')
   sources.get(userId).status = 'ready'
-  await hasText('Исходник готов на Mac')
+  await hasText('исходник готов')
   await click('Настройки проекта')
   await submit({ title: 'Проект после переименования' })
   await hasText('Название обновлено.')
