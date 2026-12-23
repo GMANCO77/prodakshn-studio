@@ -1,6 +1,6 @@
 import { refuse } from './errors.mjs'
 import { sketchValue } from './sketch.mjs'
-import { fonts } from './looks.mjs'
+import { contrast, fonts, mix, slackOf } from './looks.mjs'
 
 // Готовая графика, которая работает в любом стиле и не требует фото. Каждая — рисунок (sketch.mjs), собранный из полей:
 // цвета, шрифты, плашки и движение берутся из стиля ролика, раскладка — из формата кадра.
@@ -22,30 +22,31 @@ const graphic = (id, title, use, durationMs, fields, example, build) => ({ id: '
 const spread = (count, from, to) => Array.from({ length: count }, (_, index) => count === 1 ? (from + to) / 2 : from + (to - from) * index / (count - 1))
 
 // Место, где можно рисовать: % ширины и высоты кадра. Верх (11,5%), низ (25%) и правый край в 9:16 занимают кнопки соцсетей.
-function stage(p, vertical) {
+// half — сколько кадра занимает графика рядом с человеком; open: slide — выезжает, cut — встаёт склейкой.
+function stage(p, vertical, half = 50, open = 'slide') {
   const beside = (p.place ?? 'beside') === 'beside'
-  const [x0, x1, y0, y1] = vertical ? beside ? [8, 90, 12.5, 40] : [8, 90, 14, 59] : beside ? [4.5, 45.5, 12, 88] : [9, 91, 11, 74]
+  const [x0, x1, y0, y1] = vertical ? beside ? [8, 90, 12.5, half - 10] : [8, 90, 14, 59] : beside ? [4.5, half - 4.5, 12, 88] : [9, 91, 11, 74]
   const at = share => y0 + (y1 - y0) * share
   return { x0, x1, y0, y1, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, at, tall: share => (y1 - y0) * share, beside,
-    ground: (background, elements) => ({ background, ...(beside ? { place: 'beside' } : {}), elements }) }
+    ground: (background, elements) => ({ background, ...(beside ? { place: 'beside', ...(half === 50 ? {} : { half }), ...(open === 'slide' ? {} : { open }) } : {}), elements }) }
 }
 const quoted = value => /^[«"“]/.test(value) ? value : '«' + value + '»'
 const unit = value => /^[\p{L}₽$€]/u.test(value) ? '\u00a0' + value : value
-const origin = (p, s, left, at) => p.source ? [{ kind: 'text', text: p.source, x: s.cx, y: s.y1, w: s.w, h: s.tall(0.1), valign: 'bottom', ...left, size: 3.6, font: 'body', weight: 500, opacity: 0.72, at, enter: 'fade' }] : []
+const origin = (p, s, left, at) => p.source ? [{ kind: 'text', text: p.source, x: s.cx, y: s.y1, w: s.w, h: s.tall(0.1), valign: 'bottom', ...left, size: 4.2, font: 'body', weight: 500, opacity: 0.75, at, enter: 'fade' }] : []
+
+// Крупная фраза на видео говорит то же, что голос: субтитр на это время прячется, и ей хватает места.
+export const hidesCaptions = presetId => ['g-title', 'g-end'].includes(presetId)
 
 export const graphics = [
-  graphic('title', 'Заголовок', 'Начало ролика или новой части: тема одной фразой во всю половину экрана.', 2600,
-    [text('text', 'Заголовок', 70), text('sub', 'Строка под ним', 60, false), place],
+  graphic('title', 'Заголовок', 'Начало ролика или новой части: то, что говорят, одной фразой крупно прямо на видео. Субтитр на это время прячется.', 2600,
+    [text('text', 'Заголовок', 60), text('sub', 'Строка под ним', 40, false)],
     { text: 'Три ошибки при покупке квартиры', sub: 'и как их не сделать' },
-    (p, { vertical, left, scale }) => {
-      const s = stage(p, vertical)
-      return s.ground('paper', [
-        { kind: 'text', text: p.text, x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(p.sub ? 0.76 : 1), size: scale(24), ...left, at: 120, sound: 'whoosh' },
-        ...(p.sub ? [{ kind: 'text', text: p.sub, x: s.cx, y: s.y1, valign: 'bottom', w: s.w, h: s.tall(0.2), ...left, size: 6.2, font: 'body', weight: 700, plate: 'auto', at: 760, enter: 'fade' }] : [])
-      ])
-    }),
+    (p, { vertical, scale }) => ({ background: 'shade', elements: [
+      { kind: 'text', text: p.text, x: vertical ? 47 : 25, y: vertical ? p.sub ? 56 : 59 : 41, w: vertical ? 78 : 41, h: vertical ? p.sub ? 17 : 24 : 46, size: scale(16), align: 'left', at: 80, sound: 'whoosh' },
+      ...(p.sub ? [{ kind: 'text', text: p.sub, x: vertical ? 47 : 25, y: vertical ? 69 : 71, w: vertical ? 78 : 41, h: vertical ? 5 : 9, size: 6, align: 'left', font: 'body', weight: 700, plate: 'solid', at: 700, enter: 'fade' }] : [])
+    ] })),
   graphic('list', 'Список под речь', 'Перечисление: новый пункт яркий, сказанные бледнеют. Время пунктов — под слова.', 5000,
-    [text('title', 'Заголовок списка', 40, false), lines('items', 'Пункты, каждый с новой строки', 2, 5, 46), place],
+    [text('title', 'Заголовок списка', 40, false), lines('items', 'Пункты, каждый с новой строки', 2, 5, 46)],
     { title: 'Что проверить', items: ['Документы на квартиру', 'Долги по коммуналке', 'Кто прописан'] },
     (p, { vertical, durationMs, left, even }) => {
       const s = stage(p, vertical)
@@ -56,44 +57,52 @@ export const graphics = [
       return s.ground('paper', [
         ...(p.title ? [{ kind: 'text', text: p.title, x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(0.16), size: 5, ...left, font: 'body', weight: 500, opacity: 0.75, at: 80, enter: 'fade' }] : []),
         ...p.items.map((item, index) => ({ kind: 'text', text: item, x: s.cx, y: s.at(from + row * (index + 0.5)), w: s.w, h: s.tall(row * 0.86), size: even(p.items, s, row * 0.86, 11), ...left, plate: 'accent', at: 220 + step * index,
-          ...(index ? {} : { sound: 'swish' }), ...(index < count - 1 ? { to: { opacity: 0.42, at: 220 + step * (index + 1), ms: 260 } } : {}) }))
+          ...(index ? {} : { sound: 'swish' }), ...(index < count - 1 ? { to: { opacity: 0.55, at: 520 + step * (index + 1), ms: 300 } } : {}) }))
       ])
     }),
   graphic('compare', 'Было и стало', 'Старое зачёркивается, новое встаёт на его место: до и после, миф и правда.', 4200,
     [text('leftTitle', 'Старое: подпись', 24), text('left', 'Старое: текст', 50), text('rightTitle', 'Новое: подпись', 24), text('right', 'Новое: текст', 50), place],
     { leftTitle: 'Было', left: '4 часа на отчёт', rightTitle: 'Стало', right: '10 минут на отчёт' },
     (p, { vertical, durationMs, left, scale }) => {
-      const s = stage(p, vertical)
+      const s = stage(p, vertical, 50, 'cut')
       const turn = Math.round(durationMs * 0.42)
-      const label = (value, y, at) => ({ kind: 'text', text: value, x: s.cx, y: s.at(y), valign: 'top', w: s.w, h: s.tall(0.12), ...left, size: 4.4, font: 'body', weight: 500, opacity: 0.75, at, enter: 'fade' })
+      const label = (value, y, at) => ({ kind: 'text', text: value, x: s.cx, y: s.at(y), valign: 'top', w: s.w, h: s.tall(0.12), ...left, size: 4.8, font: 'body', weight: 600, opacity: 0.8, at, enter: 'fade' })
       return s.ground('paper', [
         label(p.leftTitle, 0, 80),
         { kind: 'text', text: p.left, x: s.cx, y: s.at(0.13), valign: 'top', w: s.w, h: s.tall(0.24), ...left, size: 9, at: 160, strikeAt: turn, to: { opacity: 0.5, at: turn + 200, ms: 300 } },
-        label(p.rightTitle, 0.45, turn + 160),
-        { kind: 'text', text: p.right, x: s.cx, y: s.at(0.58), valign: 'top', w: s.w, h: s.tall(0.42), ...left, size: scale(15), plate: 'accent', at: turn + 260, sound: 'stamp' }
+        label(p.rightTitle, 0.48, turn + 160),
+        { kind: 'text', text: p.right, x: s.cx, y: s.at(0.61), valign: 'top', w: s.w, h: s.tall(0.39), ...left, size: scale(15), plate: 'accent', at: turn + 260, sound: 'stamp' }
       ])
     }),
-  graphic('count', 'Крупное число', 'Одно важное число: сумма, срок, рост. Число — из речи или с источником.', 2800,
-    [number('value', 'Число'), number('from', 'Сколько было (зачеркнётся)', false), text('prefix', 'Перед числом', 6, false), text('suffix', 'После числа', 10, false), text('caption', 'Что это за число', 50, false), source, place],
+  graphic('count', 'Крупное число', 'Одно важное число: сумма, срок, рост. С полем «сколько было» разницу показывают две полосы.', 2800,
+    [number('value', 'Число'), number('from', 'Сколько было (станет полосой для сравнения)', false), text('prefix', 'Перед числом', 6, false), text('suffix', 'После числа', 10, false), text('caption', 'Что это за число', 50, false), source, place],
     { value: 1200000, suffix: '₽', caption: 'переплата за десять лет' },
-    (p, { vertical, left }) => {
-      const s = stage(p, vertical)
-      const sign = { ...(p.prefix ? { prefix: p.prefix } : {}), ...(p.suffix ? { suffix: unit(p.suffix) } : {}) }
+    (p, { vertical, left, strong }) => {
       const was = p.from !== undefined
-      const at = was ? 900 : 160
+      const s = stage(p, vertical, was ? 50 : vertical ? 38 : 44, 'cut')
+      const sign = { ...(p.prefix ? { prefix: p.prefix } : {}), ...(p.suffix ? { suffix: unit(p.suffix) } : {}) }
+      const about = (share, at) => p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? share - 0.14 : share), valign: 'bottom', w: s.w, h: s.tall(was ? 0.15 : 0.3), ...left, size: 6, font: 'body', weight: 700, at, enter: 'fade' }] : []
+      if (!was) return s.ground('paper', [
+        { kind: 'number', value: p.value, ...sign, x: s.cx, y: s.y0, valign: 'top', w: s.w, ...left, size: 30, at: 60, enter: 'rise', sound: 'thud' },
+        ...about(1, 420), ...origin(p, s, left, 760)
+      ])
+      // Длина полос — настоящее отношение чисел.
+      const max = Math.max(Math.abs(p.from), Math.abs(p.value), 1e-9)
+      const bar = (value, y, color, line, at) => ({ kind: 'line', points: [[s.x0 + 1, s.at(y)], [s.x0 + 1 + (s.w - 2) * Math.max(0.03, Math.abs(value) / max), s.at(y)]], color, line, at, enterMs: 620 })
       return s.ground('paper', [
-        ...(was ? [{ kind: 'number', value: p.from, ...sign, x: s.cx, y: s.y0, valign: 'top', w: s.w, ...left, size: 13, at: 100, strikeAt: 640, enter: 'fade', to: { opacity: 0.5, at: 900, ms: 260 } }] : []),
-        { kind: 'number', value: p.value, ...sign, x: s.cx, y: s.at(was ? 0.52 : 0.36), w: s.w, ...left, size: was ? 25 : 32, at, enter: 'rise', sound: 'thud' },
-        ...(p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? 0.86 : 1), valign: 'bottom', w: s.w, h: s.tall(0.24), ...left, size: 6.6, font: 'body', weight: 700, plate: 'accent', at: at + 420, enter: 'fade' }] : []),
-        ...origin(p, s, left, at + 700)
+        { kind: 'number', value: p.from, ...sign, x: s.cx, y: s.y0, valign: 'top', w: s.w, ...left, size: 6, font: 'body', weight: 700, at: 60, enter: 'fade' },
+        { ...bar(p.from, 0.22, 'ink', 2.4, 140), opacity: 0.45 },
+        { kind: 'number', value: p.value, ...sign, x: s.cx, y: s.at(0.46), w: s.w, ...left, size: 17, at: 860, enter: 'fade' },
+        { ...bar(p.value, 0.7, strong, 4.4, 760), sound: 'riser' },
+        ...about(1, 1300), ...origin(p, s, left, 1400)
       ])
     }),
   graphic('share', 'Доля людей', 'Процент фигурками: сколько человек из десяти.', 3600,
     [number('value', 'Процент, 0–100'), text('caption', 'О чём процент', 50, false), source, place],
     { value: 73, caption: 'покупателей не читают договор' },
-    (p, { vertical, left }) => {
+    (p, { vertical, left, strong }) => {
       if (p.value < 0 || p.value > 100) refuse('Доля людей: процент от 0 до 100.')
-      const s = stage(p, vertical)
+      const s = stage(p, vertical, vertical ? 45 : 50)
       const count = Math.round(p.value / 10)
       const columns = vertical || !s.beside ? 10 : 5
       const step = s.w / columns
@@ -101,7 +110,7 @@ export const graphics = [
       const rows = 10 / columns
       return s.ground('paper', [
         ...Array.from({ length: 10 }, (_, index) => ({ kind: 'path', d: person, x: s.x0 + step * (index % columns + 0.5), y: s.at(rows > 1 ? 0.1 + 0.22 * Math.floor(index / columns) : 0.14), size,
-          fill: index < count ? 'accent' : 'ink', opacity: index < count ? 1 : 0.16, at: index < count ? 260 + index * 60 : 80, enter: index < count ? 'rise' : 'fade', ...(index === 0 ? { sound: 'swish' } : {}) })),
+          fill: index < count ? strong : 'ink', opacity: index < count ? 1 : 0.16, at: index < count ? 260 + index * 60 : 80, enter: index < count ? 'rise' : 'fade', ...(index === 0 ? { sound: 'swish' } : {}) })),
         { kind: 'number', value: p.value, suffix: '%', x: s.cx, y: s.at(rows > 1 ? 0.62 : 0.54), w: s.w, ...left, size: vertical ? 19 : 18, at: 300 + count * 60, enter: 'rise' },
         ...(p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? 0.88 : 1), valign: 'bottom', w: s.w, h: s.tall(0.2), ...left, size: 6, font: 'body', weight: 700, at: 620 + count * 60, enter: 'fade' }] : []),
         ...origin(p, s, left, 1000)
@@ -110,18 +119,18 @@ export const graphics = [
   graphic('growth', 'Линия роста', 'Динамика: линия идёт к последнему значению.', 3400,
     [{ key: 'values', label: 'Числа по порядку', type: 'series', min: 2, max: 8, required: true }, text('from', 'Подпись начала', 16, false), text('to', 'Подпись конца', 16, false), text('caption', 'О чём график', 50, false), source, place],
     { values: [12, 18, 16, 27, 41, 60], from: 'Январь', to: 'Июнь', caption: 'Заявки с роликов' },
-    (p, { vertical, left }) => {
+    (p, { vertical, left, strong }) => {
       const s = stage(p, vertical)
       const [top, bottom] = [s.at(p.caption ? 0.34 : 0.2), s.at(p.source ? 0.72 : 0.82)]
       const max = Math.max(...p.values, 1)
       const xs = spread(p.values.length, s.x0 + 1.5, s.x1 - s.w * 0.2)
       const points = p.values.map((value, index) => [Math.round(xs[index] * 10) / 10, Math.round((bottom - (bottom - top) * value / max) * 10) / 10])
       const last = points.at(-1)
-      const label = (value, x, align, at) => ({ kind: 'text', text: value, x, y: bottom + s.tall(0.05), valign: 'top', w: s.w * 0.4, h: s.tall(0.12), size: 4.4, align, font: 'body', weight: 500, at, enter: 'fade' })
+      const label = (value, x, align, at) => ({ kind: 'text', text: value, x, y: bottom + s.tall(0.05), valign: 'top', w: s.w * 0.4, h: s.tall(0.12), size: 4.2, align, font: 'body', weight: 500, at, enter: 'fade' })
       return s.ground('paper', [
         ...(p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(0.2), size: 7.6, ...left, at: 80 }] : []),
-        { kind: 'line', points, color: 'accent', line: 1.8, enterMs: 1300, at: 260, sound: 'riser' },
-        { kind: 'circle', x: last[0], y: last[1], size: 4, fill: 'accent', at: 1500, enter: 'fade' },
+        { kind: 'line', points, color: strong, line: 1.8, enterMs: 1300, at: 260, sound: 'riser' },
+        { kind: 'circle', x: last[0], y: last[1], size: 4, fill: strong, at: 1500, enter: 'fade' },
         { kind: 'number', value: p.values.at(-1), x: s.x1 - s.w * 0.085, y: last[1], w: s.w * 0.17, size: 11, at: 1460, enter: 'rise' },
         ...(p.from ? [label(p.from, s.x0 + s.w * 0.2, 'left', 300)] : []),
         ...(p.to ? [label(p.to, last[0], 'center', 1500)] : []),
@@ -131,29 +140,29 @@ export const graphics = [
   graphic('bars', 'Столбики с подписями', 'Сравнить несколько величин. Самый большой выделен.', 3400,
     [{ key: 'values', label: 'Числа по порядку', type: 'series', min: 2, max: 6, required: true }, lines('labels', 'Подписи, каждая с новой строки', 2, 6, 24), text('caption', 'О чём сравнение', 50, false), source, place],
     { values: [20, 35, 80], labels: ['Сайт', 'Реклама', 'Ролики'], caption: 'Откуда приходят клиенты' },
-    (p, { vertical, left }) => {
+    (p, { vertical, left, strong }) => {
       if (p.labels.length !== p.values.length) refuse('Столбики с подписями: подписей столько же, сколько чисел.')
       const s = stage(p, vertical)
       const [top, bottom] = [p.caption ? 0.2 : 0, p.source ? 0.86 : 1]
       return s.ground('paper', [
         ...(p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(0.18), size: 7.6, ...left, at: 80 }] : []),
-        { kind: 'bars', x: s.cx, y: s.at((top + bottom) / 2), w: s.w, h: s.tall(bottom - top), values: p.values, labels: p.labels, accentIndex: p.values.indexOf(Math.max(...p.values)), size: 4.4, at: 240, sound: 'swish' },
+        { kind: 'bars', x: s.cx, y: s.at((top + bottom) / 2), w: s.w, h: s.tall(bottom - top), values: p.values, labels: p.labels, color: strong, accentIndex: p.values.indexOf(Math.max(...p.values)), size: 4.2, at: 240, sound: 'swish' },
         ...origin(p, s, left, 1300)
       ])
     }),
   graphic('steps', 'Шаги по порядку', 'Как это работает: путь сверху, под ним крупно тот шаг, о котором говорят.', 4800,
     [lines('items', 'Шаги, каждый с новой строки', 2, 5, 40), place],
     { items: ['Заявка', 'Замер', 'Договор', 'Ремонт'] },
-    (p, { vertical, durationMs, left, scale }) => {
-      const s = stage(p, vertical)
+    (p, { vertical, durationMs, left, scale, strong }) => {
+      const s = stage(p, vertical, vertical ? 42 : 46, 'cut')
       const count = p.items.length
       const step = (durationMs - 300) / count
       const xs = spread(count, s.x0 + 2, s.x1 - 2)
       const y = s.at(0.08)
       return s.ground('paper', [
         { kind: 'line', points: [[xs[0], y], [xs.at(-1), y]], color: 'ink', line: 0.35, at: 60 },
-        ...xs.slice(1).map((x, index) => ({ kind: 'line', points: [[xs[index], y], [x, y]], color: 'accent', line: 1.3, at: Math.round(120 + step * (index + 1) - 260), enterMs: 300 })),
-        ...xs.map((x, index) => ({ kind: 'circle', x, y, size: 3.6, fill: 'accent', at: Math.round(120 + step * index), enter: 'fade', ...(index ? { sound: 'tick' } : {}) })),
+        ...xs.slice(1).map((x, index) => ({ kind: 'line', points: [[xs[index], y], [x, y]], color: strong, line: 1.3, at: Math.round(120 + step * (index + 1) - 260), enterMs: 300 })),
+        ...xs.map((x, index) => ({ kind: 'circle', x, y, size: 3.6, fill: strong, at: Math.round(120 + step * index), enter: 'fade', ...(index ? { sound: 'tick' } : {}) })),
         ...p.items.flatMap((item, index) => {
           const time = { at: Math.round(140 + step * index), ...(index < count - 1 ? { out: Math.round(140 + step * (index + 1) - 180) } : {}) }
           return [{ kind: 'text', text: 'Шаг ' + (index + 1), x: s.cx, y: s.at(0.24), valign: 'top', w: s.w, h: s.tall(0.13), ...left, size: 4.8, font: 'body', weight: 500, opacity: 0.75, enter: 'fade', ...time },
@@ -161,14 +170,14 @@ export const graphics = [
         })
       ])
     }),
-  graphic('quote', 'Цитата', 'Чужие слова: отзыв клиента, правило, строка из договора.', 3600,
-    [text('text', 'Слова', 140), text('author', 'Чьи', 50, false), place],
+  graphic('quote', 'Цитата', 'Чужие слова: отзыв, правило, строка из договора. Маркер идёт по строкам вслед за голосом.', 3600,
+    [text('text', 'Слова', 140), text('author', 'Чьи', 50, false)],
     { text: 'Дешёвый ремонт делают дважды', author: 'Прораб с опытом 20 лет' },
-    (p, { vertical, left, scale }) => {
-      const s = stage(p, vertical)
+    (p, { vertical, durationMs, left, scale, tint }) => {
+      const s = stage(p, vertical, 50, 'cut')
       return s.ground('paper', [
-        { kind: 'text', text: quoted(p.text), x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(p.author ? 0.8 : 1), size: scale(14), ...left, at: 160, sound: 'rustle' },
-        ...(p.author ? [{ kind: 'text', text: p.author, x: s.cx, y: s.y1, valign: 'bottom', w: s.w, h: s.tall(0.14), ...left, size: 4.8, font: 'body', weight: 500, at: 800, enter: 'fade' }] : [])
+        ...(p.author ? [{ kind: 'text', text: p.author, x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(0.13), ...left, size: 4.8, font: 'body', weight: 600, opacity: 0.8, at: 40, enter: 'fade' }] : []),
+        { kind: 'text', text: quoted(p.text), x: s.cx, y: s.at(p.author ? 0.6 : 0.5), w: s.w, h: s.tall(p.author ? 0.78 : 1), size: scale(11.5), ...left, plate: 'marker', plateColor: tint, color: 'ink', markMs: Math.round(durationMs * 0.6), at: 80, enter: 'fade', sound: 'rustle' }
       ])
     }),
   graphic('name', 'Имя и роль', 'Представить говорящего один раз. Стоит поверх видео, на лицо не ложится.', 3000,
@@ -184,7 +193,7 @@ export const graphics = [
       { kind: 'text', text: p.text, x: 50, y: vertical ? 56 : 69, w: 82, h: vertical ? 10 : 16, size: 9, plate: 'auto', at: 0, sound: 'pop' }
     ] })),
   graphic('chat', 'Вопрос и ответ', 'Диалог словами: вопросы клиента слева, ответы справа, по очереди.', 4800,
-    [lines('items', 'Реплики по очереди, каждая с новой строки', 2, 4, 60), place],
+    [lines('items', 'Реплики по очереди, каждая с новой строки', 2, 4, 60)],
     { items: ['Сколько стоит ремонт?', 'Скажу точно после замера', 'А замер платный?'] },
     (p, { vertical, durationMs, even }) => {
       const s = stage(p, vertical)
@@ -197,25 +206,25 @@ export const graphics = [
           plate: mine ? 'solid' : 'none', at: 160 + step * index, enter: mine ? 'right' : 'left', ...(index ? {} : { sound: 'pop' }) }
       }))
     }),
-  graphic('end', 'Призыв в конце', 'Последние секунды: что сделать зрителю. Человек остаётся в кадре.', 3000,
-    [text('text', 'Что сделать', 50), text('sub', 'Адрес, ник или телефон', 40, false), place],
+  graphic('end', 'Призыв в конце', 'Последние секунды: что сделать зрителю. Контакт — самое крупное, человек целиком в кадре, субтитр прячется.', 3000,
+    [text('text', 'Что сделать', 50), text('sub', 'Адрес, ник или телефон', 40, false)],
     { text: 'Запишитесь на разбор', sub: '@anna.law' },
-    (p, { vertical, left, scale }) => {
-      const s = stage(p, vertical)
-      return s.ground('paper', [
-        { kind: 'text', text: p.text, x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(p.sub ? 0.7 : 1), size: scale(20), ...left, at: 120, sound: 'whoosh' },
-        ...(p.sub ? [{ kind: 'text', text: p.sub, x: s.cx, y: s.y1, valign: 'bottom', w: s.w, h: s.tall(0.26), ...left, size: 8.4, font: 'body', weight: 700, plate: 'solid', at: 700, sound: 'click' }] : [])
-      ])
-    })
+    (p, { vertical }) => ({ background: 'shade', elements: [
+      { kind: 'text', text: p.text, x: vertical ? 50 : 25, y: vertical ? p.sub ? 53 : 60 : p.sub ? 42 : 52, w: vertical ? 78 : 41, h: vertical ? p.sub ? 10 : 18 : 24, size: p.sub ? 8.6 : 13, ...(vertical ? {} : { align: 'left' }), ...(p.sub ? {} : { plate: 'solid' }), at: 80, sound: 'whoosh' },
+      ...(p.sub ? [{ kind: 'text', text: p.sub, x: vertical ? 50 : 25, y: vertical ? 65.5 : 65, w: vertical ? 78 : 41, h: vertical ? 11 : 16, size: 14, ...(vertical ? {} : { align: 'left' }), font: 'body', weight: 700, plate: 'solid', at: 560, sound: 'click' }] : [])
+    ] }))
 ]
 
 // Раскладка под кадр и стиль: выравнивание и размер крупных слов.
 const layout = (vertical, durationMs, look) => ({ vertical, durationMs, left: look?.align === 'left' ? { align: 'left' } : {},
   scale: size => Math.min(40, size * (look?.scale ?? 1)),
+  // Бледный акцент (розовый на розовом, жёлтый на белом) для линий и фигур не годится: берём следующий заметный цвет стиля.
+  strong: look ? ['accent', 'accent2'].find(key => contrast(look.colors[key], look.colors.paper) >= 2.4) ?? 'ink' : 'accent',
+  tint: look ? mix(look.colors.accent, look.colors.paper, 0.38) : 'accent2',
   // Один кегль на все строки списка: по самой длинной, в одну строку, а если вышло мелко — в две.
   even: (items, s, share, size) => {
     const font = fonts[look?.fonts.head ?? 'golos']
-    const longest = Math.max(...items.map(item => item.length)) * font.glyph[look?.headCase === 'upper' ? 1 : 0] * 0.86
+    const longest = Math.max(...items.map(item => item.length)) * font.glyph[look?.headCase === 'upper' ? 1 : 0] * slackOf(look?.fonts.head ?? 'golos', 0.86)
     const [wide, tall] = vertical ? [s.w, s.h * share * 1.778] : [s.w * 1.778, s.h * share]
     const [one, two] = [Math.min(wide / longest, tall / 1.1), Math.min(wide / (longest * 0.62), tall / 2.2)]
     return Math.max(3.4, Math.min(size * (look?.scale ?? 1), Math.max(one, two)))

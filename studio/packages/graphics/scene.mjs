@@ -1,6 +1,6 @@
-import { captionBox, contrast, fonts, readableOn } from '../contracts/looks.mjs'
+import { captionBox, contrast, fonts, readableOn, slackOf, spaceOf, tidy, wordsOf } from '../contracts/looks.mjs'
 import { captionBand, icons } from '../contracts/sketch.mjs'
-import { besideOf, panelBox, panelShare } from './stage.mjs'
+import { besideOf, halfOf, onVideo, panelBox, panelShare } from './stage.mjs'
 
 // Рисует графику и субтитры в стиле ролика для момента времени t. Без React и Remotion внутри: функция h (createElement)
 // приходит снаружи, поэтому один и тот же код работает в сборщике (editor) и на экране «Стили и приёмы» (packages/ui).
@@ -60,14 +60,15 @@ export function createScene(h) {
   // Кегль не больше того, при котором самое длинное слово помещается в ширину.
   const wordWidth = (word, font, upper) => word.length * fonts[font].glyph[upper || (word.length > 1 && word === word.toUpperCase() && /\p{L}/u.test(word)) ? 1 : 0]
   const fitted = (text, size, maxWidth, font, upper) =>
-    Math.min(size, maxWidth / Math.max(0.1, ...String(text).split(/\s+/).map(word => wordWidth(word, font, upper))))
+    Math.min(size, maxWidth / Math.max(0.1, ...wordsOf(text).map(word => wordWidth(word, font, upper))))
 
   // Ещё и по высоте: сколько строк займёт текст при таком кегле. Длинный заголовок становится мельче, а не наезжает на соседей.
   function fittedBox(text, size, maxWidth, maxHeight, font, upper, lineHeight) {
     let result = fitted(text, size, maxWidth, font, upper)
     if (!maxHeight) return result
-    const words = String(text).split(/\s+/).map(word => wordWidth(word, font, upper) * 0.94)
-    const linesAt = value => words.reduce(([lines, used], word) => used && (used + word + 0.26) * value > maxWidth ? [lines + 1, word] : [lines, used ? used + word + 0.26 : word], [1, 0])[0]
+    const words = wordsOf(text).map(word => wordWidth(word, font, upper) * slackOf(font, 0.94))
+    const space = spaceOf(font)
+    const linesAt = value => words.reduce(([lines, used], word) => used && (used + word + space) * value > maxWidth ? [lines + 1, word] : [lines, used ? used + word + space : word], [1, 0])[0]
     while (result > size * 0.3 && linesAt(result) * result * lineHeight > maxHeight) result *= 0.96
     return result
   }
@@ -164,7 +165,7 @@ export function createScene(h) {
       const head = item.font !== 'body'
       const upper = item.upper ?? (head && look.headCase === 'upper')
       const maxWidth = (item.w ?? 86) * width / 100
-      let shown = item.text
+      let shown = item.kind === 'text' ? tidy(item.text) : item.text
       if (item.kind === 'number') {
         // Число встаёт на место. Набегает, только если задано, откуда.
         const from = item.from ?? item.value
@@ -179,7 +180,9 @@ export function createScene(h) {
       const size = item.kind === 'number' ? px(item.size) : fittedBox(shown, px(item.size), maxWidth * (['none', 'underline', 'marker'].includes(kind) ? 1 : 0.84), item.h ? item.h * height / 100 : 0, font, upper, kind === 'underline' ? 1.24 : head ? 1.08 : 1.2)
       const fill = colorOf(look, item.plateColor ?? 'accent')
       const plate = plateStyle(look, kind, fill, size, shown, side)
-      const mark = lineMark(look, kind, fill, ease((t - (item.at ?? 0) - 160) / 420))
+      // markMs — маркер идёт по строкам вслед за голосом, а не разом под всем текстом.
+      const slow = item.markMs !== undefined
+      const mark = lineMark(look, kind, fill, slow ? clamp((t - (item.at ?? 0) - 160) / item.markMs) : ease((t - (item.at ?? 0) - 160) / 420))
       const align = item.align ?? 'center'
       const letters = move.enter === 'type' && item.kind === 'text' ? Math.ceil(shown.length * clamp((t - (item.at ?? 0)) / (item.enterMs ?? Math.min(1100, shown.length * 34)))) : null
       const struck = item.strikeAt === undefined ? 0 : ease((t - item.strikeAt) / 320)
@@ -192,7 +195,7 @@ export function createScene(h) {
         fontVariantNumeric: 'lining-nums tabular-nums',
         ...(onDark && !plate && kind !== 'marker' && contrast(colorOf(look, item.color ?? base), '#000000') > 7 ? { textShadow: `0 ${px(0.25)}px ${px(1.6)}px rgba(0,0,0,.8), 0 0 ${px(0.5)}px rgba(0,0,0,.75), 0 0 ${px(4)}px rgba(0,0,0,.6)` } : {}),
         ...plate, ...(plate && item.color ? { color: colorOf(look, item.color) } : {}), ...(plate && look.tilt ? { rotate: -look.tilt + 'deg' } : {})
-      } }, mark ? h('span', { style: { ...mark, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone', ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner,
+      } }, mark ? h('span', { style: { ...mark, ...(slow ? {} : { boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }), ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner,
       // Зачёркивание: та же строка поверх, но видна только черта, поэтому она точно ложится на каждую строку.
       struck > 0 && h('div', { key: 'strike', style: { position: 'absolute', inset: 0, padding: 'inherit' } }, h('span', { style: { color: 'transparent', textShadow: 'none', backgroundImage: `linear-gradient(${colorOf(look, 'accent')}, ${colorOf(look, 'accent')})`,
         backgroundRepeat: 'no-repeat', backgroundSize: struck * 100 + '% 0.09em', backgroundPosition: '0 56%', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' } }, shown)))
@@ -269,15 +272,15 @@ export function createScene(h) {
   function Sketch({ sketch, look, width, height, t, duration, joined, image = () => null, Image = 'img' }) {
     const side = Math.min(width, height)
     const { background } = sketch
-    const full = !['none', 'dim'].includes(background)
+    const full = !onVideo(background)
     const fill = full ? colorOf(look, background) : null
     // Буквы на цветном фоне: если свой цвет стиля там не читается, берётся читаемый.
     const ground = full && background !== 'paper' ? { ...look, colors: { ...look.colors, ink: contrast(look.colors.ink, fill) >= 4.5 ? look.colors.ink : readableOn(fill, look.colors) } } : look
     const opening = full ? look.motion === 'snappy' ? 160 : look.motion === 'bouncy' ? 300 : 260 : 200
     const p = ease(t / opening)
     const beside = besideOf(sketch)
-    const panel = panelBox(height > width)
-    const share = beside ? panelShare(t, duration, look.motion, joined) : 1
+    const panel = panelBox(height > width, halfOf(sketch) || 50)
+    const share = beside ? panelShare(t, duration, look.motion, joined, sketch.open) : 1
     // Цветной фон уходит склейкой: растворяясь, он просвечивал бы лицом.
     const gone = duration && !full ? clamp((duration - t) / 160) : 1
     // Полный экран не стоит мёртво: едва заметный наезд за всю вставку.
@@ -293,6 +296,7 @@ export function createScene(h) {
         full && h('div', { key: 'ground', style: { position: 'absolute', inset: 0, backgroundColor: fill } }),
         full && look.texture !== 'none' && h('div', { key: 'texture', style: { position: 'absolute', inset: 0, ...textureStyle(look, side, ground.colors.ink) } }),
         background === 'dim' && h('div', { key: 'dim', style: { position: 'absolute', inset: 0, backgroundColor: `rgba(0,0,0,${0.58 * p})` } }),
+        background === 'shade' && h('div', { key: 'shade', style: { position: 'absolute', inset: 0, opacity: p, background: shadeUnder(sketch, height > width) } }),
         h('div', { key: 'content', style: { position: 'absolute', left: 0, top: 0, width, height, ...(drift === 1 ? {} : { transform: `scale(${drift.toFixed(5)})`, transformOrigin: '50% 42%' }) } }, sketch.elements.map((item, index) => {
           if (t < (item.at ?? 0)) return null
           const move = movement(item, ground, t, side)
@@ -307,19 +311,40 @@ export function createScene(h) {
         }))))
   }
 
+  // Затемнение только там, где стоят надписи: лицо остаётся светлым.
+  function shadeUnder(sketch, vertical) {
+    const texts = sketch.elements.filter(item => item.kind === 'text')
+    if (!texts.length) return 'none'
+    if (!vertical) {
+      const right = Math.max(...texts.map(item => item.x + (item.w ?? 86) / 2))
+      const [from, to] = [Math.min(...texts.map(item => item.x - (item.w ?? 86) / 2)), right]
+      return from + to > 100 ? `linear-gradient(270deg, rgba(0,0,0,.72) ${100 - to}%, rgba(0,0,0,.6) ${100 - from - 6}%, rgba(0,0,0,0) ${100 - from + 14}%)` :
+        `linear-gradient(90deg, rgba(0,0,0,.72) ${from}%, rgba(0,0,0,.6) ${to - 6}%, rgba(0,0,0,0) ${to + 14}%)`
+    }
+    const [from, to] = [Math.min(...texts.map(item => item.y - (item.h ?? 8) / 2)), Math.max(...texts.map(item => item.y + (item.h ?? 8) / 2))]
+    return to < 40 ? `linear-gradient(180deg, rgba(0,0,0,.7) 0%, rgba(0,0,0,.6) ${to - 2}%, rgba(0,0,0,0) ${to + 12}%)` :
+      `linear-gradient(180deg, rgba(0,0,0,0) ${from - 12}%, rgba(0,0,0,.6) ${from + 2}%, rgba(0,0,0,.72) 100%)`
+  }
+
   // Субтитр. words — [{ text, startMs, endMs }] от начала титра; paper — под титром светлая или цветная графика.
   // share — насколько половина открыта: титр выезжает вместе с ней.
-  // beside — рядом стоит графика на половине экрана: титр уходит к ней в вертикальном кадре и к человеку в широком.
-  function Caption({ text, words, look, width, height, t, ground = null, beside = false, share = 1 }) {
+  // half — сколько процентов экрана заняла графика рядом с человеком: титр уходит к ней в вертикальном кадре и к человеку в широком.
+  function Caption({ text, words, look, width, height, t, ground = null, half = 0, share = 1 }) {
+    const beside = half > 0
     const { captions } = look
     const vertical = height > width
     const side = Math.min(width, height)
     const font = look.fonts[captions.font]
     const upper = captions.case === 'upper'
-    const maxWidth = width * (vertical ? 0.84 : beside ? 0.44 : 0.76)
-    const size = fitted(text, captions.size * side / 100 * (vertical ? beside ? 0.8 : 1 : beside ? 0.82 : 0.92), maxWidth, font, upper)
+    // Правее 86% ниже 40% высоты — кнопки соцсетей, поэтому строка в вертикальном кадре уже.
+    const maxWidth = width * (vertical ? beside ? 0.78 : 0.74 : beside ? (94 - half) / 100 : 0.76)
+    const [top, bottom] = captionBand(vertical, half)
+    // Рядом с графикой две строки обязаны поместиться в свою полосу.
+    const cap = beside && vertical ? (bottom - top) / 100 * height / 2.42 / side * 100 : 100
+    const size = fitted(text, Math.min(cap, beside ? Math.max(Math.min(captions.size, 4.8), captions.size * 0.8) : captions.size * (vertical ? 1 : 0.92)) * side / 100, maxWidth, font, upper)
     const under = ground ? colorOf(look, ground) : null
-    const box = captions.back === 'box'
+    // Плашка цвета самой графики не видна и только сдвигает строку от общего края.
+    const box = captions.back === 'box' && captionBox(look).toLowerCase() !== under?.toLowerCase()
     let color = look.colors[captions.color]
     if (under && !box && contrast(color, under) < 4.5) color = readableOn(under, look.colors)
     const active = look.colors[captions.activeColor]
@@ -331,8 +356,7 @@ export function createScene(h) {
       { WebkitTextStroke: outline + 'px #000', paintOrder: 'stroke fill', textShadow: `0 ${size * 0.07}px ${size * 0.12}px rgba(0,0,0,.5)` } :
       { textShadow: `0 ${size * 0.03}px ${size * 0.05}px rgba(0,0,0,.55), 0 0 ${size * 0.28}px rgba(0,0,0,.6)` }
     const list = words?.length ? words : text.split(/\s+/).map(word => ({ text: word }))
-    const [top, bottom] = captionBand(vertical, beside)
-    return h('div', { style: { position: 'absolute', left: beside && !vertical ? '50%' : 0, right: 0, top: (top + bottom) / 2 - (beside && vertical ? (1 - share) * 50 : 0) + '%', transform: 'translateY(-50%)', display: 'flex', ...(beside && vertical && look.align === 'left' ? { justifyContent: 'flex-start', paddingLeft: '8%' } : { justifyContent: 'center' }) } },
+    return h('div', { style: { position: 'absolute', left: beside && !vertical ? half + '%' : 0, right: 0, top: (top + bottom) / 2 - (beside && vertical ? (1 - share) * half : 0) + '%', transform: 'translateY(-50%)', display: 'flex', ...(beside && vertical && look.align === 'left' ? { justifyContent: 'flex-start', paddingLeft: '8%' } : { justifyContent: 'center' }) } },
       h('div', { style: { maxWidth, boxSizing: 'border-box', textAlign: beside && vertical && look.align === 'left' ? 'left' : 'center', textWrap: 'balance', fontFamily: family(font, look), fontSize: size, fontWeight: captions.weight, lineHeight: captions.active === 'box' ? 1.42 : 1.18, color,
         textTransform: upper ? 'uppercase' : 'none', fontVariantNumeric: 'lining-nums', ...effect, ...enter,
         ...(box ? { backgroundColor: captionBox(look) + 'F0', padding: '0.26em 0.6em 0.32em', borderRadius: look.radius * side / 100 } : {}) } },

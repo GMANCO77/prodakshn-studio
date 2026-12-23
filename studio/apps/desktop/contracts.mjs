@@ -15,6 +15,6 @@ export const { isTranscriptPath, maxTranscriptSize, transcriptFolder, transcript
 export const { currentEngine, withCurrentEngine } = await load('engine.mjs')
 export const { formats, findLook, lookValue, looks, lookWarnings, nearestFormat } = await load('looks.mjs')
 export const { reelWarnings, sketchValue, sketchWarnings } = await load('sketch.mjs')
-export const { findGraphic, graphics, sketchOf } = await load('graphics.mjs')
+export const { findGraphic, graphics, hidesCaptions, sketchOf } = await load('graphics.mjs')
 export const { catalogText, drawingText, graphicText, stylesText, techniqueText } = await load('catalog.mjs')
 export const { explainRevision } = await load('explain.mjs')

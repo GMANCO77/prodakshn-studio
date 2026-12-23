@@ -22,7 +22,7 @@ export function catalogText(styleId, look) {
   const show = id => !styles.some(style => style.id === styleId) || styleId === id
   blocks.push(['Графика в любом стиле, без фото (поля и пример — команда graphic <код>):',
     ...graphics.map(item => item.id + ' · ' + item.title + ' · ' + item.use),
-    'Обычно графика встаёт рядом с человеком. place "full" — весь экран, раз за ролик, для главной мысли.',
+    'Заголовок, имя, тезис и призыв стоят прямо на видео, остальное — рядом с человеком. place "full" — весь экран, раз за ролик.',
     'Нужного нет — нарисуй сам: команда drawing.'].join('\n'))
   if (show('vox')) {
     blocks.push(['Быстрые вставки (presetId · название · для чего · поле text):',
@@ -68,28 +68,38 @@ export function graphicText(code, { look, styleId, vertical = true, own = [] } =
     '{"background":' + JSON.stringify(sketch.background) + (sketch.place ? ',"place":' + JSON.stringify(sketch.place) : '') + ',"elements":[\n' + compact(sketch.elements) + '\n]}'].join('\n')
 }
 
+// Чашка в разрезе: слои наливаются снизу вверх, у каждого подпись на своей высоте.
+function cup(x, y, size, labelX, labelW) {
+  const at = { x, y, size }
+  const step = labelW > 30 ? size * 0.5625 / 100 : size / 100
+  const label = (text, level, time) => ({ kind: 'text', text, x: labelX, y: Math.round((y + (level - 50) * step) * 10) / 10, w: labelW, size: labelW > 30 ? 6.5 : 5.2, align: 'left', font: 'body', weight: 700, at: time })
+  return [
+    { kind: 'path', d: 'M12 20 H76 V60 C76 80 64 90 44 90 C24 90 12 80 12 60 Z M76 34 C96 32 96 64 74 62', ...at, stroke: 'ink', line: 1, at: 60 },
+    { kind: 'path', d: 'M15 66 H73 C71 80 62 87 44 87 C26 87 17 80 15 66 Z', ...at, fill: 'ink', at: 600, enter: 'fade', sound: 'pop' }, label('Эспрессо', 76, 700),
+    { kind: 'path', d: 'M15 42 H73 V64 H15 Z', ...at, fill: 'accent2', at: 1200, enter: 'fade' }, label('Молоко', 53, 1300),
+    { kind: 'path', d: 'M15 23 H73 V40 H15 Z', ...at, fill: 'accent', at: 1800, enter: 'fade' }, label('Пенка', 31, 1900)
+  ]
+}
+
 export function drawingText(vertical = true) {
   const [top, bottom] = captionBand(vertical)
-  const [nearTop, nearBottom] = captionBand(vertical, true)
+  const [nearTop, nearBottom] = captionBand(vertical, 50)
   return ['Рисунок — вставка presetId "sketch" с полем sketch: {"name","background","place","elements":[…]}. До 40 элементов.',
     'place: beside — графика на половине экрана, человек виден рядом. Бери её почти всегда. Рисуй ' + (vertical ? 'в верхней половине: x 8–90, y 12–41' : 'в левой половине: x 4–46, y 10–90') + '.',
-    'place: full — весь экран без человека, одна такая вставка на ролик. background: paper, ink, accent, accent2; none — поверх видео, dim — видео темнее (им place не нужен).',
+    'place: full — весь экран без человека, одна такая вставка на ролик. background: paper, ink, accent, accent2; none — поверх видео, dim — видео темнее (им place не нужен); shade — видео темнеет только под надписями.',
+    'half — сколько процентов кадра занять рядом с человеком, 34–50 (обычно 50; для одной мысли хватит 38). open — slide (выезжает) или cut (склейкой). Меняй их от вставки к вставке. Субтитры в вертикальном кадре стоят у нижнего края: от half−8 до half.',
     'Кадр ' + (vertical ? 'вертикальный' : 'горизонтальный') + '. x и w — % ширины, y и h — % высоты, (x, y) — центр. size, line, radius — % короткой стороны.',
     'Место субтитров: y ' + top + '–' + bottom + (vertical ? ', при beside — y ' + nearTop + '–' + nearBottom : '') + ', туда текст не ставь.' + (vertical ? ' Выше 11, ниже 75 и правее 86 — кнопки соцсети.' : ''),
     'Цвета: ' + sketchColors.join(', ') + ' — берутся из стиля, поэтому рисунок подойдёт клиенту. onaccent — буквы на accent. Свой цвет #RRGGBB — только если без него никак.',
     'Общие поля: at (мс появления), out (мс ухода), enter (' + enters.join(', ') + '), enterMs, rotate, opacity, loop (' + loops.join(', ') + '), sound (' + sounds.join(', ') + '),',
     'to — движение: {"x","y","scale","rotate","opacity","at","ms"}, любые поля можно пропустить.',
     'Элементы:', ...Object.entries(kinds).map(([kind, fields]) => '- ' + kind + ': ' + fields.join(', ')),
-    'text: size от 4, крупно 9–16; h — сколько высоты можно занять, длинный текст сам ужмётся; font head или body; plate auto — плашка стиля, accent — маркер или черта; valign top/bottom — к какому краю прижать; strikeAt — в какую мс зачеркнуть (было → стало). line: points [[x,y],…], arrow, curve, dashed, рисуется сама.',
+    'text: size от 4, крупно 9–16; h — сколько высоты можно занять, длинный текст сам ужмётся; font head или body; plate auto — плашка стиля, accent — маркер или черта; valign top/bottom — к какому краю прижать; strikeAt — в какую мс зачеркнуть (было → стало); plate marker + markMs — маркер идёт по строкам вслед за голосом. line: points [[x,y],…], arrow, curve, dashed, рисуется сама.',
     'path: d — контур SVG в поле 100×100, так рисуй предметы: чашку, дом, машину. Займи поле целиком, контурам одного предмета ставь одинаковые x, y, size; главный предмет — size 40–55 при beside и 45–70 на весь экран: поверх видео он мелкий и спорит с лицом. icon.name: ' + Object.keys(icons).join(', ') + '.',
     'Как рисовать хорошо: одна мысль на экран; 3–8 элементов; главное крупно; появление по очереди под слова, шаг 250–600 мс; предмет собирай из 2–5 контуров; 1 звук на вставку.',
-    'Покажи действие, а не подпись: чашка наполняется, старое зачёркивается, путь прокладывается. Встал — замри: loop не нужен. Не повторяй надписью то, что уже в субтитре.',
-    'Пример — чашка с паром:',
-    JSON.stringify({ name: 'Чашка', background: 'paper', place: 'beside', elements: [
-      { kind: 'path', d: 'M18 38 H70 V62 C70 80 58 88 44 88 C30 88 18 80 18 62 Z', x: vertical ? 50 : 25, y: vertical ? 23 : 40, size: 42, fill: 'accent', at: 80, enter: 'rise', sound: 'pop' },
-      { kind: 'path', d: 'M70 46 C90 44 90 70 68 68', x: vertical ? 50 : 25, y: vertical ? 23 : 40, size: 42, stroke: 'accent', line: 2.6, at: 260 },
-      { kind: 'path', d: 'M34 30 C28 22 40 18 34 8 M52 30 C46 22 58 18 52 8', x: vertical ? 50 : 25, y: vertical ? 23 : 40, size: 42, stroke: 'ink', line: 1.2, at: 480 },
-      { kind: 'text', text: 'Кофе за 3 минуты', x: vertical ? 50 : 25, y: vertical ? 38 : 74, w: vertical ? 84 : 40, h: vertical ? 6 : 16, size: 9, at: 620 }] })
+    'Рисунок объясняет: из чего, сколько, как устроено, что за чем. Предмет с подписью, которая его называет, — значок, а не рисунок. Встал — замри: loop не нужен. Не повторяй надписью то, что уже в субтитре.',
+    'Пример — рисунок, который объясняет (из чего капучино):',
+    JSON.stringify({ name: 'Капучино в разрезе', background: 'paper', place: 'beside', elements: vertical ? cup(30, 25.5, 40, 71, 36) : cup(15, 47, 44, 37.5, 17) })
   ].join('\n')
 }
 

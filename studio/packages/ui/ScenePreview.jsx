@@ -1,12 +1,12 @@
 import { createElement, useEffect, useMemo, useRef, useState } from 'react'
 import { fonts } from '../contracts/looks.mjs'
 import { createScene } from '../graphics/scene.mjs'
-import { besideOf, footageShift, panelShare } from '../graphics/stage.mjs'
+import { clearOfFace, footageShift, halfOf, onVideo, panelShare } from '../graphics/stage.mjs'
 
 // Живой пример: тот же модуль рисует графику и в готовом ролике, поэтому карточка не расходится с результатом.
 const scene = createScene(createElement)
 const urls = import.meta.glob(['../../../editor/public/looks/fonts/*.woff2', '../../../editor/public/fonts/Montserrat.ttf',
-  '../../../editor/public/styles/vox/fonts/{Oswald,PlayfairDisplay,PlayfairDisplay-Italic,Caveat}.ttf'], { eager: true, query: '?url', import: 'default' })
+  '../../../editor/public/styles/vox/fonts/{Oswald,PlayfairDisplay,PlayfairDisplay-Italic,Caveat,OldStandard-Regular,OldStandard-Bold,OldStandard-Italic}.ttf'], { eager: true, query: '?url', import: 'default' })
 const requested = new Set()
 function useLookFonts(look) {
   useEffect(() => {
@@ -59,10 +59,13 @@ export function ScenePreview({ look, sketch, caption, duration, format = '9:16',
     return parts.map((text, index) => ({ text, startMs: 300 + index * 380, endMs: 640 + index * 380 }))
   }, [caption])
   // Человек на примере уступает место графике так же, как в ролике.
-  const beside = besideOf(sketch)
-  const share = beside ? panelShare(time, duration, look.motion) : 0
-  const shift = footageShift({ boxes: [[0.37, 0.21, 0.26, 0.24]] }, h > w)
-  const open = beside || !sketch || ['none', 'dim'].includes(sketch.background)
+  const half = halfOf(sketch)
+  const beside = half > 0
+  const faces = { boxes: [[0.37, 0.21, 0.26, 0.24]] }
+  if (sketch && onVideo(sketch.background)) sketch = clearOfFace(sketch, faces, h > w, h > w ? sketch.background === 'shade' ? 73 : 62 : 78)
+  const share = beside ? panelShare(time, duration, look.motion, {}, sketch.open) : 0
+  const shift = footageShift(faces, h > w, half)
+  const open = beside || !sketch || onVideo(sketch.background)
   return <div className="scene-preview" ref={box} role="img" aria-label={label} style={{ aspectRatio: w + ' / ' + h }}
     onPointerEnter={() => setRun(value => value + 1)}>
     {width > 0 && <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: stageW, height: stageH, transformOrigin: '0 0', transform: `scale(${width / stageW})` }}>
@@ -70,7 +73,7 @@ export function ScenePreview({ look, sketch, caption, duration, format = '9:16',
       {sketch && <scene.Sketch sketch={sketch} look={look} width={stageW} height={stageH} t={time} duration={beside ? duration : undefined} />}
       <scene.Frame look={look} width={stageW} height={stageH} />
       {caption && <scene.Caption text={caption} words={words} look={look} width={stageW} height={stageH} t={time}
-        ground={open && !(beside && h > w) ? null : sketch.background} beside={beside} share={share} />}
+        ground={open && !(beside && h > w) ? null : sketch.background} half={half} share={share} />}
     </div>}
   </div>
 }

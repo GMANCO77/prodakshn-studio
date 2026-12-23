@@ -2,13 +2,18 @@
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value))
 const inOut = value => { const v = clamp(value); return v < 0.5 ? 4 * v ** 3 : 1 - (-2 * v + 2) ** 3 / 2 }
 
-export const besideOf = sketch => Boolean(sketch) && sketch.place === 'beside' && !['none', 'dim'].includes(sketch.background)
+export const onVideo = background => ['none', 'dim', 'shade'].includes(background)
+export const besideOf = sketch => Boolean(sketch) && sketch.place === 'beside' && !onVideo(sketch.background)
+// Сколько процентов кадра занимает графика рядом с человеком; 0 — не рядом.
+export const halfOf = sketch => besideOf(sketch) ? sketch.half ?? 50 : 0
 
-// Половина экрана под графику, в процентах: сверху в вертикальном кадре, слева в остальных.
-export const panelBox = vertical => vertical ? { x: 0, y: 0, w: 100, h: 50 } : { x: 0, y: 0, w: 50, h: 100 }
+// Место под графику, в процентах: сверху в вертикальном кадре, слева в остальных.
+export const panelBox = (vertical, half = 50) => vertical ? { x: 0, y: 0, w: 100, h: half } : { x: 0, y: 0, w: half, h: 100 }
 
 // Насколько половина открыта в момент t. joined — соседняя вставка стоит встык: половина уже (или ещё) на месте.
-export function panelShare(t, duration, motion, joined = {}) {
+// open 'cut' — графика встаёт и уходит склейкой, без выезда.
+export function panelShare(t, duration, motion, joined = {}, open = 'slide') {
+  if (open === 'cut') return 1
   const ms = motion === 'snappy' ? 220 : 380
   const opened = joined.before ? 1 : inOut(t / ms)
   const closed = joined.after || !duration ? 1 : inOut((duration - t) / (ms * 0.8))
@@ -16,14 +21,14 @@ export function panelShare(t, duration, motion, joined = {}) {
 }
 
 // Куда сдвинуть видео, чтобы голова вместе с волосами встала в свободную половину. Доли кадра.
-export function footageShift(faces, vertical) {
+export function footageShift(faces, vertical, half = 50) {
   const boxes = faces?.boxes ?? []
   if (vertical) {
     const top = boxes.length ? Math.min(...boxes.map(([, y, , h]) => y - h * 0.38)) : 0.2
-    return { x: 0, y: clamp(0.53 - top, 0, 0.44) }
+    return { x: 0, y: clamp(half / 100 + 0.03 - top, 0, 0.44) }
   }
   const center = boxes.length ? boxes.reduce((sum, [x, , w]) => sum + x + w / 2, 0) / boxes.length : 0.5
-  return { x: clamp(0.75 - center, 0, 0.5), y: 0 }
+  return { x: clamp((1 + half / 100) / 2 - center, 0, half / 100), y: 0 }
 }
 
 // Живая камера: на стыках нарезки план чуть меняется (склейка не дёргает), внутри плана — медленный наезд на лицо.
@@ -38,25 +43,27 @@ export function cameraScale(joints, now) {
   return (close ? 1.12 : 1) * (1 + 0.035 * clamp((now - start) / 6000))
 }
 
-// Надпись поверх видео не ложится на лицо: под подбородок, над головой или под верхний край.
+// Надписи поверх видео не ложатся на лицо. В вертикальном кадре — в полосу под подбородком (до субтитров) или над
+// головой, в широком — в колонку сбоку от лица. Не помещаются — вся группа ужимается вместе.
 export function clearOfFace(sketch, faces, vertical, bandTop) {
   const boxes = faces?.boxes ?? []
   const texts = sketch.elements.filter(item => item.kind === 'text')
-  if (!boxes.length || !texts.length || sketch.background !== 'none') return sketch
+  if (!boxes.length || !texts.length || !['none', 'shade'].includes(sketch.background)) return sketch
   const unit = vertical ? 0.5625 : 1
-  const top = Math.min(...texts.map(item => item.y - item.size * unit * 0.95))
-  const bottom = Math.max(...texts.map(item => item.y + item.size * unit * 0.95))
+  const tall = item => item.h ?? item.size * unit * 1.9
+  const top = Math.min(...texts.map(item => item.y - tall(item) / 2))
+  const bottom = Math.max(...texts.map(item => item.y + tall(item) / 2))
   const [head, chin] = [Math.min(...boxes.map(([, y, , h]) => y - h * 0.38)) * 100, Math.max(...boxes.map(([, y, , h]) => y + h * 1.06)) * 100]
-  const height = bottom - top
-  // Надпись сбоку от лица (широкий кадр) остаётся на месте. Ширина букв — с запасом.
-  const span = item => {
-    const width = Math.min(item.w ?? 86, item.text.length * item.size * 0.62 * (vertical ? 1 : 0.5625))
-    const left = item.align === 'left' ? item.x - (item.w ?? 86) / 2 : item.x - width / 2
-    return [left, left + width]
+  if (!vertical) {
+    const [left, right] = [Math.min(...boxes.map(([x, , w]) => x - w * 0.16)) * 100, Math.max(...boxes.map(([x, , w]) => x + w * 1.16)) * 100]
+    const [from, room] = left - 5 >= 95 - right ? [4.5, left - 5.5] : [right + 1, 94.5 - right]
+    return { ...sketch, elements: sketch.elements.map(item => item.kind !== 'text' ? item : { ...item, align: 'left', w: Math.min(item.w ?? 86, room), x: from + Math.min(item.w ?? 86, room) / 2 }) }
   }
-  const [from, to] = [Math.min(...boxes.map(([x]) => x)) * 100, Math.max(...boxes.map(([x, , w]) => x + w)) * 100]
-  const beside = texts.every(item => { const [left, right] = span(item); return right <= from || left >= to })
-  if (beside || top >= chin || bottom <= head) return sketch
-  const place = chin + height + 1 <= bandTop ? chin + 0.5 : head - height - 1 >= (vertical ? 12 : 4) ? head - height - 1 : vertical ? 12 : 5
-  return { ...sketch, elements: sketch.elements.map(item => ({ ...item, y: item.y + place - top })) }
+  if (top >= chin || bottom <= head) return sketch
+  const below = [chin + 0.5, bandTop], above = [12.5, head - 0.8]
+  const fits = ([a, b]) => b - a >= bottom - top
+  const [a, b] = fits(below) ? below : fits(above) ? above : below[1] - below[0] >= above[1] - above[0] ? below : above
+  const k = Math.max(0.5, Math.min(1, (b - a) / (bottom - top)))
+  const start = b === bandTop ? a : b - (bottom - top) * k
+  return { ...sketch, elements: sketch.elements.map(item => item.kind !== 'text' ? item : { ...item, y: start + (item.y - top) * k, size: Math.max(4, item.size * k), ...(item.h ? { h: item.h * k } : {}) }) }
 }

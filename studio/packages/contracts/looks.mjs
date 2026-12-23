@@ -13,7 +13,13 @@ const web = (slug, weight, style = 'normal') => Object.entries(range).map(([subs
   ({ file: 'looks/fonts/' + slug + '-' + subset + '-' + weight + '-' + style + '.woff2', weight: String(weight), style, unicodeRange }))
 
 // glyph — ширина буквы в долях кегля, строчной и заглавной (замер на русских словах): по ней текст ужимается,
-// чтобы самое длинное слово не вылезло за край и не разорвалось.
+// чтобы самое длинное слово не вылезло за край и не разорвалось. space — ширина пробела: у моноширинного она как у буквы,
+// и запаса в glyph там нет.
+export const spaceOf = font => fonts[font].space ?? 0.26
+// Предлог не висит в конце строки: «у дома», а не «у / дома». Слова делим только по обычному пробелу.
+export const tidy = text => String(text).replace(/(^|[\s«(])(\p{L}{1,2}) (?=\S)/gu, '$1$2\u00a0')
+export const wordsOf = text => tidy(text).split(/[ \n]+/)
+export const slackOf = (font, loose) => fonts[font].space ? 1 : loose
 export const fonts = {
   golos: { family: 'Golos Text', title: 'Golos — ровный современный', glyph: [0.66, 0.8],
     files: [...web('golos-text', 500), ...web('golos-text', 700), ...web('golos-text', 900)] },
@@ -24,9 +30,12 @@ export const fonts = {
   playfair: { family: 'Playfair Display', title: 'Playfair — журнальный с засечками', glyph: [0.67, 0.85],
     files: [{ file: 'styles/vox/fonts/PlayfairDisplay.ttf', weight: '400 900' },
       { file: 'styles/vox/fonts/PlayfairDisplay-Italic.ttf', weight: '400 900', style: 'italic' }] },
+  oldstandard: { family: 'Old Standard TT', title: 'Old Standard — старинный, изящный', glyph: [0.66, 0.84],
+    files: [{ file: 'styles/vox/fonts/OldStandard-Regular.ttf', weight: '400' }, { file: 'styles/vox/fonts/OldStandard-Bold.ttf', weight: '700' },
+      { file: 'styles/vox/fonts/OldStandard-Italic.ttf', weight: '400', style: 'italic' }] },
   spectral: { family: 'Spectral', title: 'Spectral — книжный, спокойный', glyph: [0.65, 0.84],
     files: [...web('spectral', 400), ...web('spectral', 400, 'italic'), ...web('spectral', 700)] },
-  martian: { family: 'Martian Mono', title: 'Martian Mono — технический', glyph: [0.7, 0.7],
+  martian: { family: 'Martian Mono', title: 'Martian Mono — технический', glyph: [0.7, 0.7], space: 0.7,
     files: [...web('martian-mono', 400), ...web('martian-mono', 700)] },
   caveat: { family: 'Caveat', title: 'Caveat — от руки', glyph: [0.43, 0.61],
     files: [{ file: 'styles/vox/fonts/Caveat.ttf', weight: '400 700' }] }
@@ -51,8 +60,8 @@ export const looks = [
     plate: 'solid', radius: 1.6, tilt: 0, texture: 'none', line: 0.7, rough: false, motion: 'calm', frame: 'none' }),
   look('loud', 'Громкий', 'Рилсы про деньги, продажи, блог: крупно, быстро, по слову.', {
     colors: { accent: '#FF5A1F', accent2: '#1B1B1B', ink: '#111111', paper: '#FFFFFF', text: '#FFFFFF' },
-    fonts: { head: 'golos', body: 'golos' }, headWeight: 900, headCase: 'normal', align: 'left', scale: 1.15, headItalic: false,
-    captions: { font: 'head', size: 7.6, weight: 900, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'none', words: 3 },
+    fonts: { head: 'playfair', body: 'golos' }, headWeight: 900, headCase: 'normal', align: 'left', scale: 1.15, headItalic: false,
+    captions: { font: 'body', size: 7, weight: 900, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'none', words: 3 },
     plate: 'solid', radius: 0, tilt: 0, texture: 'none', line: 1.4, rough: false, motion: 'snappy', frame: 'none' }),
   look('journal', 'Журнал', 'История, интервью, личный бренд: дорого и неторопливо.', {
     colors: { accent: '#8C1D2F', accent2: '#D9B8A0', ink: '#241A17', paper: '#F7F7F8', text: '#FFFFFF' },
@@ -72,16 +81,16 @@ export const looks = [
   look('poster', 'Плакат', 'Спорт, события, мнение: узкие буквы и резкие смены.', {
     colors: { accent: '#E5261F', accent2: '#1A1A1A', ink: '#1A1A1A', paper: '#E3E4E4', text: '#FFFFFF' },
     fonts: { head: 'oswald', body: 'oswald' }, headWeight: 700, headCase: 'upper', align: 'left', scale: 1.4, headItalic: false,
-    captions: { font: 'head', size: 8, weight: 700, case: 'upper', color: 'text', back: 'none', active: 'box', activeColor: 'accent', enter: 'none', words: 3 },
+    captions: { font: 'head', size: 8, weight: 700, case: 'upper', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'none', words: 3 },
     plate: 'solid', radius: 0, tilt: 3, texture: 'grain', line: 1.2, rough: false, motion: 'snappy', frame: 'none' }),
   look('soft', 'Мягкий', 'Красота, психология, семья: тёплые цвета и круглые формы.', {
     colors: { accent: '#F2A7B5', accent2: '#8E5B7A', ink: '#4A2B40', paper: '#FFF1F0', text: '#FFFFFF' },
-    fonts: { head: 'golos', body: 'golos' }, headWeight: 700, headCase: 'normal', align: 'left', scale: 1, headItalic: false,
+    fonts: { head: 'oldstandard', body: 'golos' }, headWeight: 700, headCase: 'normal', align: 'left', scale: 1.1, headItalic: false,
     captions: { font: 'body', size: 6, weight: 700, case: 'normal', color: 'ink', back: 'box', active: 'none', activeColor: 'accent2', enter: 'rise', words: 4 },
     plate: 'pill', radius: 5, tilt: 0, texture: 'none', line: 0.8, rough: false, motion: 'calm', frame: 'none' }),
   look('cinema', 'Кино', 'Путешествия, атмосфера, рассказ: полосы сверху и снизу, мало графики.', {
-    colors: { accent: '#D8B27A', accent2: '#7D8F8A', ink: '#F4EBDD', paper: '#161412', text: '#F4EBDD' },
-    fonts: { head: 'spectral', body: 'spectral' }, headWeight: 400, headCase: 'normal', align: 'center', scale: 0.9, headItalic: true,
+    colors: { accent: '#9A5B2E', accent2: '#5F726D', ink: '#1B2220', paper: '#D9DDDC', text: '#F4EBDD' },
+    fonts: { head: 'spectral', body: 'spectral' }, headWeight: 400, headCase: 'normal', align: 'left', scale: 0.95, headItalic: true,
     captions: { font: 'body', size: 4.8, weight: 400, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'fade', words: 7 },
     plate: 'none', radius: 0, tilt: 0, texture: 'grain', line: 0.25, rough: false, motion: 'calm', frame: 'cinema' })
 ]
@@ -166,6 +175,9 @@ function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
   return 0.2126 * r + 0.7152 * g + 0.0722 * b
 }
+// Доля первого цвета в смеси, #RRGGBB.
+export const mix = (a, b, share) => '#' + [1, 3, 5].map(at => Math.round(parseInt(a.slice(at, at + 2), 16) * share +
+  parseInt(b.slice(at, at + 2), 16) * (1 - share)).toString(16).padStart(2, '0')).join('')
 export function contrast(a, b) {
   const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x)
   return (light + 0.05) / (dark + 0.05)

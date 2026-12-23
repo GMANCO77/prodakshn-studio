@@ -8,12 +8,12 @@ import { createCommands } from '../apps/desktop/commands.mjs'
 import { readShelf, saveToShelf, shelfFolder } from '../apps/desktop/style-shelf.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
 import { drawingText } from '../packages/contracts/catalog.mjs'
-import { graphics, graphicParameters, graphicSketch } from '../packages/contracts/graphics.mjs'
+import { graphics, graphicParameters, graphicSketch, hidesCaptions } from '../packages/contracts/graphics.mjs'
 import { fonts, looks, lookValue, lookWarnings, nearestFormat } from '../packages/contracts/looks.mjs'
 import { revision } from '../packages/contracts/revision.mjs'
 import { icons, reelWarnings, sketchValue, sketchWarnings, sounds } from '../packages/contracts/sketch.mjs'
 import { createScene } from '../packages/graphics/scene.mjs'
-import { besideOf, cameraScale, clearOfFace, footageShift, panelShare } from '../packages/graphics/stage.mjs'
+import { besideOf, cameraScale, clearOfFace, footageShift, halfOf, panelShare } from '../packages/graphics/stage.mjs'
 
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const source = { id: id(2), path: 'видео.mp4', sha256: 'b'.repeat(64), size: 10 }
@@ -37,7 +37,7 @@ test('every ready graphic fits every style and both orientations without coverin
     const placed = item.fields.some(field => field.key === 'place')
     const sketch = graphicSketch(item, vertical, look, { ...item.example, ...(placed ? { place } : {}) })
     if (placed) assert.equal(besideOf(sketch), place === 'beside')
-    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical, look }), [], [name, item.id, vertical, place].join(' '))
+    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical, look, captions: !hidesCaptions(item.id) }), [], [name, item.id, vertical, place].join(' '))
   }
 })
 
@@ -52,8 +52,15 @@ test('the person stays in frame next to graphics', () => {
   const note = sketchValue({ background: 'none', elements: [{ ...text, y: 40 }] })
   const moved = clearOfFace(note, face, true, 62).elements[0].y
   assert.ok(moved > 51 || moved < 20, 'надпись осталась на лице: ' + moved)
-  const aside = sketchValue({ background: 'none', elements: [{ ...text, x: 31, y: 64, w: 50, align: 'left' }] })
-  assert.equal(clearOfFace(aside, { boxes: [[0.6, 0.2, 0.2, 0.6]] }, false, 78), aside)
+  // Широкий кадр: колонка сбоку от лица. Крупное лицо в вертикальном: группа ужимается и встаёт под подбородок.
+  const [aside] = clearOfFace(sketchValue({ background: 'none', elements: [{ ...text, x: 31, y: 64, w: 50, align: 'left' }] }), { boxes: [[0.45, 0.2, 0.2, 0.6]] }, false, 78).elements
+  assert.ok(aside.x + aside.w / 2 < 45 && aside.x - aside.w / 2 >= 4)
+  const huge = { boxes: [[0.2, 0.2, 0.6, 0.3]] }
+  const title = clearOfFace(graphicSketch(graphics[0], true, looks[0].look), huge, true, 73).elements
+  assert.ok(title.every(item => item.y - item.h / 2 >= 51.5 && item.y + item.h / 2 <= 73.1), JSON.stringify(title.map(item => [item.y, item.h])))
+  // Графика поменьше сдвигает человека меньше; склейка встаёт сразу.
+  assert.ok(footageShift(face, true, 38).y < down)
+  assert.equal(panelShare(0, 3000, 'calm', {}, 'cut'), 1)
   assert.equal(cameraScale([3000, 6000], 0), 1)
   assert.ok(cameraScale([3000, 6000], 3100) > 1.11 && cameraScale([3000, 6000], 6100) < 1.01)
   for (let at = 0; at < 20000; at += 100) assert.ok(cameraScale([500, 900, 4000], at) >= 1 && cameraScale([500, 900, 4000], at) < 1.2)
@@ -69,12 +76,15 @@ test('the check calls out slides, repeats and empty stretches', () => {
     })
     return reelWarnings({ inserts, sketches, segments: [{ start: 0, end: durationMs / 1000 }], durationMs }).join('; ')
   }
-  assert.match(reel([['g-title', 0, 3000, 'full'], ['g-list', 3000, 9000, 'full']]), /занимает 75% ролика — это слайды/)
-  assert.match(reel([['g-title', 0, 3000, 'beside'], ['g-list', 3000, 9000, 'beside']]), /графика занимает 75%/)
+  assert.match(reel([['g-bars', 0, 3000, 'full'], ['g-growth', 3000, 9000, 'full']]), /занимает 75% ролика — это слайды/)
+  assert.match(reel([['g-bars', 0, 3000, 'beside'], ['g-list', 3000, 9000, 'beside']]), /графика занимает 75%[\s\S]*половины с одним текстом занимают 50%/)
   assert.match(reel([['g-title', 0, 2000, 'beside'], ['g-title', 6000, 8000, 'beside']]), /второй раз подряд g-title/)
   assert.match(reel([['g-title', 8000, 10000, 'beside']]), /ничего не происходит[\s\S]*первые секунды пустые/)
   assert.equal(reel([['g-title', 0, 2400, 'beside'], ['vox-f01', 5000, 6500], ['g-count', 8000, 11000, 'beside']]), '')
   assert.match(sketchWarnings(sketchValue({ background: 'accent', elements: [{ ...text, loop: 'pulse' }] }), { durationMs: 2000, vertical: true, look }).join('; '), /шаблоном[\s\S]*качается/)
+  // Проба с MiniMax: пар цвета фона, подставка ниже своей половины экрана.
+  const lost = sketchValue({ background: 'accent2', place: 'beside', elements: [{ kind: 'path', d: 'M34 30 C28 22 40 18 34 8', x: 50, y: 30, size: 38, stroke: 'accent2' }, { kind: 'line', points: [[24, 92], [68, 92]], color: 'ink' }] })
+  assert.match(sketchWarnings(lost, { durationMs: 2000, vertical: true, look }).join('; '), /элемент 1 \(path\) сливается с фоном[\s\S]*элемент 2 \(line\) за своей половиной/)
   assert.match(lookWarnings({ ...look, colors: { ...look.colors, paper: '#F4F1EA' } }).join('; '), /кремовый/)
 })
 
@@ -104,7 +114,8 @@ test('a drawing refuses anything that is not plain data and says where the mista
 
 test('the drawing example in the guide is itself a valid drawing', () => {
   const example = drawingText().split('\n').at(-1)
-  assert.deepEqual(sketchWarnings(sketchValue(JSON.parse(example)), { durationMs: 2500, vertical: true }), [])
+  assert.deepEqual(sketchWarnings(sketchValue(JSON.parse(example)), { durationMs: 4000, vertical: true }), [])
+  assert.deepEqual(sketchWarnings(sketchValue(JSON.parse(drawingText(false).split('\n').at(-1))), { durationMs: 4000, vertical: false }), [])
 })
 
 test('the scene draws every element kind at every moment without NaN', () => {
@@ -113,7 +124,7 @@ test('the scene draws every element kind at every moment without NaN', () => {
   for (const { look } of looks) for (const item of graphics) for (const place of ['beside', 'full']) for (const t of [0, 300, item.durationMs - 1]) {
     const sketch = graphicSketch(item, true, look, { ...item.example, ...(item.fields.some(field => field.key === 'place') ? { place } : {}) })
     scene.Sketch({ sketch, look, width: 720, height: 1280, t, duration: item.durationMs })
-    scene.Caption({ text: 'Слово за словом', words: [{ text: 'Слово', startMs: 0, endMs: 200 }], look, width: 720, height: 1280, t, ground: 'paper', beside: besideOf(sketch) })
+    scene.Caption({ text: 'Слово за словом', words: [{ text: 'Слово', startMs: 0, endMs: 200 }], look, width: 720, height: 1280, t, ground: 'paper', half: halfOf(sketch) })
   }
   assert.ok(seen.length > 1000)
   assert.ok(!seen.some(value => /NaN|undefined|null,/.test(value)))

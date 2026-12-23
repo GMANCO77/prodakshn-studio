@@ -1,5 +1,5 @@
 import { refuse } from './errors.mjs'
-import { colorTokens, contrast, fonts, plates } from './looks.mjs'
+import { colorTokens, contrast, fonts, plates, slackOf, spaceOf, wordsOf } from './looks.mjs'
 
 // Рисованная вставка: сцена из фигур, линий, текста и картинок с движением. Нейросеть описывает её данными,
 // рисует packages/graphics/scene.mjs. Кода внутри нет, поэтому рисунок не может сломать сборку.
@@ -10,7 +10,8 @@ import { colorTokens, contrast, fonts, plates } from './looks.mjs'
 // onaccent и onaccent2 — цвет, который читается на плашке цвета accent и accent2.
 export const sketchColors = [...colorTokens, 'onaccent', 'onaccent2']
 export const sketchPreset = 'sketch'
-export const backgrounds = ['none', 'dim', 'paper', 'ink', 'accent', 'accent2']
+const covers = background => !['none', 'dim', 'shade'].includes(background)
+export const backgrounds = ['none', 'dim', 'shade', 'paper', 'ink', 'accent', 'accent2']
 export const enters = ['auto', 'none', 'fade', 'pop', 'rise', 'drop', 'left', 'right', 'grow', 'draw', 'type']
 export const loops = ['none', 'float', 'pulse', 'spin', 'shake']
 export const sounds = ['pop', 'click', 'tick', 'whoosh', 'swish', 'riser', 'thud', 'stamp', 'rustle', 'ding', 'shutter']
@@ -39,7 +40,7 @@ export const icons = {
 
 const common = ['kind', 'x', 'y', 'at', 'out', 'enter', 'enterMs', 'rotate', 'opacity', 'loop', 'to', 'sound']
 export const kinds = {
-  text: ['text', 'size', 'w', 'h', 'color', 'font', 'weight', 'align', 'valign', 'upper', 'italic', 'plate', 'plateColor', 'strikeAt'],
+  text: ['text', 'size', 'w', 'h', 'color', 'font', 'weight', 'align', 'valign', 'upper', 'italic', 'plate', 'plateColor', 'strikeAt', 'markMs'],
   number: ['value', 'from', 'prefix', 'suffix', 'size', 'w', 'color', 'font', 'weight', 'align', 'valign', 'countMs', 'strikeAt'],
   box: ['w', 'h', 'fill', 'stroke', 'line', 'radius'],
   circle: ['size', 'fill', 'stroke', 'line'],
@@ -121,6 +122,7 @@ function element(value, index, asset) {
   if (own.includes('align')) optional('align', v => choice(v, 'align', ['left', 'center', 'right']))
   if (own.includes('valign')) optional('valign', v => choice(v, 'valign', ['top', 'center', 'bottom']))
   if (own.includes('strikeAt')) numbers('strikeAt', 0, 600000)
+  if (own.includes('markMs')) numbers('markMs', 100, 60000)
   if (kind === 'text') {
     result.text = text(value.text, 'text', 200)
     optional('plate', v => choice(v, 'plate', ['auto', 'accent', ...plates]))
@@ -166,36 +168,41 @@ function element(value, index, asset) {
 
 export function sketchValue(value, asset = () => refuse('Рисунок: картинки здесь не поддержаны.')) {
   if (!isObject(value)) refuse('Рисунок: нужен набор полей background и elements.')
-  const extra = Object.keys(value).find(key => !['name', 'background', 'place', 'elements'].includes(key))
-  if (extra) refuse('Рисунок: поля «' + String(extra).slice(0, 40) + '» нет. Есть: name, background, place, elements.')
+  const extra = Object.keys(value).find(key => !['name', 'background', 'place', 'half', 'open', 'elements'].includes(key))
+  if (extra) refuse('Рисунок: поля «' + String(extra).slice(0, 40) + '» нет. Есть: name, background, place, half, open, elements.')
   const { say, text } = check('Рисунок')
   const background = value.background ?? 'none'
   if (!backgrounds.includes(background) && !/^#[0-9a-f]{6}$/i.test(background)) say('background', 'выбери ' + backgrounds.join(', ') + ' или цвет вида #1F5EFF.')
   const place = value.place ?? 'full'
   if (!['full', 'beside'].includes(place)) say('place', 'beside (половина экрана, человек рядом) или full.')
-  if (place === 'beside' && ['none', 'dim'].includes(background)) say('place', 'beside работает только с фоном paper, ink, accent или accent2.')
+  if (place === 'beside' && !covers(background)) say('place', 'beside работает только с фоном paper, ink, accent или accent2.')
+  const { half = 50, open = 'slide' } = value
+  if (!Number.isFinite(half) || half < 34 || half > 50) say('half', 'сколько процентов кадра занимает графика рядом с человеком, 34–50.')
+  if (!['slide', 'cut'].includes(open)) say('open', 'slide (выезжает) или cut (склейкой).')
   if (!Array.isArray(value.elements) || !value.elements.length || value.elements.length > 40) say('elements', 'от 1 до 40 элементов.')
-  return { ...(value.name === undefined ? {} : { name: text(value.name, 'name', 60) }), background, ...(place === 'beside' ? { place } : {}),
+  return { ...(value.name === undefined ? {} : { name: text(value.name, 'name', 60) }), background, ...(place === 'beside' ? { place, ...(half === 50 ? {} : { half }), ...(open === 'slide' ? {} : { open }) } : {}),
     elements: value.elements.map((item, index) => element(item, index, asset)) }
 }
 
 // Полоса субтитров в процентах высоты: те же места, что в scene.mjs. В 9:16 ниже 75% — кнопки соцсетей.
 // Рядом с человеком (beside) в вертикальном кадре субтитры стоят у нижнего края графики, чтобы не лечь на лицо.
-export const captionBand = (vertical, beside = false) => vertical ? beside ? [42.5, 48.5] : [63, 74] : [79, 91]
-const covers = background => !['none', 'dim'].includes(background)
+// half — сколько процентов кадра занимает графика, 0 — графики рядом нет.
+export const captionBand = (vertical, half = 0) => vertical ? half ? [half - 8, half - 1.5] : [63, 74] : [79, 91]
 
 // Примерное место надписи в процентах кадра: ширина букв берётся из шрифта стиля, перенос — по словам, как в scene.mjs.
 function textSpot(item, vertical, look) {
   const [wide, tall] = vertical ? [100, 177.8] : [177.8, 100]
   const head = item.font !== 'body'
   const upper = item.upper ?? (head && look?.headCase === 'upper')
-  const glyph = fonts[look?.fonts[head ? 'head' : 'body'] ?? 'golos'].glyph[upper ? 1 : 0] * 0.86 // ширина в таблице с запасом, а совет нужен только когда наезд точно будет
+  const font = look?.fonts[head ? 'head' : 'body'] ?? 'golos'
+  const space = spaceOf(font)
+  const glyph = fonts[font].glyph[upper ? 1 : 0] * slackOf(font, 0.86) // ширина в таблице с запасом, а совет нужен только когда наезд точно будет
   const plated = item.kind === 'text' && item.plate && !['none', 'accent', 'underline', 'marker'].includes(item.plate === 'auto' ? look?.plate : item.plate)
   const room = (item.w ?? 86) * wide / 100 * (plated ? 0.84 : 1)
-  const words = (item.kind === 'number' ? [(item.prefix ?? '') + Math.round(item.value).toLocaleString('ru-RU') + (item.suffix ?? '')] : item.text.split(/\s+/)).map(word => word.length * glyph)
+  const words = (item.kind === 'number' ? [(item.prefix ?? '') + Math.round(item.value).toLocaleString('ru-RU') + (item.suffix ?? '')] : wordsOf(item.text)).map(word => word.length * glyph)
   const lineHeight = head ? 1.08 : 1.2
-  const wrap = size => words.reduce(([lines, used, longest], word) => used && (used + word + 0.26) * size > room ? [lines + 1, word, Math.max(longest, word)] :
-    [lines, used ? used + word + 0.26 : word, Math.max(longest, used ? used + word + 0.26 : word)], [1, 0, 0])
+  const wrap = size => words.reduce(([lines, used, longest], word) => used && (used + word + space) * size > room ? [lines + 1, word, Math.max(longest, word)] :
+    [lines, used ? used + word + space : word, Math.max(longest, used ? used + word + space : word)], [1, 0, 0])
   let size = Math.min(item.size, room / Math.max(0.1, ...words))
   while (item.h && size > item.size * 0.3 && wrap(size)[0] * size * lineHeight > item.h * tall / 100) size *= 0.96
   const [lines, , longest] = wrap(size)
@@ -223,9 +230,10 @@ function pathSpan(d) {
 export function sketchWarnings(sketch, { durationMs, vertical, captions = true, look = null }) {
   const found = []
   const beside = sketch.place === 'beside'
-  const [top, bottom] = captionBand(vertical, beside)
+  const half = beside ? sketch.half ?? 50 : 0
+  const [top, bottom] = captionBand(vertical, half)
   // Половина экрана под графику: сверху в вертикальном кадре, слева в широком. Остальное занимает человек.
-  const [edgeX, edgeY] = beside ? vertical ? [100, 50] : [50, 100] : [100, 100]
+  const [edgeX, edgeY] = beside ? vertical ? [100, half] : [half, 100] : [100, 100]
   sketch.elements.forEach((item, index) => {
     const name = 'элемент ' + (index + 1) + ' (' + item.kind + ')'
     const at = item.at ?? 0
@@ -241,7 +249,7 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
       const spot = textSpot(item, vertical, look)
       const clear = beside && !vertical // в широком кадре субтитры стоят под человеком, а не под графикой
       if (captions && !clear && spot.bottom > top + 0.4 && spot.top < bottom) found.push(name + ' стоит на месте субтитров (y ' + top + '–' + bottom + ')')
-      if (spot.left < 2.5 || spot.right > edgeX - 1.5) found.push(name + (beside && !vertical ? ' выходит за свою половину (x 0–50)' : ' у самого края кадра'))
+      if (spot.left < 2.5 || spot.right > edgeX - 1.5) found.push(name + (beside && !vertical ? ' выходит за свою половину (x 0–' + half + ')' : ' у самого края кадра'))
     }
   })
   const texts = sketch.elements.map((item, index) => ({ item, index })).filter(({ item }) => ['text', 'number'].includes(item.kind))
@@ -258,7 +266,7 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
     }
     if (one.spot.top < 3) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') упирается в верх кадра — опусти ниже')
     const low = beside ? edgeY : vertical ? 76 : 97
-    if (one.spot.bottom > low) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') ' + (beside && vertical ? 'выходит за свою половину (y 0–50)' : vertical ? 'низко: там кнопки соцсети, держи текст выше y 75' : 'у нижнего края кадра'))
+    if (one.spot.bottom > low) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') ' + (beside && vertical ? 'выходит за свою половину (y 0–' + half + ')' : vertical ? 'низко: там кнопки соцсети, держи текст выше y 75' : 'у нижнего края кадра'))
     if (vertical && one.spot.top < 10 && one.spot.top >= 3) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') высоко: верхние 11% закрывает соцсеть, начни с y 12')
   })
   const paths = sketch.elements.map((item, index) => ({ item, index })).filter(({ item }) => item.kind === 'path')
@@ -288,6 +296,17 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
       found.push('элемент ' + (index + 1) + ' (' + item.kind + ') бледный на этом фоне — убери color, тогда цвет подберётся сам, или возьми ink')
     }
   }
+  // Фигуры: цвет как у фона не видно, а в половине экрана всё, что за её краем, обрежется.
+  sketch.elements.forEach((item, index) => {
+    if (['text', 'number', 'image', 'bars'].includes(item.kind)) return
+    const name = 'элемент ' + (index + 1) + ' (' + item.kind + ')'
+    const paints = [item.fill, item.stroke, item.color].filter(Boolean).map(paint).filter(Boolean)
+    const under = look && covers(sketch.background) ? paint(sketch.background) : null
+    const above = sketch.elements.slice(0, index).some(other => other.fill || other.kind === 'image')
+    if (under && paints.length && !above && paints.every(color => contrast(color, under) < 1.25)) found.push(name + ' сливается с фоном — возьми другой цвет')
+    const points = item.points ?? [[item.x, item.y]]
+    if (beside && points.some(([x, y]) => x > edgeX || y > edgeY)) found.push(name + ' за своей половиной (' + (vertical ? 'y' : 'x') + ' больше ' + half + ') — его обрежет')
+  })
   if (paths.length > 1) {
     // Контуры одного предмета делят поле, поэтому меряем их вместе.
     const spots = Object.values(Object.groupBy(paths, ({ item }) => [item.x, item.y, item.size].join()))
@@ -316,6 +335,9 @@ export function reelWarnings({ inserts, sketches, segments, durationMs }) {
   const percent = list => Math.round(total(list) / durationMs * 100)
   if (percent(slides) > 30) found.push('графика на весь экран занимает ' + percent(slides) + '% ролика — это слайды, а не монтаж. Оставь одну такую вставку, остальным поставь place "beside"')
   else if (percent(drawn) > 65) found.push('графика занимает ' + percent(drawn) + '% ролика — оставь человека одного хотя бы на трети')
+  // Половина экрана с одними словами — тот же слайд, только рядом с лицом.
+  const wordy = drawn.filter(({ sketch }) => sketch.place === 'beside' && sketch.elements.every(({ kind }) => kind === 'text'))
+  if (percent(wordy) > 40) found.push('половины с одним текстом занимают ' + percent(wordy) + '% ролика — читается как слайды. Замени часть на число, схему, рисунок или надпись прямо на видео (g-note)')
   const ordered = [...inserts].sort((a, b) => a.startMs - b.startMs)
   ordered.forEach((insert, index) => {
     const before = ordered[index - 1]
