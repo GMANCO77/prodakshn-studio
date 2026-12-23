@@ -47,17 +47,18 @@ export function cameraScale(joints, now) {
 // головой, в широком — в колонку сбоку от лица. Не помещаются — вся группа ужимается вместе.
 export function clearOfFace(sketch, faces, vertical, bandTop) {
   const boxes = faces?.boxes ?? []
-  const texts = sketch.elements.filter(item => item.kind === 'text')
+  const written = item => ['text', 'number'].includes(item.kind)
+  const texts = sketch.elements.filter(written)
   if (!boxes.length || !texts.length || !['none', 'shade'].includes(sketch.background)) return sketch
   const unit = vertical ? 0.5625 : 1
-  const tall = item => item.h ?? item.size * unit * 1.9
+  const tall = item => item.h ?? item.size * unit * (item.kind === 'number' ? 1.1 : 1.9)
   const top = Math.min(...texts.map(item => item.y - tall(item) / 2))
   const bottom = Math.max(...texts.map(item => item.y + tall(item) / 2))
   const [head, chin] = [Math.min(...boxes.map(([, y, , h]) => y - h * 0.38)) * 100, Math.max(...boxes.map(([, y, , h]) => y + h * 1.06)) * 100]
   if (!vertical) {
     const [left, right] = [Math.min(...boxes.map(([x, , w]) => x - w * 0.16)) * 100, Math.max(...boxes.map(([x, , w]) => x + w * 1.16)) * 100]
     const [from, room] = left - 5 >= 95 - right ? [4.5, left - 5.5] : [right + 1, 94.5 - right]
-    return { ...sketch, elements: sketch.elements.map(item => item.kind !== 'text' ? item : { ...item, align: 'left', w: Math.min(item.w ?? 86, room), x: from + Math.min(item.w ?? 86, room) / 2 }) }
+    return { ...sketch, elements: sketch.elements.map(item => !written(item) ? item : { ...item, align: 'left', w: Math.min(item.w ?? 86, room), x: from + Math.min(item.w ?? 86, room) / 2 }) }
   }
   if (top >= chin || bottom <= head) return sketch
   const below = [chin + 0.5, bandTop], above = [12.5, head - 0.8]
@@ -65,5 +66,5 @@ export function clearOfFace(sketch, faces, vertical, bandTop) {
   const [a, b] = fits(below) ? below : fits(above) ? above : below[1] - below[0] >= above[1] - above[0] ? below : above
   const k = Math.max(0.5, Math.min(1, (b - a) / (bottom - top)))
   const start = b === bandTop ? a : b - (bottom - top) * k
-  return { ...sketch, elements: sketch.elements.map(item => item.kind !== 'text' ? item : { ...item, y: start + (item.y - top) * k, size: Math.max(4, item.size * k), ...(item.h ? { h: item.h * k } : {}) }) }
+  return { ...sketch, elements: sketch.elements.map(item => !written(item) ? item : { ...item, y: start + (item.y - top) * k, size: Math.max(4, item.size * k), ...(item.h ? { h: item.h * k } : {}) }) }
 }

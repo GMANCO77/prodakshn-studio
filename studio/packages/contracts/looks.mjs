@@ -89,7 +89,7 @@ export const looks = [
     captions: { font: 'body', size: 4.8, weight: 700, case: 'normal', color: 'text', back: 'box', active: 'none', activeColor: 'accent', enter: 'none', words: 4 },
     plate: 'outline', radius: 0.5, tilt: 0, texture: 'grid', line: 0.5, rough: false, motion: 'typed', frame: 'none' }),
   look('sketchbook', 'От руки', 'Обучение, дети, объяснение сложного: рисунки маркером.', {
-    colors: { accent: '#FFB703', accent2: '#2A7DE1', ink: '#1F2A37', paper: '#FFFFFF', text: '#FFFFFF' },
+    colors: { accent: '#D6336C', accent2: '#F3BFD1', ink: '#1F2A37', paper: '#FFFFFF', text: '#FFFFFF' },
     fonts: { head: 'caveat', body: 'caveat' }, headWeight: 700, headCase: 'normal', align: 'center', scale: 1.25, headItalic: false,
     captions: { font: 'body', size: 8.6, weight: 700, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'fade', words: 4 },
     plate: 'marker', radius: 0, tilt: 1.5, texture: 'dots', line: 0.9, rough: true, motion: 'calm', frame: 'none' }),

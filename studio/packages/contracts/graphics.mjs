@@ -34,9 +34,6 @@ const quoted = value => /^[«"“]/.test(value) ? value : '«' + value + '»'
 const unit = value => /^[\p{L}₽$€]/u.test(value) ? '\u00a0' + value : value
 const origin = (p, s, left, at) => p.source ? [{ kind: 'text', text: p.source, x: s.cx, y: s.y1, w: s.w, h: s.tall(0.1), valign: 'bottom', ...left, size: 4.2, font: 'body', weight: 500, opacity: 0.75, at, enter: 'fade' }] : []
 
-// Крупная фраза на видео говорит то же, что голос: субтитр на это время прячется, и ей хватает места.
-export const hidesCaptions = presetId => ['g-title', 'g-end'].includes(presetId)
-
 export const graphics = [
   graphic('title', 'Заголовок', 'Начало ролика или новой части: то, что говорят, одной фразой крупно прямо на видео. Субтитр на это время прячется.', 2600,
     [text('text', 'Заголовок', 60), text('sub', 'Строка под ним', 40, false)],
@@ -70,24 +67,24 @@ export const graphics = [
       return s.ground('paper', [
         label(p.leftTitle, 0, 80),
         { kind: 'text', text: p.left, x: s.cx, y: s.at(0.13), valign: 'top', w: s.w, h: s.tall(0.24), ...left, size: 9, at: 160, strikeAt: turn, to: { opacity: 0.5, at: turn + 200, ms: 300 } },
-        label(p.rightTitle, 0.48, turn + 160),
-        { kind: 'text', text: p.right, x: s.cx, y: s.at(0.61), valign: 'top', w: s.w, h: s.tall(0.39), ...left, size: scale(15), plate: 'accent', at: turn + 260, sound: 'stamp' }
+        label(p.rightTitle, 0.52, turn + 160),
+        { kind: 'text', text: p.right, x: s.cx, y: s.at(0.65), valign: 'top', w: s.w, h: s.tall(0.35), ...left, size: scale(15), plate: 'accent', at: turn + 260, sound: 'stamp' }
       ])
     }),
-  graphic('count', 'Крупное число', 'Одно важное число: сумма, срок, рост. С полем «сколько было» разницу показывают две полосы.', 2800,
-    [number('value', 'Число'), number('from', 'Сколько было (станет полосой для сравнения)', false), text('prefix', 'Перед числом', 6, false), text('suffix', 'После числа', 10, false), text('caption', 'Что это за число', 50, false), source, place],
+  graphic('count', 'Крупное число', 'Одно важное число прямо на видео, субтитр на это время прячется. С полем «сколько было» разницу показывают две полосы рядом с человеком.', 2800,
+    [number('value', 'Число'), number('from', 'Сколько было (станет полосой для сравнения)', false), text('prefix', 'Перед числом', 6, false), text('suffix', 'После числа', 10, false), text('caption', 'Что это за число', 50, false), source],
     { value: 1200000, suffix: '₽', caption: 'переплата за десять лет' },
     (p, { vertical, left, strong }) => {
       const was = p.from !== undefined
-      const s = stage(p, vertical, was ? 50 : vertical ? p.source ? 45 : 40 : 44, 'cut')
+      const s = stage(p, vertical, 50, 'cut')
       const sign = { ...(p.prefix ? { prefix: p.prefix } : {}), ...(p.suffix ? { suffix: unit(p.suffix) } : {}) }
-      const about = (share, at) => p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? share - 0.14 : share), valign: 'bottom', w: s.w, h: s.tall(was ? 0.15 : 0.3), ...left, size: 6, font: 'body', weight: 700, at, enter: 'fade' }] : []
-      // Число занимает всё, что осталось от подписи и источника, но не лезет на них.
-      const free = s.h * (vertical ? 1.778 : 1) * (1 - (p.caption ? 0.33 : 0) - (p.source ? 0.16 : 0)) / 1.12
-      if (!was) return s.ground('paper', [
-        { kind: 'number', value: p.value, ...sign, x: s.cx, y: s.y0, valign: 'top', w: s.w, ...left, size: Math.min(30, free), at: 60, enter: 'rise', sound: 'thud' },
-        ...about(1, 420), ...origin(p, s, left, 760)
-      ])
+      const about = (share, at) => p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? share - 0.14 : share), valign: 'bottom', w: s.w, h: s.tall(0.15), ...left, size: 6, font: 'body', weight: 700, at, enter: 'fade' }] : []
+      const [x, w] = vertical ? [47, 78] : [25, 41]
+      const line = (value, y, h, size, at, more) => value ? [{ kind: 'text', text: value, x, y, w, h, size, align: 'left', font: 'body', weight: 700, at, enter: 'fade', ...more }] : []
+      if (!was) return { background: 'shade', elements: [
+        { kind: 'number', value: p.value, ...sign, x, y: vertical ? 57 : 38, w, align: 'left', size: vertical ? 18 : 22, at: 60, enter: 'rise', sound: 'thud' },
+        ...line(p.caption, vertical ? 66.4 : 58, vertical ? 6.6 : 14, 7.4, 420), ...line(p.source, vertical ? 71.6 : 70, vertical ? 3 : 6, 4.2, 760, { weight: 500, opacity: 0.8 })
+      ] }
       // Длина полос — настоящее отношение чисел.
       const max = Math.max(Math.abs(p.from), Math.abs(p.value), 1e-9)
       const bar = (value, y, color, line, at) => ({ kind: 'line', points: [[s.x0 + 1, s.at(y)], [s.x0 + 1 + (s.w - 2) * Math.max(0.03, Math.abs(value) / max), s.at(y)]], color, line, at, enterMs: 620 })
@@ -172,7 +169,7 @@ export const graphics = [
         })
       ])
     }),
-  graphic('quote', 'Цитата', 'Чужие слова: отзыв, правило, строка из договора. Маркер идёт по строкам вслед за голосом.', 3600,
+  graphic('quote', 'Цитата', 'Чужие слова: отзыв, правило, строка из договора. Маркер проходит по строкам, пока идёт вставка.', 3600,
     [text('text', 'Слова', 140), text('author', 'Чьи', 50, false)],
     { text: 'Дешёвый ремонт делают дважды', author: 'Прораб с опытом 20 лет' },
     (p, { vertical, durationMs, left, scale, tint }) => {

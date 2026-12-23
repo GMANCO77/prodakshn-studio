@@ -202,6 +202,8 @@ export function createScene(h) {
     if (item.kind === 'bars') {
       const max = Math.max(...item.values)
       const label = px(item.size ?? 4.6)
+      // Остальные столбики не спорят с главным: второй цвет стиля, а если он занят или не виден — бледный тёмный.
+      const second = look.colors.accent2 !== colorOf(look, item.color ?? 'accent') && contrast(look.colors.accent2, look.colors.paper) > 1.35 ? 'accent2' : 'ink'
       return h('div', { style: { width: item.w * width / 100, height: item.h * height / 100, display: 'flex', gap: '4%', alignItems: 'stretch' } }, item.values.map((value, index) => {
         const grown = ease((t - (item.at ?? 0) - index * 130) / 620)
         const strong = index === (item.accentIndex ?? item.values.indexOf(max))
@@ -209,7 +211,7 @@ export function createScene(h) {
         return h('div', { key: index, style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', fontFamily: family(look.fonts.body, look), color: colorOf(look, base), fontVariantNumeric: 'lining-nums tabular-nums' } },
           h('div', { style: { flex: 1, width: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center' } },
             h('div', { style: { fontSize: label * 1.35, fontWeight: 700, opacity: clamp(grown * 2), lineHeight: 1.3 } }, say.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')),
-            h('div', { style: { width: '100%', height: 78 * value / max * grown + '%', borderRadius: px(Math.min(look.radius, 2.4)), backgroundColor: colorOf(look, strong ? item.color ?? 'accent' : contrast(look.colors.accent2, look.colors.paper) > 1.35 ? 'accent2' : 'ink'), ...rough } })),
+            h('div', { style: { width: '100%', height: 78 * value / max * grown + '%', borderRadius: px(Math.min(look.radius, 2.4)), backgroundColor: colorOf(look, strong ? item.color ?? 'accent' : second), ...(second === 'ink' && !strong ? { opacity: 0.28 } : {}), ...rough } })),
           item.labels && h('div', { style: { fontSize: Math.min(label, item.w * width / 100 / item.values.length * 0.92 / Math.max(...item.labels.map(text => wordWidth(text, look.fonts.body, false)))), fontWeight: 600, lineHeight: 1.2, marginTop: label * 0.4, whiteSpace: 'nowrap' } }, item.labels[index]))
       }))
     }
@@ -282,8 +284,10 @@ export function createScene(h) {
         background === 'dim' && h('div', { key: 'dim', style: { position: 'absolute', inset: 0, backgroundColor: `rgba(0,0,0,${0.58 * p})` } }),
         background === 'shade' && h('div', { key: 'shade', style: { position: 'absolute', inset: 0, opacity: p, background: shadeUnder(sketch, height > width) } }),
         h('div', { key: 'content', style: { position: 'absolute', left: 0, top: 0, width, height, ...(drift === 1 ? {} : { transform: `scale(${drift.toFixed(5)})`, transformOrigin: '50% 42%' }) } }, sketch.elements.map((item, index) => {
-          if (t < (item.at ?? 0)) return null
-          const move = movement(item, ground, t, side)
+          // Склейка: первые надписи стоят уже в её кадре, иначе половина мигает пустой.
+          const ready = beside && sketch.open === 'cut' && !['line', 'bars'].includes(item.kind) && (item.at ?? 0) <= 180
+          if (t < (item.at ?? 0) && !ready) return null
+          const move = movement(ready ? { ...item, enter: 'none' } : item, ground, t, side)
           if (move.opacity <= 0.001) return null
           if (item.kind === 'line') return lineOf(item, context, move, index)
           const align = item.align ?? 'center'
@@ -297,7 +301,7 @@ export function createScene(h) {
 
   // Затемнение только там, где стоят надписи: лицо остаётся светлым.
   function shadeUnder(sketch, vertical) {
-    const texts = sketch.elements.filter(item => item.kind === 'text')
+    const texts = sketch.elements.filter(item => ['text', 'number'].includes(item.kind)).map(item => ({ ...item, h: item.h ?? (item.kind === 'number' ? item.size * (vertical ? 0.62 : 1.1) : 8) }))
     if (!texts.length) return 'none'
     if (!vertical) {
       const right = Math.max(...texts.map(item => item.x + (item.w ?? 86) / 2))
@@ -307,7 +311,7 @@ export function createScene(h) {
     }
     const [from, to] = [Math.min(...texts.map(item => item.y - (item.h ?? 8) / 2)), Math.max(...texts.map(item => item.y + (item.h ?? 8) / 2))]
     return to < 40 ? `linear-gradient(180deg, rgba(0,0,0,.7) 0%, rgba(0,0,0,.6) ${to - 2}%, rgba(0,0,0,0) ${to + 12}%)` :
-      `linear-gradient(180deg, rgba(0,0,0,0) ${from - 12}%, rgba(0,0,0,.6) ${from + 2}%, rgba(0,0,0,.72) 100%)`
+      `linear-gradient(180deg, rgba(0,0,0,0) ${from - 12}%, rgba(0,0,0,.56) ${from + 2}%, rgba(0,0,0,.62) 100%)`
   }
 
   // Субтитр. words — [{ text, startMs, endMs }] от начала титра; paper — под титром светлая или цветная графика.

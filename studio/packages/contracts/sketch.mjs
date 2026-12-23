@@ -232,8 +232,11 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
   const beside = sketch.place === 'beside'
   const half = beside ? sketch.half ?? 50 : 0
   const [top, bottom] = captionBand(vertical, half)
+  if (sketch.background === 'shade') captions = false // на это время субтитр прячется
   // Половина экрана под графику: сверху в вертикальном кадре, слева в широком. Остальное занимает человек.
   const [edgeX, edgeY] = beside ? vertical ? [100, half] : [half, 100] : [100, 100]
+  // Предмет без единого слова и числа — значок: зрителю он ничего не говорит.
+  if (covers(sketch.background) && !sketch.elements.some(item => ['text', 'number', 'bars'].includes(item.kind))) found.push('рисунок без подписей и чисел — это значок, он ничего не объясняет. Подпиши части, покажи количество или порядок либо убери вставку и оставь человека в кадре')
   sketch.elements.forEach((item, index) => {
     const name = 'элемент ' + (index + 1) + ' (' + item.kind + ')'
     const at = item.at ?? 0
@@ -343,12 +346,12 @@ export function reelWarnings({ inserts, sketches, segments, durationMs }) {
     const before = ordered[index - 1]
     if (before?.presetId && before.presetId === insert.presetId && insert.presetId !== sketchPreset) found.push(seconds(insert.startMs) + ' — второй раз подряд ' + insert.presetId + ': возьми другой приём')
   })
-  // Событие — вставка или склейка. Дольше 6 секунд без событий зритель листает дальше.
+  // Событие — вставка или склейка. Дольше 4,5 секунды без событий зритель листает дальше.
   let edge = 0
   const joints = segments.slice(0, -1).map(({ start, end }) => edge += (end - start) * 1000)
   const events = [0, ...joints, ...inserts.flatMap(({ startMs, endMs }) => [startMs, endMs]), durationMs].sort((a, b) => a - b)
   events.slice(1).forEach((moment, index) => {
-    if (moment - events[index] > 6000) found.push(seconds(events[index]) + '–' + seconds(moment) + ' — ничего не происходит: добавь наезд vox-f01 на сильном слове или вставку по смыслу')
+    if (moment - events[index] > 4500) found.push(seconds(events[index]) + '–' + seconds(moment) + ' — ничего не происходит: добавь наезд vox-f01 на сильном слове или вставку по смыслу')
   })
   if (durationMs > 6000 && !inserts.some(({ startMs }) => startMs < 2500)) found.push('первые секунды пустые: дай главную мысль сразу — крупная фраза (g-title) или наезд vox-f01 на первом сильном слове')
   return found

@@ -8,7 +8,7 @@ import { createCommands } from '../apps/desktop/commands.mjs'
 import { readShelf, saveToShelf, shelfFolder } from '../apps/desktop/style-shelf.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
 import { drawingText } from '../packages/contracts/catalog.mjs'
-import { graphics, graphicParameters, graphicSketch, hidesCaptions } from '../packages/contracts/graphics.mjs'
+import { graphics, graphicParameters, graphicSketch } from '../packages/contracts/graphics.mjs'
 import { fonts, looks, lookValue, lookWarnings, nearestFormat } from '../packages/contracts/looks.mjs'
 import { revision } from '../packages/contracts/revision.mjs'
 import { icons, reelWarnings, sketchValue, sketchWarnings, sounds } from '../packages/contracts/sketch.mjs'
@@ -37,10 +37,10 @@ test('every ready graphic fits every style and both orientations without coverin
     const placed = item.fields.some(field => field.key === 'place')
     // Необязательные поля заняты тоже: источник, «сколько было», автор.
     const extra = Object.fromEntries(item.fields.filter(field => ['source', 'from'].includes(field.key)).map(field => [field.key, field.key === 'source' ? 'опрос агентства, 2026' : field.type === 'number' ? 400000 : 'Январь']))
-    assert.deepEqual(sketchWarnings(graphicSketch(item, vertical, look, { ...item.example, ...extra, ...(placed ? { place } : {}) }), { durationMs: Math.max(3600, item.durationMs), vertical, look, captions: !hidesCaptions(item.id) }), [], [name, item.id, vertical, place, 'все поля'].join(' '))
+    assert.deepEqual(sketchWarnings(graphicSketch(item, vertical, look, { ...item.example, ...extra, ...(placed ? { place } : {}) }), { durationMs: Math.max(3600, item.durationMs), vertical, look }), [], [name, item.id, vertical, place, 'все поля'].join(' '))
     const sketch = graphicSketch(item, vertical, look, { ...item.example, ...(placed ? { place } : {}) })
     if (placed) assert.equal(besideOf(sketch), place === 'beside')
-    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical, look, captions: !hidesCaptions(item.id) }), [], [name, item.id, vertical, place].join(' '))
+    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical, look }), [], [name, item.id, vertical, place].join(' '))
   }
 })
 
@@ -88,6 +88,11 @@ test('the check calls out slides, repeats and empty stretches', () => {
   // Проба с MiniMax: пар цвета фона, подставка ниже своей половины экрана.
   const lost = sketchValue({ background: 'accent2', place: 'beside', elements: [{ kind: 'path', d: 'M34 30 C28 22 40 18 34 8', x: 50, y: 30, size: 38, stroke: 'accent2' }, { kind: 'line', points: [[24, 92], [68, 92]], color: 'ink' }] })
   assert.match(sketchWarnings(lost, { durationMs: 2000, vertical: true, look }).join('; '), /элемент 1 \(path\) сливается с фоном[\s\S]*элемент 2 \(line\) за своей половиной/)
+  // Чашка с паром без слов — значок; с подписью части — уже объяснение.
+  const mug = { kind: 'path', d: 'M20 32 H80 V58 C80 78 67 88 50 88 C33 88 20 78 20 58 Z', x: 30, y: 26, size: 42, stroke: 'ink' }
+  const badge = elements => sketchWarnings(sketchValue({ background: 'paper', place: 'beside', elements }), { durationMs: 3000, vertical: true, look }).join('; ')
+  assert.match(badge([mug]), /это значок/)
+  assert.doesNotMatch(badge([mug, { ...text, text: 'Эспрессо', x: 72, y: 26, w: 36, size: 6 }]), /значок/)
   assert.match(lookWarnings({ ...look, colors: { ...look.colors, paper: '#F4F1EA' } }).join('; '), /кремовый/)
 })
 

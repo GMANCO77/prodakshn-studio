@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { catalogText, drawingText, explainRevision, findLook, graphicText, hidesCaptions, lookWarnings, mediaPath, reelWarnings, sketchOf, sketchValue, sketchWarnings,
+import { catalogText, drawingText, explainRevision, findLook, graphicText, lookWarnings, mediaPath, reelWarnings, sketchOf, sketchValue, sketchWarnings,
   StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
@@ -49,7 +49,7 @@ function designAdvice(card) {
   card.inserts.forEach((insert, index) => {
     const sketch = sketches[index]
     if (!sketch) return
-    for (const text of sketchWarnings(sketch, { durationMs: insert.endMs - insert.startMs, vertical: isVertical(card), captions: captions && !hidesCaptions(insert.presetId), look: card.look })) {
+    for (const text of sketchWarnings(sketch, { durationMs: insert.endMs - insert.startMs, vertical: isVertical(card), captions, look: card.look })) {
       lines.push('вставка №' + (index + 1) + ' (' + insert.presetId + '): ' + text)
     }
   })
