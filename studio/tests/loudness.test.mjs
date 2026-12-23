@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -32,4 +32,14 @@ print(*r.loudness(clip))
     assert.ok(Math.abs(level + 14) <= 2, 'громкость ' + level)
     assert.ok(peak <= -1, 'пик ' + peak)
   } finally { await rm(folder, { recursive: true, force: true }) }
+})
+
+// Обычный режим кодировщика AAC (twoloop) в ffmpeg 9.1 на части записей не заканчивается никогда: сборка падала по времени.
+test('every AAC encode in the renderer uses the coder that finishes', async () => {
+  for (const name of ['studio_render.py', 'render_cut.py', 'sfx_check.py']) {
+    const code = await readFile(join(tools, name), 'utf8')
+    const encodes = code.match(/"-c:a", (?:"aac"|audio_codec)[^\n]*/g) ?? []
+    assert.ok(encodes.length, name)
+    for (const line of encodes) assert.match(line, /"-aac_coder", "fast"/, name + ': ' + line)
+  }
 })
