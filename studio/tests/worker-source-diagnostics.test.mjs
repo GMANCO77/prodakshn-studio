@@ -179,7 +179,7 @@ test('a changed descriptor identity is reported before reading or hashing source
   await f.attempt({ files: {
     async stat(pathname) {
       const current = await stat(pathname)
-      if (pathname === f.file) current.ino += 1
+      if (pathname === f.file) current.ino = 1 // «+1» на Windows теряется: номера файлов там больше 2^53
       return current
     }
   } })
