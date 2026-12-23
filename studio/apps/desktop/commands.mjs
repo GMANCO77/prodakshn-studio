@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { catalogText, drawingText, explainRevision, findLook, graphicText, lookWarnings, mediaPath, reelWarnings, sketchOf, sketchValue, sketchWarnings,
+import { catalogText, drawingText, explainRevision, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchValue, sketchWarnings,
   StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
@@ -25,7 +25,7 @@ const kinds = {
 }
 const kindOf = path => Object.keys(kinds).find(kind => kinds[kind].extensions.includes(extname(path).slice(1).toLowerCase())) ?? 'другое'
 const megabytes = size => (size / 1024 ** 2).toFixed(1).replace('.', ',')
-const names = 'styles, style, style-save, style-note, catalog, graphic, drawing, technique, brief, transcript, frames, notes, files, add-file, duration, check, build'
+const names = 'plan, montage, styles, style, style-save, style-note, catalog, graphic, drawing, technique, brief, transcript, frames, notes, files, add-file, duration, check, build'
 // Claude Code часто запускает команды параллельно. Команды одного черновика идут по очереди,
 // иначе два add-file прочитают карту одновременно и один файл потеряется.
 const queues = new Map()
@@ -38,6 +38,7 @@ export function withDraftLock(key, task) {
   return next
 }
 
+const plain = text => text.toLowerCase().replaceAll('ё', 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const isVertical = card => card.format ? ['9:16', '4:5'].includes(card.format) : card.compositionId === 'studio-vox'
 
 // Что пройдёт проверку, но будет плохо смотреться: мелко, на месте субтитров, не успеют прочитать.
@@ -160,7 +161,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const lines = exact ?
       found.words.filter(word => word.start >= (from ?? 0) && word.start <= (to ?? Infinity)).map(word => ({ ...word, text: word.word })) :
       transcriptLines(found.words, from, to)
-    return lines.map(line => '[' + line.start.toFixed(2) + '–' + line.end.toFixed(2) + '] ' + line.text).join('\n') || 'В этом отрезке слов нет.'
+    return lines.map(line => (line.number ? line.number + ' ' : '') + '[' + line.start.toFixed(2) + '–' + line.end.toFixed(2) + '] ' + line.text).join('\n') || 'В этом отрезке слов нет.'
   }
 
   // Версии проекта, новые первыми, с их номерами, превью и правками.
@@ -283,10 +284,35 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
         ', исходник ' + (source?.path ?? 'не найден') + '.', await durationSummary(card, final), await speechSummary(card))
     }
     const client = card?.look && findOnShelf(await readShelf(mediaRoot), card.look.name)
-    if (client?.notes.length) lines.push('Правила клиента «' + client.look.name + '»:', ...client.notes.map(note => '- ' + note))
+    if (client) lines.push(...aboutClient(client))
+    else if (card) lines.push(...await clientHint(project))
     const version = currentNotes(projectVersions(state), card)
     if (version) lines.push('Правки: ' + version.notes.length + ', ' + version.title + '. Прочитай их командой notes.')
+    if (card) lines.push(...await speechLines(card))
     return lines.join('\n')
+  }
+
+  // Что студия уже знает о клиенте: правила словами, своя графика и как устроены прошлые ролики.
+  function aboutClient({ look, notes, graphics, reels }) {
+    return ['Клиент «' + look.name + '»: стиль уже есть, новый не придумывай.',
+      ...(notes.length ? ['Его правила:', ...notes.map(note => '- ' + note)] : []),
+      ...(graphics.length ? ['Его рисунки — в плане "drawing": "<название>": ' + graphics.map(sketch => sketch.name).join(', ') + '.'] : []),
+      ...reels.slice(-2).flatMap(reel => ['Прошлый ролик «' + reel.title + '», ' + seconds(reel.seconds) + ' с. Повтори приёмы и темп, слова и цифры бери из нового:',
+        ...reel.scenes.map(({ say, show }) => '- «' + say + '» → ' + JSON.stringify(show))])]
+  }
+  async function clientHint(project) {
+    const about = plain(project.title + ' ' + (project.brief ?? ''))
+    const found = (await readShelf(mediaRoot)).filter(({ look }) => (' ' + about + ' ').includes(' ' + plain(look.name) + ' '))
+    if (found.length !== 1) return ['Стиль клиента не поставлен: выбери в styles.']
+    return ['Поставь стиль клиента: в плане "style": "' + found[0].look.name + '".', ...aboutClient(found[0])]
+  }
+  // Фразы с номерами сразу в задании: план ролика пишется по ним.
+  async function speechLines(card) {
+    const phrases = phrasesOf((await findTranscript(card, mediaRoot))?.words)
+    if (!phrases.length) return []
+    const shown = phrases.slice(0, 120)
+    return ['', 'Речь по фразам (номер, секунды исходника):', ...shown.map(({ number, start, end, text }) => number + ' [' + start.toFixed(1) + '–' + end.toFixed(1) + '] ' + text),
+      ...(phrases.length > shown.length ? ['Ещё фраз: ' + (phrases.length - shown.length) + ', дальше — transcript ' + Math.floor(shown.at(-1).end) + '.'] : [])]
   }
 
   async function speechSummary(card) {
@@ -396,6 +422,94 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     return text + (advice.length ? '\nПоправь, чтобы хорошо смотрелось:\n' + advice.map(line => '- ' + line).join('\n') : '')
   }
 
+  const planFile = 'studio-plan.json'
+  const montageFile = 'montage.json'
+  // Что montage поставил в карту. Если человек потом поправил её руками, молча затирать нельзя.
+  const laid = card => createHash('sha256').update(JSON.stringify([card.cut?.segments, card.inserts, card.audioCues])).digest('hex')
+  const lastMontage = () => readObject(join(draftDir, '.studio'), montageFile, true).catch(() => null)
+
+  // Стиль из плана: готовый или клиента, и поверх — только то, что велено поменять.
+  function plannedLook(plan, name, card, shelf) {
+    const base = name ? findOnShelf(shelf, name)?.look ?? findLook(name.toLowerCase())?.look : card.look
+    if (name && !base) throw new CommandError('Стиля «' + name + '» нет. Список — команда styles.')
+    if (!plan.look) return base
+    if (!base) throw new CommandError('Сначала выбери стиль: поле style в плане.')
+    const look = { ...base }
+    for (const [key, value] of Object.entries(plan.look)) {
+      look[key] = value && typeof value === 'object' && !Array.isArray(value) ? { ...base[key], ...value } : value
+    }
+    return lookValue(look)
+  }
+
+  async function montage(args) {
+    const { card } = await currentDraft()
+    const plan = await readObject(draftDir, planFile, true).catch(error => {
+      throw new CommandError('План не читается: ' + error.message.replace(/\.$/, '') + '. Запиши ' + planFile + ' заново целиком.')
+    })
+    if (!plan) throw new CommandError('Плана нет: запиши ' + planFile + '. Как — команда plan.')
+    const extra = Object.keys(plan).find(key => !['keep', 'show', 'style', 'look'].includes(key))
+    if (extra) throw new CommandError('В плане нет поля «' + extra + '». Есть: keep, show, style, look.')
+    const before = await lastMontage()
+    if (args[0] !== 'заново' && (before ? before.laid !== laid(card) : card.inserts?.length > 0)) {
+      throw new CommandError('Карту правили не через план: montage сотрёт эти правки. Правь studio-revision.json напрямую, а если человек просил собрать всё сначала — montage заново.')
+    }
+    const speech = await findTranscript(card, mediaRoot)
+    if (!speech?.words.length) throw new CommandError('Расшифровки нет, а план строится по фразам. Повтори через минуту-две или правь cut и inserts в карте.')
+    const timing = await readObject(draftDir, sourceTimingFile, true).catch(() => null)
+    let next
+    let result
+    try {
+      const shelf = await readShelf(mediaRoot)
+      const name = typeof plan.style === 'string' ? plan.style.trim().replace(/^[«"]|[»"]$/g, '') : ''
+      const older = ['vox', 'demo'].includes(name.toLowerCase()) ? name.toLowerCase() : null
+      const look = older ? undefined : plannedLook(plan, name, card, shelf)
+      const own = look && findOnShelf(shelf, look.name)?.graphics
+      const show = Array.isArray(plan.show) ? plan.show.map(item => {
+        if (typeof item?.drawing !== 'string') return item
+        const drawing = own?.find(sketch => plain(sketch.name) === plain(item.drawing))
+        if (!drawing) throw new CommandError('Рисунка «' + item.drawing + '» у клиента нет.' + (own?.length ? ' Есть: ' + own.map(sketch => sketch.name).join(', ') + '.' : ''))
+        return { ...item, drawing }
+      }) : plan.show
+      result = layoutPlan({ ...plan, show }, { phrases: phrasesOf(speech.words), vertical: isVertical(card), look,
+        sourceSeconds: timing?.sourceAssetId === card.sourceAssetId && timing.sourceDurationMs > 0 ? timing.sourceDurationMs / 1000 : Infinity })
+      const { styleId, look: _look, ...rest } = card
+      next = { ...rest, ...(look ? { look } : older || styleId ? { styleId: older ?? styleId } : {}),
+        cut: { ...card.cut, segments: result.segments }, inserts: result.inserts, audioCues: result.audioCues }
+    } catch (error) {
+      if (error instanceof StudioError) throw new CommandError(error.message)
+      throw error
+    }
+    const checked = explainRevision(next)
+    if (!checked.ok) throw new CommandError(checked.text)
+    await writeObject(draftDir, 'studio-revision.json', next)
+    await mkdir(join(draftDir, '.studio'), { recursive: true })
+    await writeObject(join(draftDir, '.studio'), montageFile, { laid: laid(next), scenes: scenesOf(plan, result) })
+    const goal = (await readObject(draftDir, durationFile, true).catch(() => null))?.targetDurationMs
+    const advice = designAdvice(checked.revision)
+    const at = ms => seconds(Math.round(ms / 100) / 10)
+    return ['Смонтировано: ' + at(result.totalMs) + ' с.' + (goal && Math.abs(goal - result.totalMs) > 500 ? ' Цель была ' + at(goal) + ' с.' : ''),
+      ...[...result.spoken.map(({ startMs, phrase, text }) => [startMs, at(startMs) + ' с · фраза ' + phrase + ': ' + text]),
+        ...result.inserts.map(({ startMs, endMs, presetId, text }) => [startMs + 1, '   ' + at(startMs) + '–' + at(endMs) + ' с → ' + presetId + ' «' + text + '»'])]
+        .sort((a, b) => a[0] - b[0]).map(([, line]) => line),
+      ...result.notes.map(note => 'Заметь: ' + note + '.'),
+      ...(advice.length ? ['Советы (поправь план один раз, если согласен, и снова montage; повторно не перебирай):', ...advice.map(line => '- ' + line)] : []),
+      'Дальше — build.'].join('\n')
+  }
+
+  // Устройство ролика для полки клиента: что говорили и что показали. Рисунок — по названию, сам он уже на полке.
+  function scenesOf(plan, { spoken }) {
+    return (plan.show ?? []).map(({ phrase, ...show }) => ({ say: spoken.find(item => item.phrase === phrase)?.text ?? '',
+      show: show.drawing?.elements ? { ...show, drawing: show.drawing.name ?? 'рисунок' } : show }))
+  }
+  // Собранный ролик клиента — образец для следующего. Не вышло записать — сборку это не отменяет.
+  async function rememberReel(card, title) {
+    const done = await lastMontage()
+    if (!done?.scenes?.length || done.laid !== laid(card) || !card.look) return
+    if (!findOnShelf(await readShelf(mediaRoot), card.look.name)) return
+    await saveToShelf(await media(), { name: card.look.name, look: card.look,
+      reel: { projectId, title, seconds: timelineDurationMs(card.cut.segments) / 1000, scenes: done.scenes } })
+  }
+
   async function build() {
     const local = await currentDraft()
     const checked = explainRevision(local.card)
@@ -419,6 +533,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     } })
     // The POST is already committed. Never report it as failed because a local edit arrived meanwhile.
     await rememberBuild(draftDir, local, approved).catch(() => {})
+    await rememberReel(local.card, state.projects?.find(item => item.id === projectId)?.title ?? 'Ролик').catch(() => {})
     const fresh = await call('state').catch(() => null)
     const versions = (fresh?.revisions ?? []).filter(item => item.project_id === projectId)
     const index = versions.findIndex(item => item.id === result?.revisionId)
@@ -430,6 +545,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       const card = await draft().catch(() => null)
       return catalogText(card?.styleId, card?.look)
     },
+    montage,
+    plan: async () => planText(),
     styles, style, graphic, 'style-save': styleSave, 'style-note': styleNote,
     drawing: async () => drawingText(isVertical(await draft().catch(() => ({})))),
     technique: async args => {

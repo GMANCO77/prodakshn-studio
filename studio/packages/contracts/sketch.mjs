@@ -227,6 +227,12 @@ function pathSpan(d) {
   return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
 }
 
+// Сколько надпись видна и сколько её читать. База/знания/стандарт.md: 0,5 с и ещё 0,06 с на знак, но не меньше 0,8 с.
+const readable = ['text', 'number', 'bars']
+const reading = (item, durationMs) => ({ shown: Math.min(item.out ?? durationMs, durationMs) - (item.at ?? 0), needs: Math.max(800, 500 + 60 * (item.text?.length ?? 4)) })
+export const readInTime = (sketch, durationMs) => sketch.elements.every(item => (item.at ?? 0) < durationMs &&
+  (!readable.includes(item.kind) || (({ shown, needs }) => shown >= needs - 100)(reading(item, durationMs))))
+
 export function sketchWarnings(sketch, { durationMs, vertical, captions = true, look = null }) {
   const found = []
   const beside = sketch.place === 'beside'
@@ -241,10 +247,8 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
     const name = 'элемент ' + (index + 1) + ' (' + item.kind + ')'
     const at = item.at ?? 0
     if (at >= durationMs) found.push(name + ' появляется после конца вставки')
-    else if (['text', 'number', 'bars'].includes(item.kind)) {
-      // База/знания/стандарт.md: 0,5 с и ещё 0,06 с на знак, но не меньше 0,8 с.
-      const shown = Math.min(item.out ?? durationMs, durationMs) - at
-      const needs = Math.max(800, 500 + 60 * (item.text?.length ?? 4))
+    else if (readable.includes(item.kind)) {
+      const { shown, needs } = reading(item, durationMs)
       if (shown < needs - 100) found.push(name + ' виден ' + (shown / 1000).toFixed(1).replace('.', ',') + ' с, а прочитать можно за ' + (needs / 1000).toFixed(1).replace('.', ',') + ' с — продли вставку или сократи текст')
     }
     if (['text', 'number'].includes(item.kind)) {

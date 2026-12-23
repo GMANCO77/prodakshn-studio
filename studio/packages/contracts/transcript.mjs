@@ -14,20 +14,26 @@ export function transcriptOf(value, sha256) {
   return { ...value, names: typeof value.names === 'string' ? value.names : '', createdAt: Date.parse(value.createdAt) || 0 }
 }
 
-// Фразы с началом и концом в секундах исходника: новая после точки, паузы или десяти секунд.
-export function transcriptLines(words, from = -Infinity, to = Infinity) {
-  const lines = []
+// Фразы по порядку, с номером и временем каждого слова в секундах исходника: новая после точки, паузы или десяти секунд.
+// На номера опирается план ролика (plan.mjs), поэтому они считаются по всей расшифровке, а не по запрошенному куску.
+export function phrasesOf(words) {
+  const phrases = []
   let line = null
   for (const word of Array.isArray(words) ? words : []) {
-    if (!Number.isFinite(word?.start) || typeof word.word !== 'string' || word.start < from || word.start > to) continue
+    if (!Number.isFinite(word?.start) || typeof word.word !== 'string') continue
     const end = Number.isFinite(word.end) ? word.end : word.start
+    const text = word.word.trim()
     if (!line || line.closed || word.start - line.end > 0.6 || word.start >= line.start + 10) {
-      line = { start: word.start, end, words: [], closed: false }
-      lines.push(line)
+      line = { number: phrases.length + 1, start: word.start, end, words: [], closed: false }
+      phrases.push(line)
     }
-    line.words.push(word.word.trim())
+    line.words.push({ text, start: word.start, end })
     line.end = end
-    line.closed = /[.!?…]$/.test(word.word.trim())
+    line.closed = /[.!?…]$/.test(text)
   }
-  return lines.map(({ start, end, words: spoken }) => ({ start, end, text: spoken.join(' ') }))
+  return phrases.map(({ closed: _closed, ...phrase }) => ({ ...phrase, text: phrase.words.map(word => word.text).join(' ') }))
 }
+
+// Фразы куска исходника: все, что в него попали хотя бы частью.
+export const transcriptLines = (words, from = -Infinity, to = Infinity) => phrasesOf(words)
+  .filter(({ start, end }) => end >= from && start <= to).map(({ number, start, end, text }) => ({ number, start, end, text }))
