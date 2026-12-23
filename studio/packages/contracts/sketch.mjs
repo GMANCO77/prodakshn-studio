@@ -1,5 +1,5 @@
 import { refuse } from './errors.mjs'
-import { colorTokens, plates } from './looks.mjs'
+import { colorTokens, fonts, plates } from './looks.mjs'
 
 // Рисованная вставка: сцена из фигур, линий, текста и картинок с движением. Нейросеть описывает её данными,
 // рисует packages/graphics/scene.mjs. Кода внутри нет, поэтому рисунок не может сломать сборку.
@@ -178,7 +178,41 @@ export function sketchValue(value, asset = () => refuse('Рисунок: кар�
 export const captionBand = vertical => vertical ? [66, 77] : [79, 91]
 const covers = background => !['none', 'dim'].includes(background)
 
-export function sketchWarnings(sketch, { durationMs, vertical, captions = true }) {
+// Примерное место надписи в процентах кадра: ширина букв берётся из шрифта стиля, перенос — по словам, как в scene.mjs.
+function textSpot(item, vertical, look) {
+  const [wide, tall] = vertical ? [100, 177.8] : [177.8, 100]
+  const head = item.font !== 'body'
+  const upper = item.upper ?? (head && look?.headCase === 'upper')
+  const glyph = fonts[look?.fonts[head ? 'head' : 'body'] ?? 'golos'].glyph[upper ? 1 : 0] * 0.86 // ширина в таблице с запасом, а совет нужен только когда наезд точно будет
+  const plated = item.kind === 'text' && item.plate && !['none', 'underline', 'marker'].includes(item.plate === 'auto' ? look?.plate : item.plate)
+  const room = (item.w ?? 86) * wide / 100 * (plated ? 0.84 : 1)
+  const words = (item.kind === 'number' ? [(item.prefix ?? '') + Math.round(item.value).toLocaleString('ru-RU') + (item.suffix ?? '')] : item.text.split(/\s+/)).map(word => word.length * glyph)
+  const lineHeight = head ? 1.08 : 1.2
+  const wrap = size => words.reduce(([lines, used, longest], word) => used && (used + word + 0.26) * size > room ? [lines + 1, word, Math.max(longest, word)] :
+    [lines, used ? used + word + 0.26 : word, Math.max(longest, used ? used + word + 0.26 : word)], [1, 0, 0])
+  let size = Math.min(item.size, room / Math.max(0.1, ...words))
+  while (item.h && size > item.size * 0.3 && wrap(size)[0] * size * lineHeight > item.h * tall / 100) size *= 0.96
+  const [lines, , longest] = wrap(size)
+  const half = [longest * size / wide * 50, (lines * size * lineHeight + (plated ? size * 0.6 : 0)) / tall * 50]
+  const [x, y] = [item.to?.x ?? item.x, item.to?.y ?? item.y]
+  return { left: x - half[0], right: x + half[0], top: y - half[1], bottom: y + half[1], lines }
+}
+
+// Размах контура в поле 100×100. Относительные команды (строчные) не измеряем: для них нужен браузер.
+function pathSpan(d) {
+  if (/[a-y]/.test(d)) return null
+  const [xs, ys] = [[], []]
+  for (const [, command, rest] of d.matchAll(/([A-Z])([^A-Za-z]*)/g)) {
+    const values = (rest.match(/-?\d*\.?\d+/g) ?? []).map(Number)
+    if (command === 'H') xs.push(...values)
+    else if (command === 'V') ys.push(...values)
+    else if (command === 'A') for (let at = 5; at < values.length; at += 7) { xs.push(values[at]); ys.push(values[at + 1]) }
+    else values.forEach((value, index) => (index % 2 ? ys : xs).push(value))
+  }
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+}
+
+export function sketchWarnings(sketch, { durationMs, vertical, captions = true, look = null }) {
   const found = []
   const [top, bottom] = captionBand(vertical)
   sketch.elements.forEach((item, index) => {
@@ -194,6 +228,28 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true }
       if (item.x < 4 || item.x > 96 || y < 4 || y > 96) found.push(name + ' у самого края кадра')
     }
   })
+  const texts = sketch.elements.map((item, index) => ({ item, index })).filter(({ item }) => ['text', 'number'].includes(item.kind))
+    .map(entry => ({ ...entry, spot: textSpot(entry.item, vertical, look), from: entry.item.at ?? 0, until: entry.item.out ?? durationMs }))
+  texts.forEach((one, order) => {
+    for (const two of texts.slice(order + 1)) {
+      const deep = Math.min(one.spot.bottom, two.spot.bottom) - Math.max(one.spot.top, two.spot.top)
+      const wide = Math.min(one.spot.right, two.spot.right) - Math.max(one.spot.left, two.spot.left)
+      if (deep > 0.8 && wide > 1 && Math.min(one.until, two.until) - Math.max(one.from, two.from) > 150) {
+        const long = one.spot.lines > two.spot.lines ? one : two
+        found.push('элементы ' + (one.index + 1) + ' и ' + (two.index + 1) + ' налезают друг на друга' +
+          (long.spot.lines > 1 ? ' (элемент ' + (long.index + 1) + ' займёт строк: ' + long.spot.lines + ')' : '') + ' — разведи по y, уменьши size или задай h')
+      }
+    }
+    if (vertical && one.spot.bottom > 83) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') низко: там кнопки соцсети, держи текст выше y 80')
+  })
+  const paths = sketch.elements.filter(item => item.kind === 'path').map(item => ({ item, span: pathSpan(item.d) })).filter(({ span }) => span)
+  if (paths.length > 1) {
+    // Контуры одного предмета делят поле, поэтому меряем их вместе.
+    const size = Math.max(...paths.map(({ item }) => item.size * (item.to?.scale ?? 1)))
+    const span = paths.reduce((all, { span: [a, b, c, d] }) => [Math.min(all[0], a), Math.max(all[1], b), Math.min(all[2], c), Math.max(all[3], d)], [100, 0, 100, 0])
+    const real = Math.max(span[1] - span[0], span[3] - span[2]) * size / 100
+    if (real < 26) found.push('рисунок мелкий: займёт около ' + Math.round(real) + '% ширины — подними size у всех его контуров, для главного предмета бери 45–70')
+  }
   if (!covers(sketch.background) && sketch.elements.some(item => item.kind === 'box' && item.w > 60 && item.h > 45)) {
     found.push('большая плашка поверх видео закроет лицо')
   }

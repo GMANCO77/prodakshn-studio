@@ -47,7 +47,7 @@ function designAdvice(card) {
   card.inserts.forEach((insert, index) => {
     const sketch = sketchOf(insert, isVertical(card), card.look)
     if (!sketch) return
-    for (const text of sketchWarnings(sketch, { durationMs: insert.endMs - insert.startMs, vertical: isVertical(card), captions })) {
+    for (const text of sketchWarnings(sketch, { durationMs: insert.endMs - insert.startMs, vertical: isVertical(card), captions, look: card.look })) {
       lines.push('вставка №' + (index + 1) + ' (' + insert.presetId + '): ' + text)
     }
   })

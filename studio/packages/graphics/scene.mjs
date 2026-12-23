@@ -184,7 +184,7 @@ export function createScene(h) {
         textTransform: upper ? 'uppercase' : 'none', lineHeight: head ? 1.08 : 1.2, letterSpacing: head && size > side * 0.09 ? '-0.015em' : 0,
         color: colorOf(look, item.color ?? base), textWrap: 'balance', whiteSpace: item.kind === 'number' ? 'nowrap' : 'pre-line',
         fontVariantNumeric: 'lining-nums tabular-nums',
-        ...(onDark && !plate && kind !== 'marker' ? { textShadow: `0 ${px(0.25)}px ${px(1.6)}px rgba(0,0,0,.8), 0 0 ${px(0.5)}px rgba(0,0,0,.75), 0 0 ${px(4)}px rgba(0,0,0,.6)` } : {}),
+        ...(onDark && !plate && kind !== 'marker' && contrast(colorOf(look, item.color ?? base), '#000000') > 7 ? { textShadow: `0 ${px(0.25)}px ${px(1.6)}px rgba(0,0,0,.8), 0 0 ${px(0.5)}px rgba(0,0,0,.75), 0 0 ${px(4)}px rgba(0,0,0,.6)` } : {}),
         ...plate, ...(plate && item.color ? { color: colorOf(look, item.color) } : {}), ...(plate && look.tilt ? { rotate: -look.tilt + 'deg' } : {})
       } }, mark ? h('span', { style: { ...mark, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone', ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner)
     }

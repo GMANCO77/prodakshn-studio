@@ -34,7 +34,7 @@ test('every ready style is valid, readable and has its font files next to the en
 test('every ready graphic fits every style and both orientations without covering subtitles', () => {
   for (const { id: name, look } of looks) for (const item of graphics) for (const vertical of [true, false]) {
     const sketch = graphicSketch(item, vertical, look)
-    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical }), [], [name, item.id, vertical].join(' '))
+    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical, look }), [], [name, item.id, vertical].join(' '))
   }
 })
 
@@ -46,6 +46,14 @@ test('a drawing refuses anything that is not plain data and says where the mista
   assert.throws(bad({ kind: 'box', x: 1, y: 1, w: 9, h: 9, fill: 'url(x)' }), /fill: цвет стиля/)
   assert.throws(bad({ ...text, size: 1 }), /size: число от 2 до 150/)
   assert.deepEqual(sketchWarnings(sketchValue({ elements: [{ ...text, y: 71 }] }), { durationMs: 2000, vertical: true }).length, 1)
+  // Живой случай с пробы: надпись перенеслась на две строки и легла на соседнюю, чашка вышла в 15% ширины.
+  const messy = sketchValue({ background: 'dim', elements: [{ kind: 'path', d: 'M28 52 H72 V70 C72 84 62 90 50 90 C38 90 28 84 28 70 Z', x: 50, y: 20, size: 34 },
+    { kind: 'path', d: 'M40 40 C34 32 46 28 40 18', x: 50, y: 20, size: 34 },
+    { ...text, text: 'Приходите в «Зерно»', y: 81, w: 62, size: 8 }, { ...text, text: 'попробуйте наш новый десерт', y: 87, w: 62, size: 5.4, font: 'body' }] })
+  const advice = sketchWarnings(messy, { durationMs: 2900, vertical: true, look: looks[0].look }).join('; ')
+  assert.match(advice, /элементы 3 и 4 налезают/)
+  assert.match(advice, /низко: там кнопки соцсети/)
+  assert.match(advice, /рисунок мелкий/)
   for (const name of Object.keys(icons)) sketchValue({ elements: [{ kind: 'icon', name, x: 5, y: 5, size: 5 }] })
 })
 
