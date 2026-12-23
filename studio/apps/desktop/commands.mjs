@@ -38,6 +38,14 @@ export function withDraftLock(key, task) {
   return next
 }
 
+// Одно слово в разных падежах: «Зерно» и «Зерна», «кофейня» и «кофейни». Короткие слова — только точно.
+function sameWord(a, b) {
+  if (a === b) return true
+  const short = Math.min(a.length, b.length)
+  let common = 0
+  while (common < short && a[common] === b[common]) common++
+  return short >= 4 && common >= short - 1 && Math.abs(a.length - b.length) <= 2
+}
 const plain = text => text.toLowerCase().replaceAll('ё', 'е').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const isVertical = card => card.format ? ['9:16', '4:5'].includes(card.format) : card.compositionId === 'studio-vox'
 
@@ -304,11 +312,24 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       ...reels.slice(-2).flatMap(reel => ['Прошлый ролик «' + reel.title + '», ' + seconds(reel.seconds) + ' с. Повтори приёмы и темп, слова и цифры бери из нового:',
         ...reel.scenes.map(({ say, show }) => '- «' + say + '» → ' + JSON.stringify(show))])]
   }
+  // О каком клиенте задание. Имя в нём склоняют и сокращают: «для кофейни „Зерно“», «рилс для «Зерна»».
+  // Одного общего слова мало («кофейня» есть у многих): либо все слова имени, либо имя в кавычках. Двое подходят — спросит человек.
+  function clientIn(shelf, project) {
+    const about = project.title + ' \n ' + (project.brief ?? '')
+    const words = text => plain(text).split(' ').filter(Boolean)
+    const has = (list, word) => list.some(item => sameWord(item, word))
+    const quoted = [...about.matchAll(/[«"„“]([^«»"„“”\n]{2,60})[»"“”]/g)].map(match => words(match[1])).filter(list => list.length)
+    const full = shelf.filter(({ look }) => words(look.name).every(word => has(words(about), word)))
+    const short = shelf.filter(({ look }) => quoted.some(list => list.every(word => has(words(look.name), word))))
+    const found = full.length ? full : short
+    return found.length === 1 ? found[0] : null
+  }
   async function clientHint(project) {
-    const about = plain(project.title + ' ' + (project.brief ?? ''))
-    const found = (await readShelf(mediaRoot)).filter(({ look }) => (' ' + about + ' ').includes(' ' + plain(look.name) + ' '))
-    if (found.length !== 1) return ['Стиль клиента не поставлен: выбери в styles.']
-    return ['Поставь стиль клиента: в плане "style": "' + found[0].look.name + '".', ...aboutClient(found[0])]
+    const shelf = await readShelf(mediaRoot)
+    const client = clientIn(shelf, project)
+    if (client) return ['Поставь стиль клиента: в плане "style": "' + client.look.name + '".', ...aboutClient(client)]
+    return ['Стиль клиента не поставлен: выбери в styles.' +
+      (shelf.length ? ' Клиенты на полке: ' + shelf.slice(0, 40).map(({ look }) => '«' + look.name + '»').join(', ') + '. Если ролик для одного из них — бери его стиль, а не готовый.' : '')]
   }
   // Фразы с номерами сразу в задании: план ролика пишется по ним.
   async function speechLines(card) {
@@ -378,7 +399,13 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       throw new CommandError(error.message)
     }
     const { style: saved, isNew, skipped } = await saveToShelf(await media(), { name, look: card.look, graphics })
-    await writeObject(draftDir, 'studio-revision.json', { ...card, look: saved.look })
+    const next = { ...card, look: saved.look }
+    await writeObject(draftDir, 'studio-revision.json', next)
+    // У нового клиента стиль сохраняют уже после сборки: этот ролик и есть первый образец.
+    if (await readObject(join(draftDir, '.studio'), 'builds.json', true).catch(() => null)) {
+      const project = (await call('state').catch(() => null))?.projects?.find(item => item.id === projectId)
+      await rememberReel(next, project?.title ?? 'Ролик').catch(() => {})
+    }
     return (isNew ? 'Стиль клиента создан' : 'Стиль клиента обновлён') + ': «' + saved.look.name + '», своей графики ' + saved.graphics.length +
       '. Папка: ' + shelfFolder + '.' + (skipped ? ' Графика с фото не сохранена: ' + skipped + '.' : '')
   }
@@ -479,7 +506,12 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     let result
     try {
       const shelf = await readShelf(mediaRoot)
-      const name = typeof plan.style === 'string' ? plan.style.trim().replace(/^[«"]|[»"]$/g, '') : ''
+      let name = typeof plan.style === 'string' ? plan.style.trim().replace(/^[«"]|[»"]$/g, '') : ''
+      if (!name && !before && !findOnShelf(shelf, card.look?.name ?? '')) {
+        // Стиль не назвали, а клиент в задании известен — ролик его цветов, а не готового стиля.
+        const project = shelf.length ? (await call('state').catch(() => null))?.projects?.find(item => item.id === projectId) : null
+        name = (project && clientIn(shelf, project)?.look.name) ?? ''
+      }
       const older = ['vox', 'demo'].includes(name.toLowerCase()) ? name.toLowerCase() : null
       const look = older ? undefined : plannedLook(plan, name, card, shelf)
       const own = look && findOnShelf(shelf, look.name)?.graphics

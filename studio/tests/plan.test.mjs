@@ -158,6 +158,36 @@ test('a weak drawing comes back once, the second time the author decides', async
   } finally { await s.done() }
 })
 
+test('the second reel finds the client by a declined name and takes the first reel as an example', async () => {
+  const first = await studio('Новый клиент: рилс для кофейни «Зерно»')
+  const other = '00000000-0000-4000-8000-0000000000b2'
+  try {
+    await first.write('studio-plan.json', { keep: [1, 2], style: 'soft', look: { colors: { accent: '#E07A3F' } }, show: [{ phrase: 2, word: 'в три раза', graphic: 'count', value: 3 }] })
+    await first.run('montage')
+    await first.run('build')
+    await first.run('style-save', 'Кофейня', 'Зерно') // после сборки, как это делает нейросеть
+    for (const brief of ['Ещё один рилс для кофейни «Зерно», до 14 секунд.', 'Рилс для «Зерна» про десерт']) {
+      const second = await studio(brief, other, first.media)
+      const told = await second.run('brief')
+      assert.match(told, /Поставь стиль клиента: в плане "style": "Кофейня Зерно"/)
+      assert.match(told, /Прошлый ролик «Осенний ролик»[\s\S]*"graphic":"count"/)
+      await second.write('studio-plan.json', { keep: [2] })
+      await second.run('montage')
+      assert.deepEqual([(await second.draft()).look.name, (await second.draft()).look.colors.accent], ['Кофейня Зерно', '#E07A3F'])
+      await second.done()
+    }
+    // Чужая кофейня стиль «Зерна» не получает, но нейросеть видит, кто уже есть.
+    for (const brief of ['Рилс для кофейни «Угол»', 'Кофейня у дома открылась', 'Рилс для «Зерно и мёд»']) {
+      const stranger = await studio(brief, other, first.media)
+      assert.match(await stranger.run('brief'), /не поставлен[\s\S]*Клиенты на полке: «Кофейня Зерно»/)
+      await stranger.write('studio-plan.json', { keep: [2] })
+      await stranger.run('montage')
+      assert.notEqual((await stranger.draft()).look.name, 'Кофейня Зерно')
+      await stranger.done()
+    }
+  } finally { await first.done() }
+})
+
 test('a dark brand colour never becomes the text over video', async () => {
   const s = await studio()
   try {
