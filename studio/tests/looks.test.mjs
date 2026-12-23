@@ -237,3 +237,11 @@ test('the site applies a style, a format and a graphic as a new version', async 
   assert.equal((await apply({ look: looks[1].look, format: '9:16' })).status, 400)
   assert.equal((await apply({ look: { ...looks[1].look, plate: 'glass' } })).status, 400)
 })
+
+test('beside a person a label must leave room for the caption plate', () => {
+  const label = y => sketchValue({ place: 'beside', background: 'paper', elements: [{ kind: 'text', text: 'Кофе', x: 70, y, w: 28, size: 6.5, font: 'body', plate: 'auto' }] })
+  const boxed = looks.find(item => item.look.captions.back === 'box').look
+  const said = y => sketchWarnings(label(y), { durationMs: 4000, vertical: true, look: boxed }).join('; ')
+  assert.match(said(39), /стоит на месте субтитров/) // так «Кофе» ушло под субтитр в пробе 2026-12-23
+  assert.doesNotMatch(said(35), /субтитров/)
+})

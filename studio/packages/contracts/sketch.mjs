@@ -237,7 +237,9 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
   const found = []
   const beside = sketch.place === 'beside'
   const half = beside ? sketch.half ?? 50 : 0
-  const [top, bottom] = captionBand(vertical, half)
+  const [bandTop, bottom] = captionBand(vertical, half)
+  // У субтитра на плашке есть поля: рядом с человеком двухстрочный выступает над своей полосой примерно на процент.
+  const top = beside && vertical && look?.captions?.back === 'box' ? bandTop - 1 : bandTop
   if (sketch.background === 'shade') captions = false // на это время субтитр прячется
   // Половина экрана под графику: сверху в вертикальном кадре, слева в широком. Остальное занимает человек.
   const [edgeX, edgeY] = beside ? vertical ? [100, half] : [half, 100] : [100, 100]

@@ -83,7 +83,8 @@ function cup(x, y, size, labelX, labelW) {
 
 export function drawingText(vertical = true) {
   const [top, bottom] = captionBand(vertical)
-  const [nearTop, nearBottom] = captionBand(vertical, 50)
+  const [nearBand, nearBottom] = captionBand(vertical, 50)
+  const nearTop = nearBand - (vertical ? 1 : 0) // запас на плашку субтитра, как в sketchWarnings
   return ['Рисунок — вставка presetId "sketch" с полем sketch: {"name","background","place","elements":[…]}. До 40 элементов.',
     'place: beside — графика на половине экрана, человек виден рядом. Бери её почти всегда. Рисуй ' + (vertical ? 'в верхней половине: x 8–90, y 12–41' : 'в левой половине: x 4–46, y 10–90') + '.',
     'place: full — весь экран без человека, одна такая вставка на ролик. background: paper, ink, accent, accent2; none — поверх видео, dim — видео темнее (им place не нужен); shade — видео темнеет только под надписями, субтитр прячется.',
