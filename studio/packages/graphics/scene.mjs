@@ -347,7 +347,9 @@ export function createScene(h) {
       { WebkitTextStroke: outline + 'px #000', paintOrder: 'stroke fill', textShadow: `0 ${size * 0.07}px ${size * 0.12}px rgba(0,0,0,.5)` } :
       { textShadow: `0 ${size * 0.03}px ${size * 0.05}px rgba(0,0,0,.55), 0 0 ${size * 0.28}px rgba(0,0,0,.6)` }
     const list = words?.length ? words : text.split(/\s+/).map(word => ({ text: word }))
-    return h('div', { style: { position: 'absolute', left: beside && !vertical ? half + '%' : 0, right: 0, top: (top + bottom) / 2 - (beside && vertical ? (1 - share) * half : 0) + '%', transform: 'translateY(-50%)', display: 'flex', ...(beside && vertical && look.align === 'left' ? { justifyContent: 'flex-start', paddingLeft: '8%' } : { justifyContent: 'center' }) } },
+    return h('div', { style: { position: 'absolute', left: beside && !vertical ? half + '%' : 0, right: 0,
+      // В широком кадре строки растут вверх от нижнего края: вторая строка не должна доставать до подбородка.
+      ...(vertical ? { top: (top + bottom) / 2 - (beside ? (1 - share) * half : 0) + '%', transform: 'translateY(-50%)' } : { bottom: (look.frame === 'cinema' ? 11.5 : 100 - bottom) + '%' }), display: 'flex', ...(beside && vertical && look.align === 'left' ? { justifyContent: 'flex-start', paddingLeft: '8%' } : { justifyContent: 'center' }) } },
       h('div', { style: { maxWidth, boxSizing: 'border-box', textAlign: beside && vertical && look.align === 'left' ? 'left' : 'center', textWrap: 'balance', fontFamily: family(font, look), fontSize: size, fontWeight: captions.weight, lineHeight: captions.active === 'box' ? 1.42 : 1.18, color,
         textTransform: upper ? 'uppercase' : 'none', fontVariantNumeric: 'lining-nums', ...effect, ...enter,
         ...(box ? { backgroundColor: captionBox(look) + 'F0', padding: '0.26em 0.6em 0.32em', borderRadius: look.radius * side / 100 } : {}) } },

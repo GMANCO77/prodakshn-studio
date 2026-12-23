@@ -187,7 +187,7 @@ export function sketchValue(value, asset = () => refuse('Рисунок: кар�
 // Полоса субтитров в процентах высоты: те же места, что в scene.mjs. В 9:16 ниже 75% — кнопки соцсетей.
 // Рядом с человеком (beside) в вертикальном кадре субтитры стоят у нижнего края графики, чтобы не лечь на лицо.
 // half — сколько процентов кадра занимает графика, 0 — графики рядом нет.
-export const captionBand = (vertical, half = 0) => vertical ? half ? [half - 8, half - 1.5] : [63, 74] : [79, 91]
+export const captionBand = (vertical, half = 0) => vertical ? half ? [half - 8, half - 1.5] : [63, 74] : [80, 95.5]
 
 // Примерное место надписи в процентах кадра: ширина букв берётся из шрифта стиля, перенос — по словам, как в scene.mjs.
 function textSpot(item, vertical, look) {
