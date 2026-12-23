@@ -111,7 +111,7 @@ async function handle(req, res, path) {
     const lastSeen = new Date().toISOString()
     const workers = [{ id: uid(801), name: 'Mac редактора', lastSeen, engineReleaseId: engine, canExport: true },
       { id: uid(802), name: 'Windows автора', lastSeen, engineReleaseId: engine, canExport: false }]
-    return send(res, { ...state, workers, diagnosticsEnabled: true, projectPurgeEnabled: true })
+    return send(res, { ...state, workers, diagnosticsEnabled: true, usageEnabled: true, projectPurgeEnabled: true })
   }
   if (path === 'diagnostics/events' && method === 'POST') {
     const { events } = await readBody(req)
@@ -127,6 +127,12 @@ async function handle(req, res, path) {
     const { projectId, limit } = await readBody(req)
     const events = [...diagnosticEvents.values()].reverse().filter(event => !projectId || event.project_id === projectId)
     return send(res, { events: events.slice(0, limit ?? 100) })
+  }
+  if (path === 'usage') {
+    const totals = [[6, 9.1], [5, 9.15], [4, 9.75], [2, 10.1], [1, 11.0], [0, 11.36]]
+    const spending = totals.map(([days, total]) => ({ at: new Date(Date.now() - days * 864e5 - 6e4).toISOString(), total }))
+    return send(res, { money: { left: 13.64, spent: 11.36 }, databaseBytes: 28487541, fileBytes: 56561953, files: 23, connections: 11,
+      maxConnections: 60, spending, limits: { databaseBytes: 500 * 1024 ** 2, fileBytes: 1024 ** 3 } })
   }
   if (path === 'styles/library') return send(res, styleLibrary)
   const applyRoute = /^projects\/([^/]+)\/presets\/apply$/.exec(path)

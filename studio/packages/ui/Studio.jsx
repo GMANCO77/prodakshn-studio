@@ -12,6 +12,7 @@ import { ProjectView } from './ProjectView.jsx'
 import { ReviewPanel } from './ReviewPanel.jsx'
 import { TopBar } from './TopBar.jsx'
 import { DiagnosticCenter } from './DiagnosticCenter.jsx'
+import { DiagnosticsPage, Usage } from './Usage.jsx'
 import { AboutStudio } from './AboutStudio.jsx'
 import { Workshop } from './Workshop.jsx'
 import { buildHeader, diagnosticBuildId, StudioTransportError, traceHeader } from '../observability/request.mjs'
@@ -20,6 +21,7 @@ import { diagnosticTraceId } from '../contracts/diagnostic-event.mjs'
 import { listenForClicks, play } from './sounds.mjs'
 import { sessionRequests } from './session-request.mjs'
 const bridge = globalThis.studioDesktop
+const noUsage = { value: null, at: null, error: '', busy: false }
 const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [], sources: [] }
 
 // «Выйти» без связи: cookie скриптам не видна, поэтому помним, что её надо стереть, и до этого не входим по ней.
@@ -55,6 +57,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   const [sync, setSync] = useState('loading')
   const [stagedId, setStagedId] = useState(null) // the reel on the stage of the home page
   const [pickSource, setPickSource] = useState(null) // a project just made from a task: ask for its video
+  const [usage, setUsage] = useState(noUsage)
   const taskOperation = useRef(null)
   const knownArtifacts = useRef(null)
   const stateGeneration = useRef(0)
@@ -87,6 +90,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       knownArtifacts.current = null
       setStagedId(null)
       setPickSource(null)
+      setUsage(noUsage)
     }
   }
 
@@ -197,7 +201,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   }, [Boolean(session), origin])
 
   // Routes: '' or '#/' — all projects; '#/<id>[/<rev>]' — project; '#/trash'; '#/presets[/<id>[/<rev>]]'.
-  const sections = bridge?.workshop ? ['trash', 'presets', 'diagnostics', 'workshop'] : ['trash', 'presets', 'diagnostics']
+  const sections = bridge?.workshop ? ['trash', 'presets', 'usage', 'diagnostics', 'workshop'] : ['trash', 'presets', 'usage', 'diagnostics']
   const route = sections.includes(path[0]) ? path[0] : path[0] ? 'project' : 'home'
   const showingCatalog = route === 'presets'
   const trash = data.trash ?? []
@@ -280,7 +284,22 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     return () => clearTimeout(timer)
   }, [message])
 
-  const pageTitle = project?.title ?? { presets: 'Стили и приёмы', trash: 'Корзина', diagnostics: 'Диагностика', workshop: 'Мастерская стилей' }[view]
+  // Vercel gives only «всего потрачено», so the server remembers it: an open studio asks once an hour and on this screen.
+  async function readUsage() {
+    setUsage(current => ({ ...current, busy: true }))
+    try {
+      const value = await http('usage')
+      setUsage({ value, at: new Date(), error: '', busy: false })
+    } catch (failure) { setUsage(current => current.busy ? { ...current, error: failure.message, busy: false } : current) }
+  }
+  useEffect(() => {
+    if (!session || !data.usageEnabled) return
+    readUsage()
+    const timer = setInterval(readUsage, 60 * 60 * 1000)
+    return () => clearInterval(timer)
+  }, [Boolean(session), data.usageEnabled, view === 'usage'])
+
+  const pageTitle = project?.title ?? { presets: 'Стили и приёмы', trash: 'Корзина', usage: 'Расходы и место', diagnostics: 'Диагностика', workshop: 'Мастерская стилей' }[view]
   useEffect(() => { document.title = (session && pageTitle ? pageTitle + ' · ' : '') + 'Продакшн Студио' }, [Boolean(session), pageTitle])
 
   function select(projectId, rev) { location.hash = projectHref(projectId, rev) }
@@ -585,7 +604,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   </div>
 
   return <div className="app-shell">
-    <TopBar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync} bridge={bridge} appInfo={appInfo}
+    <TopBar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync} money={usage.value?.money} bridge={bridge} appInfo={appInfo}
       onSettings={() => setConfiguration(true)} onSignOut={signOut} />
     <main>
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
@@ -593,10 +612,12 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
         view === 'workshop' ? <Workshop bridge={bridge.workshop} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
-      </section> : view === 'diagnostics' && data.diagnosticsEnabled ?
-        <DiagnosticCenter projects={data.projects} trash={trash} workers={data.workers} request={http}
+      </section> : view === 'usage' && data.usageEnabled ?
+        <DiagnosticsPage tab="usage" usageEnabled><Usage usage={usage} onReload={readUsage} /></DiagnosticsPage> :
+        ['usage', 'diagnostics'].includes(view) && data.diagnosticsEnabled ?
+        <DiagnosticsPage tab="diagnostics" usageEnabled={data.usageEnabled}><DiagnosticCenter projects={data.projects} trash={trash} workers={data.workers} request={http}
           appInfo={appInfo} webBuild={bridge ? undefined : webBuild} apiBuild={data.apiBuild} expectedEngineRelease={data.expectedEngineRelease}
-          localSnapshot={bridge?.diagnosticSnapshot ?? diagnostics?.snapshot} localComponent={bridge ? 'desktop' : 'web'} /> :
+          localSnapshot={bridge?.diagnosticSnapshot ?? diagnostics?.snapshot} localComponent={bridge ? 'desktop' : 'web'} /></DiagnosticsPage> :
         view === 'trash' ? <section className="page trash-view">
         <h1>Корзина</h1>
         {trash.length === 0 ? <p>Корзина пуста. Удалённые проекты попадают сюда, и их можно восстановить.</p> :

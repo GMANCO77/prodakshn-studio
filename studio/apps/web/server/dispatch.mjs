@@ -4,6 +4,7 @@ import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { findGraphic } from '../../../packages/contracts/graphics.mjs'
 import { sketchPreset } from '../../../packages/contracts/sketch.mjs'
 import { styleLibrary } from './style-library.mjs'
+import { planLimits } from './gateway.mjs'
 import { sourceAsset, sourceResults } from '../../../packages/contracts/source-media.mjs'
 import { diagnosticBatch } from './diagnostic-batch.mjs'
 import { diagnosticTraceId } from '../../../packages/contracts/diagnostic-event.mjs'
@@ -238,10 +239,14 @@ export async function dispatch(request, store, env = process.env, correlate = ()
     const styleEngine = engine(env.STUDIO_STYLE_LIBRARY_ENGINE_RELEASE)
     if (path === 'state' && request.method === 'GET') {
       const state = await store.rpc('studio_state', { actor })
-      return json({ ...state, sharedDraftEnabled: true, diagnosticsEnabled: true, projectPurgeEnabled: true,
+      return json({ ...state, sharedDraftEnabled: true, diagnosticsEnabled: true, projectPurgeEnabled: true, usageEnabled: true,
         presetsEnabled: Boolean(styleEngine ?? presetEngine), stylesEnabled: Boolean(styleEngine),
         expectedEngineRelease: styleEngine ?? presetEngine,
         sourceChecksEnabled: Array.isArray(state?.sources) })
+    }
+    if (path === 'usage' && request.method === 'GET') {
+      const money = await store.credits() // null: Vercel не ответил, остальное всё равно покажем
+      return json({ ...await store.rpc('studio_usage', { actor, spent: money?.spent ?? null }), money, limits: planLimits })
     }
     if (path === 'projects' && request.method === 'POST') {
       const data = await bodyOf(request)

@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Brand, catalogHref, icon, icons, onlineWorkers } from './parts.jsx'
+import { dollars } from './model.mjs'
 import { AboutStudio } from './AboutStudio.jsx'
 import { LocalBuilder } from './LocalBuilder.jsx'
 import { soundOn, switchSound } from './sounds.mjs'
 
 const labOrigin = 'https://library.example.invalid'
 
-// current: { view: 'home' | 'project' | 'trash' | 'presets' | 'diagnostics' | 'workshop', projectId, revisionId }
+// current: { view: 'home' | 'project' | 'trash' | 'presets' | 'usage' | 'diagnostics' | 'workshop', projectId, revisionId }
 // Everyday sections stand in the bar; rare ones and the account wait behind the name.
-export function TopBar({ data, current, sync, onSettings, onSignOut, bridge, appInfo }) {
+export function TopBar({ data, current, sync, money, onSettings, onSignOut, bridge, appInfo }) {
   const [sound, setSound] = useState(soundOn)
   const trashCount = (data.trash ?? []).length
   const name = data.displayName ?? 'Студия'
@@ -34,6 +35,7 @@ export function TopBar({ data, current, sync, onSettings, onSignOut, bridge, app
         <span className="identity-name">{name}</span></>}>
         <nav aria-label="Ещё" className="menu-links">
           {link('trash', '#/trash', 'Корзина', trashCount > 0 && <span className="menu-count">{trashCount}</span>)}
+          {data.usageEnabled && link('usage', '#/usage', 'Расходы и место', money && <span className="menu-count">{dollars(money.left)}</span>)}
           {data.diagnosticsEnabled && link('diagnostics', '#/diagnostics', 'Диагностика')}
           <a target="_blank" rel="noreferrer" href={labOrigin}>Библиотека Production Lab</a>
         </nav>

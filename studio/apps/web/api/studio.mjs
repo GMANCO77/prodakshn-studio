@@ -1,9 +1,11 @@
 import { dispatch } from '../server/dispatch.mjs'
 import { supabase } from '../server/supabase.mjs'
+import { gatewayCredits } from '../server/gateway.mjs'
 import { withApiDiagnostics } from '../server/diagnostics.mjs'
 
 const handle = withApiDiagnostics((request, observe, correlate) =>
-  dispatch(request, supabase(process.env, fetch, observe), process.env, correlate))
+  dispatch(request, { ...supabase(process.env, fetch, observe), credits: () => gatewayCredits(request, process.env, fetch, observe) },
+    process.env, correlate))
 
 export default {
   async fetch(request) {

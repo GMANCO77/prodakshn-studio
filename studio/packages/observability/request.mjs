@@ -13,13 +13,13 @@ const fixedRoutes = new Map(Object.entries({
   projects: 'project.create', 'trash/preview-cleanup': 'trash.cleanup',
   'diagnostics/recent': 'diagnostics.read', 'diagnostics/events': 'diagnostics.write',
   'worker/diagnostics/events': 'worker.diagnostics', 'worker/jobs/claim': 'worker.claim',
-  'worker/jobs/source-report': 'worker.source_report', 'styles/library': 'styles.library'
+  'worker/jobs/source-report': 'worker.source_report', 'styles/library': 'styles.library', usage: 'studio.usage'
 }))
 const routes = new Set([...fixedRoutes.values(), 'unknown', 'artifact.play', 'revision.read',
   'revision.render', 'revision.comments', 'worker.heartbeat', 'worker.upload', 'worker.complete', 'worker.fail',
   'project.rename', 'project.trash', 'project.restore', 'project.purge', 'project.source', 'project.brief',
   'project.draft', 'project.revisions', 'project.presets.apply'])
-const dependencies = new Set(['supabase.auth', 'supabase.membership', 'supabase.worker', 'supabase.rpc', 'supabase.storage', 'supabase.other'])
+const dependencies = new Set(['supabase.auth', 'supabase.membership', 'supabase.worker', 'supabase.rpc', 'supabase.storage', 'supabase.other', 'vercel.ai_gateway'])
 const networkCodes = new Map(Object.entries({
   ENOTFOUND: 'dns', EAI_AGAIN: 'dns', EAI_FAIL: 'dns',
   ECONNREFUSED: 'connection_refused', ECONNRESET: 'connection_reset',

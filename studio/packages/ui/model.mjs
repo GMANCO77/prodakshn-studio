@@ -157,6 +157,51 @@ export function taskTitle(text, limit = 60) {
   return short.replace(/[\s,.…;:–—-]+$/, '') || 'Новый ролик'
 }
 
+const comma = (value, digits) => value.toLocaleString('ru', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+export const dollars = value => value > 0 && value < 0.01 ? 'меньше 0,01 $' : comma(value, 2) + '\u00a0$'
+export function bytes(value) {
+  const mega = value / 1024 ** 2
+  return mega >= 1000 ? comma(mega / 1024, Math.round(mega / 102.4) % 10 ? 1 : 0) + '\u00a0ГБ' : comma(mega, mega < 10 && mega % 1 ? 1 : 0) + '\u00a0МБ'
+}
+
+// Плитки «Расходы и место». Цвет у каждой свой и не меняется; когда пора что-то делать, об этом говорит warning.
+export function usageTiles({ money, databaseBytes, fileBytes, files, connections, maxConnections, limits }) {
+  const share = (part, whole) => whole > 0 ? Math.min(1, Math.max(0, part / whole)) : 0
+  const fits = files > 0 && fileBytes > 0 ? Math.floor((limits.fileBytes - fileBytes) / (fileBytes / files)) : 0
+  const database = share(databaseBytes, limits.databaseBytes)
+  const storage = share(fileBytes, limits.fileBytes)
+  const links = share(connections, maxConnections)
+  return [
+    money ? { key: 'money', name: 'Деньги', value: dollars(money.left), share: share(money.left, money.left + money.spent),
+      about: 'осталось на нейросеть, потрачено за всё время ' + dollars(money.spent),
+      warning: money.left < 3 ? 'Скоро закончатся. Пополни баланс в Vercel, раздел AI Gateway.' : null } :
+      { key: 'money', name: 'Деньги', value: '—', share: 0, about: 'Vercel сейчас не отвечает, попробуй обновить позже', warning: null },
+    { key: 'database', name: 'База', value: bytes(databaseBytes), share: database, about: 'занято из ' + bytes(limits.databaseBytes),
+      warning: database >= 0.8 ? 'Место кончается. Покажи этот экран нейросети: она предложит, что убрать.' : null },
+    { key: 'files', name: 'Файлы', value: bytes(fileBytes), share: storage,
+      about: 'занято из ' + bytes(limits.fileBytes) + (fits > 0 ? ', влезет ещё около ' + fits + ' превью' : ''),
+      warning: storage >= 0.8 ? 'Место кончается. Сотри превью удалённых проектов.' : null },
+    { key: 'links', name: 'Подключения', value: connections + ' из ' + maxConnections, share: links, about: 'к базе прямо сейчас',
+      warning: links >= 0.8 ? 'Почти предел: студия может отвечать с задержкой.' : null }
+  ]
+}
+
+// Расход по дням из чисел «всего потрачено»: рост относится к дню, когда его увидели. null — до начала наблюдений.
+export function spendingDays(points, days, now = new Date()) {
+  const start = value => { const date = new Date(value); date.setHours(0, 0, 0, 0); return date }
+  const spent = new Map()
+  points.forEach((point, index) => {
+    const key = start(point.at).getTime()
+    spent.set(key, (spent.get(key) ?? 0) + (index ? Math.max(0, point.total - points[index - 1].total) : 0))
+  })
+  return Array.from({ length: days }, (_, index) => {
+    const date = start(now)
+    date.setDate(date.getDate() - (days - 1 - index))
+    const known = points.length > 0 && date >= start(points[0].at)
+    return { date, spent: known ? spent.get(date.getTime()) ?? 0 : null }
+  })
+}
+
 // Что собралось с прошлого обновления. known — id готовых файлов, null — первая загрузка: о старом не сообщаем.
 export function freshArtifacts(known, data) {
   if (!known) return []
