@@ -35,6 +35,9 @@ test('every ready style is valid, readable and has its font files next to the en
 test('every ready graphic fits every style and both orientations without covering subtitles', () => {
   for (const { id: name, look } of looks) for (const item of graphics) for (const vertical of [true, false]) for (const place of ['beside', 'full']) {
     const placed = item.fields.some(field => field.key === 'place')
+    // Необязательные поля заняты тоже: источник, «сколько было», автор.
+    const extra = Object.fromEntries(item.fields.filter(field => ['source', 'from'].includes(field.key)).map(field => [field.key, field.key === 'source' ? 'опрос агентства, 2026' : field.type === 'number' ? 400000 : 'Январь']))
+    assert.deepEqual(sketchWarnings(graphicSketch(item, vertical, look, { ...item.example, ...extra, ...(placed ? { place } : {}) }), { durationMs: Math.max(3600, item.durationMs), vertical, look, captions: !hidesCaptions(item.id) }), [], [name, item.id, vertical, place, 'все поля'].join(' '))
     const sketch = graphicSketch(item, vertical, look, { ...item.example, ...(placed ? { place } : {}) })
     if (placed) assert.equal(besideOf(sketch), place === 'beside')
     assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical, look, captions: !hidesCaptions(item.id) }), [], [name, item.id, vertical, place].join(' '))

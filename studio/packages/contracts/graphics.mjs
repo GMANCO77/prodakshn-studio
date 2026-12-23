@@ -79,11 +79,13 @@ export const graphics = [
     { value: 1200000, suffix: '₽', caption: 'переплата за десять лет' },
     (p, { vertical, left, strong }) => {
       const was = p.from !== undefined
-      const s = stage(p, vertical, was ? 50 : vertical ? 38 : 44, 'cut')
+      const s = stage(p, vertical, was ? 50 : vertical ? p.source ? 45 : 40 : 44, 'cut')
       const sign = { ...(p.prefix ? { prefix: p.prefix } : {}), ...(p.suffix ? { suffix: unit(p.suffix) } : {}) }
       const about = (share, at) => p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? share - 0.14 : share), valign: 'bottom', w: s.w, h: s.tall(was ? 0.15 : 0.3), ...left, size: 6, font: 'body', weight: 700, at, enter: 'fade' }] : []
+      // Число занимает всё, что осталось от подписи и источника, но не лезет на них.
+      const free = s.h * (vertical ? 1.778 : 1) * (1 - (p.caption ? 0.33 : 0) - (p.source ? 0.16 : 0)) / 1.12
       if (!was) return s.ground('paper', [
-        { kind: 'number', value: p.value, ...sign, x: s.cx, y: s.y0, valign: 'top', w: s.w, ...left, size: 30, at: 60, enter: 'rise', sound: 'thud' },
+        { kind: 'number', value: p.value, ...sign, x: s.cx, y: s.y0, valign: 'top', w: s.w, ...left, size: Math.min(30, free), at: 60, enter: 'rise', sound: 'thud' },
         ...about(1, 420), ...origin(p, s, left, 760)
       ])
       // Длина полос — настоящее отношение чисел.
@@ -102,7 +104,7 @@ export const graphics = [
     { value: 73, caption: 'покупателей не читают договор' },
     (p, { vertical, left, strong }) => {
       if (p.value < 0 || p.value > 100) refuse('Доля людей: процент от 0 до 100.')
-      const s = stage(p, vertical, vertical ? 45 : 50)
+      const s = stage(p, vertical)
       const count = Math.round(p.value / 10)
       const columns = vertical || !s.beside ? 10 : 5
       const step = s.w / columns
@@ -111,8 +113,8 @@ export const graphics = [
       return s.ground('paper', [
         ...Array.from({ length: 10 }, (_, index) => ({ kind: 'path', d: person, x: s.x0 + step * (index % columns + 0.5), y: s.at(rows > 1 ? 0.1 + 0.22 * Math.floor(index / columns) : 0.14), size,
           fill: index < count ? strong : 'ink', opacity: index < count ? 1 : 0.16, at: index < count ? 260 + index * 60 : 80, enter: index < count ? 'rise' : 'fade', ...(index === 0 ? { sound: 'swish' } : {}) })),
-        { kind: 'number', value: p.value, suffix: '%', x: s.cx, y: s.at(rows > 1 ? 0.62 : 0.54), w: s.w, ...left, size: vertical ? 19 : 18, at: 300 + count * 60, enter: 'rise' },
-        ...(p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? 0.88 : 1), valign: 'bottom', w: s.w, h: s.tall(0.2), ...left, size: 6, font: 'body', weight: 700, at: 620 + count * 60, enter: 'fade' }] : []),
+        { kind: 'number', value: p.value, suffix: '%', x: s.cx, y: s.at(rows > 1 ? p.source ? 0.54 : 0.6 : p.source ? 0.44 : 0.5), w: s.w, ...left, size: vertical ? p.source ? 14 : 19 : 16, at: 300 + count * 60, enter: 'rise' },
+        ...(p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? 0.85 : 1), valign: 'bottom', w: s.w, h: s.tall(p.source ? 0.18 : 0.2), ...left, size: 6, font: 'body', weight: 700, at: 620 + count * 60, enter: 'fade' }] : []),
         ...origin(p, s, left, 1000)
       ])
     }),
@@ -154,7 +156,7 @@ export const graphics = [
     [lines('items', 'Шаги, каждый с новой строки', 2, 5, 40), place],
     { items: ['Заявка', 'Замер', 'Договор', 'Ремонт'] },
     (p, { vertical, durationMs, left, scale, strong }) => {
-      const s = stage(p, vertical, vertical ? 42 : 46, 'cut')
+      const s = stage(p, vertical, 46, 'cut')
       const count = p.items.length
       const step = (durationMs - 300) / count
       const xs = spread(count, s.x0 + 2, s.x1 - 2)
@@ -165,7 +167,7 @@ export const graphics = [
         ...xs.map((x, index) => ({ kind: 'circle', x, y, size: 3.6, fill: strong, at: Math.round(120 + step * index), enter: 'fade', ...(index ? { sound: 'tick' } : {}) })),
         ...p.items.flatMap((item, index) => {
           const time = { at: Math.round(140 + step * index), ...(index < count - 1 ? { out: Math.round(140 + step * (index + 1) - 180) } : {}) }
-          return [{ kind: 'text', text: 'Шаг ' + (index + 1), x: s.cx, y: s.at(0.24), valign: 'top', w: s.w, h: s.tall(0.13), ...left, size: 4.8, font: 'body', weight: 500, opacity: 0.75, enter: 'fade', ...time },
+          return [{ kind: 'text', text: 'Шаг ' + (index + 1), x: s.cx, y: s.at(0.2), valign: 'top', w: s.w, h: s.tall(0.18), ...left, size: 5, font: 'body', weight: 500, opacity: 0.75, enter: 'fade', ...time },
             { kind: 'text', text: item, x: s.cx, y: s.at(0.42), valign: 'top', w: s.w, h: s.tall(0.58), ...left, size: scale(18), ...time }]
         })
       ])
@@ -269,9 +271,14 @@ export function graphicParameters(item, value) {
 export function sketchOf(insert, vertical, look) {
   if (insert.sketch) return insert.sketch
   const item = findGraphic(insert.presetId)
-  return item ? item.build(insert.parameters, layout(vertical, insert.endMs - insert.startMs, look)) : null
+  return item ? legible(item.build(insert.parameters, layout(vertical, insert.endMs - insert.startMs, look)), look) : null
 }
 
 // Готовая графика как заготовка своего рисунка: нейросеть берёт её и меняет под клиента.
+// Мелкий рукописный текст не читается: такие строки и подписи ставим крупнее, место по высоте у них уже задано.
+const legible = (sketch, look) => {
+  const small = fonts[look?.fonts.body ?? 'golos'].small ?? 1
+  return small === 1 ? sketch : { ...sketch, elements: sketch.elements.map(item => (item.font === 'body' || item.kind === 'bars') && item.size < 7 ? { ...item, size: Math.min(8, item.size * small) } : item) }
+}
 export const graphicSketch = (item, vertical, look, parameters = item.example) =>
-  sketchValue(item.build(parameters, layout(vertical, item.durationMs, look)))
+  sketchValue(legible(item.build(parameters, layout(vertical, item.durationMs, look)), look))

@@ -14,7 +14,7 @@ const web = (slug, weight, style = 'normal') => Object.entries(range).map(([subs
 
 // glyph — ширина буквы в долях кегля, строчной и заглавной (замер на русских словах): по ней текст ужимается,
 // чтобы самое длинное слово не вылезло за край и не разорвалось. space — ширина пробела: у моноширинного она как у буквы,
-// и запаса в glyph там нет.
+// и запаса в glyph там нет. small — во сколько раз крупнее ставить мелкий текст: у рукописного строчные совсем низкие.
 export const spaceOf = font => fonts[font].space ?? 0.26
 // Предлог не висит в конце строки: «у дома», а не «у / дома». Слова делим только по обычному пробелу.
 export const tidy = text => String(text).replace(/(^|[\s«(])(\p{L}{1,2}) (?=\S)/gu, '$1$2\u00a0')
@@ -37,7 +37,7 @@ export const fonts = {
     files: [...web('spectral', 400), ...web('spectral', 400, 'italic'), ...web('spectral', 700)] },
   martian: { family: 'Martian Mono', title: 'Martian Mono — технический', glyph: [0.7, 0.7], space: 0.7,
     files: [...web('martian-mono', 400), ...web('martian-mono', 700)] },
-  caveat: { family: 'Caveat', title: 'Caveat — от руки', glyph: [0.43, 0.61],
+  caveat: { family: 'Caveat', title: 'Caveat — от руки', glyph: [0.43, 0.61], small: 1.3,
     files: [{ file: 'styles/vox/fonts/Caveat.ttf', weight: '400 700' }] }
 }
 

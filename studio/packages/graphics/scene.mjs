@@ -339,9 +339,9 @@ export function createScene(h) {
     // Правее 86% ниже 40% высоты — кнопки соцсетей, поэтому строка в вертикальном кадре уже.
     const maxWidth = width * (vertical ? beside ? 0.78 : 0.74 : beside ? (94 - half) / 100 : 0.76)
     const [top, bottom] = captionBand(vertical, half)
-    // Рядом с графикой две строки обязаны поместиться в свою полосу.
-    const cap = beside && vertical ? (bottom - top) / 100 * height / 2.42 / side * 100 : 100
-    const size = fitted(text, Math.min(cap, beside ? Math.max(Math.min(captions.size, 4.8), captions.size * 0.8) : captions.size * (vertical ? 1 : 0.92)) * side / 100, maxWidth, font, upper)
+    const size = fittedBox(text, (beside ? Math.max(Math.min(captions.size, 4.8), captions.size * 0.8) : captions.size * (vertical ? 1 : 0.92)) * side / 100,
+      // Рядом с графикой строки обязаны поместиться в свою полосу.
+      maxWidth, beside && vertical ? (bottom - top) / 100 * height : 0, font, upper, 1.21)
     const under = ground ? colorOf(look, ground) : null
     // Плашка цвета самой графики не видна и только сдвигает строку от общего края.
     const box = captions.back === 'box' && captionBox(look).toLowerCase() !== under?.toLowerCase()
