@@ -3,7 +3,7 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { catalogText, drawingText, explainRevision, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchPreset, sketchValue, sketchWarnings,
+import { catalogText, darkOnVideo, drawingText, explainRevision, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchPreset, sketchValue, sketchWarnings,
   StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
@@ -445,7 +445,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     for (const [key, value] of Object.entries(plan.look)) {
       look[key] = value && typeof value === 'object' && !Array.isArray(value) ? { ...base[key], ...value } : value
     }
-    return lookValue(look)
+    const value = lookValue(look)
+    return darkOnVideo(value) ? { ...value, colors: { ...value.colors, text: '#FFFFFF' } } : value
   }
 
   // Картинку и музыку в плане называют путём в общей папке: программа сама добавит файл в карту и подставит id.

@@ -204,11 +204,15 @@ export function readableOn(background, colors) {
   return contrast('#FFFFFF', background) >= contrast('#111111', background) ? '#FFFFFF' : '#111111'
 }
 
+// Цвет text лежит на видео и на затемнении. Тёмный фирменный цвет там не виден (проба 2026-12-23: зелёный призыв на чёрном).
+export const darkOnVideo = value => luminance(value.colors.text) < 0.4
+
 // Что в стиле будет плохо читаться. Не запрет: человек мог так захотеть.
 export function lookWarnings(value) {
   const found = []
   if (contrast(value.colors.ink, value.colors.paper) < 4.5) found.push('буквы (ink) плохо видны на фоне графики (paper)')
   if (contrast(value.colors.accent, value.colors.paper) < 1.3) found.push('цвет accent сливается с фоном графики paper: значки и плашки не видны')
+  if (darkOnVideo(value)) found.push('цвет text слишком тёмный: им пишут поверх видео, возьми белый или почти белый')
   const { captions, colors } = value
   // База/знания/ai-tells.md: приёмы, по которым узнают шаблон.
   if (value.fonts.head === 'montserrat') found.push('Montserrat в заголовках — шрифт «как у всех»: возьми spectral, playfair, oswald или golos')

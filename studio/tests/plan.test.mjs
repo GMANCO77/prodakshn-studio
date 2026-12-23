@@ -156,6 +156,16 @@ test('a weak drawing comes back once, the second time the author decides', async
   } finally { await s.done() }
 })
 
+test('a dark brand colour never becomes the text over video', async () => {
+  const s = await studio()
+  try {
+    await s.write('studio-plan.json', { keep: [1, 2], look: { colors: { text: '#1F4D3A', ink: '#1F4D3A' } } })
+    await s.run('montage')
+    const { colors } = (await s.draft()).look
+    assert.deepEqual([colors.text, colors.ink], ['#FFFFFF', '#1F4D3A'])
+  } finally { await s.done() }
+})
+
 test('two versions per task, then the person decides; a request from the person starts over', async () => {
   const s = await studio()
   try {
