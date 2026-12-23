@@ -1,4 +1,4 @@
-import { captionBox, contrast, fonts, readableOn, fitted, fittedBox, tidy } from '../contracts/looks.mjs'
+import { captionBox, contrast, fonts, readableOn, fittedBox, tidy, wordWidth } from '../contracts/looks.mjs'
 import { captionBand, icons } from '../contracts/sketch.mjs'
 import { besideOf, halfOf, onVideo, panelBox, panelShare } from './stage.mjs'
 

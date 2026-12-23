@@ -21,7 +21,7 @@ export const tidy = text => String(text).replace(/(^|[\s«(])(\p{L}{1,2}) (?=\S)
 export const wordsOf = text => tidy(text).split(/[ \n]+/)
 export const slackOf = (font, loose) => fonts[font].space ? 1 : loose
 // Кегль не больше того, при котором самое длинное слово помещается в ширину.
-const wordWidth = (word, font, upper) => word.length * fonts[font].glyph[upper || (word.length > 1 && word === word.toUpperCase() && /\p{L}/u.test(word)) ? 1 : 0]
+export const wordWidth = (word, font, upper) => word.length * fonts[font].glyph[upper || (word.length > 1 && word === word.toUpperCase() && /\p{L}/u.test(word)) ? 1 : 0]
 export const fitted = (text, size, maxWidth, font, upper) =>
   Math.min(size, maxWidth / Math.max(0.1, ...wordsOf(text).map(word => wordWidth(word, font, upper))))
 
