@@ -54,6 +54,11 @@ test('a drawing refuses anything that is not plain data and says where the mista
   assert.match(advice, /элементы 3 и 4 налезают/)
   assert.match(advice, /низко: там кнопки соцсети/)
   assert.match(advice, /рисунок мелкий/)
+  const pale = sketchValue({ background: 'paper', elements: [{ kind: 'path', d: 'M40 40 C34 32 46 28 40 18', x: 50, y: 40, size: 58, stroke: 'ink' },
+    { ...text, y: 32, size: 5, color: 'paper' }] })
+  const hints = sketchWarnings(pale, { durationMs: 2900, vertical: true, look: looks[0].look }).join('; ')
+  assert.match(hints, /контур 1 проходит по тексту элемента 2/)
+  assert.match(hints, /элемент 2 \(text\) бледный/)
   for (const name of Object.keys(icons)) sketchValue({ elements: [{ kind: 'icon', name, x: 5, y: 5, size: 5 }] })
 })
 

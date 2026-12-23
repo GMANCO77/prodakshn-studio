@@ -1,5 +1,5 @@
 import { refuse } from './errors.mjs'
-import { colorTokens, fonts, plates } from './looks.mjs'
+import { colorTokens, contrast, fonts, plates } from './looks.mjs'
 
 // Рисованная вставка: сцена из фигур, линий, текста и картинок с движением. Нейросеть описывает её данными,
 // рисует packages/graphics/scene.mjs. Кода внутри нет, поэтому рисунок не может сломать сборку.
@@ -243,7 +243,33 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
     if (one.spot.top < 3) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') упирается в верх кадра — опусти ниже')
     if (vertical && one.spot.bottom > 83) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') низко: там кнопки соцсети, держи текст выше y 80')
   })
-  const paths = sketch.elements.filter(item => item.kind === 'path').map(item => ({ item, span: pathSpan(item.d) })).filter(({ span }) => span)
+  const paths = sketch.elements.map((item, index) => ({ item, index })).filter(({ item }) => item.kind === 'path')
+    .map(entry => ({ ...entry, span: pathSpan(entry.item.d) })).filter(({ span }) => span)
+  // Линия поверх букв. Залитый контур под надписью бывает задуман, поэтому о нём молчим.
+  const boxOf = ({ item, span: [left, right, top, bottom] }) => {
+    const across = value => item.x + (value - 50) / 100 * item.size * (vertical ? 1 : 0.5625)
+    const down = value => item.y + (value - 50) / 100 * item.size * (vertical ? 0.5625 : 1)
+    return { left: across(left), right: across(right), top: down(top), bottom: down(bottom) }
+  }
+  for (const line of paths.filter(({ item }) => !item.fill && !item.to)) {
+    const [box, { index }] = [boxOf(line), line]
+    for (const { spot, index: other } of texts) {
+      if (Math.min(box.right, spot.right) - Math.max(box.left, spot.left) > 1 && Math.min(box.bottom, spot.bottom) - Math.max(box.top, spot.top) > 0.8) {
+        found.push('контур ' + (index + 1) + ' проходит по тексту элемента ' + (other + 1) + ' — разведи их по y')
+      }
+    }
+  }
+  const paint = value => /^#/.test(value ?? '') ? value : look?.colors[value]
+  if (look && covers(sketch.background)) for (const { item, index, spot } of texts) {
+    const [color, under] = [paint(item.color), paint(sketch.background)]
+    const [x, y] = [(spot.left + spot.right) / 2, (spot.top + spot.bottom) / 2]
+    const onShape = (item.plate && item.plate !== 'none') || paths.some(line => line.item.fill && (box => x > box.left && x < box.right && y > box.top && y < box.bottom)(boxOf(line))) ||
+      sketch.elements.some(other => ['box', 'circle', 'image'].includes(other.kind) &&
+      Math.abs(other.x - x) < (other.w ?? other.size) / 2 && Math.abs(other.y - y) < (other.h ?? other.size * (vertical ? 0.5625 : 1)) / 2)
+    if (color && under && !onShape && contrast(color, under) < (item.size >= 9 ? 2 : 3)) {
+      found.push('элемент ' + (index + 1) + ' (' + item.kind + ') бледный на этом фоне — убери color, тогда цвет подберётся сам, или возьми ink')
+    }
+  }
   if (paths.length > 1) {
     // Контуры одного предмета делят поле, поэтому меряем их вместе.
     const size = Math.max(...paths.map(({ item }) => item.size * (item.to?.scale ?? 1)))
