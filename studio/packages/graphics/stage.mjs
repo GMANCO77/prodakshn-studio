@@ -54,9 +54,10 @@ export function clearOfFace(sketch, faces, vertical, bandTop) {
   const tall = item => item.h ?? item.size * unit * (item.kind === 'number' ? 1.1 : 1.9)
   const top = Math.min(...texts.map(item => item.y - tall(item) / 2))
   const bottom = Math.max(...texts.map(item => item.y + tall(item) / 2))
-  const [head, chin] = [Math.min(...boxes.map(([, y, , h]) => y - h * 0.38)) * 100, Math.max(...boxes.map(([, y, , h]) => y + h * 1.06)) * 100]
+  // Запас — на волосы, уши и живую камеру: на наезде голова крупнее, чем в замере.
+  const [head, chin] = [Math.min(...boxes.map(([, y, , h]) => y - h * 0.46)) * 100, Math.max(...boxes.map(([, y, , h]) => y + h * 1.12)) * 100]
   if (!vertical) {
-    const [left, right] = [Math.min(...boxes.map(([x, , w]) => x - w * 0.16)) * 100, Math.max(...boxes.map(([x, , w]) => x + w * 1.16)) * 100]
+    const [left, right] = [Math.min(...boxes.map(([x, , w]) => x - w * 0.32)) * 100, Math.max(...boxes.map(([x, , w]) => x + w * 1.32)) * 100]
     const [from, room] = left - 5 >= 95 - right ? [4.5, left - 5.5] : [right + 1, 94.5 - right]
     return { ...sketch, elements: sketch.elements.map(item => !written(item) ? item : { ...item, align: 'left', w: Math.min(item.w ?? 86, room), x: from + Math.min(item.w ?? 86, room) / 2 }) }
   }

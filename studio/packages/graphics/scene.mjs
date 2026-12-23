@@ -1,4 +1,4 @@
-import { captionBox, contrast, fonts, readableOn, fittedBox, tidy, wordWidth } from '../contracts/looks.mjs'
+import { captionBox, contrast, fonts, readableOn, fittedBox, spaceOf, tidy, wordWidth } from '../contracts/looks.mjs'
 import { captionBand, icons } from '../contracts/sketch.mjs'
 import { besideOf, halfOf, onVideo, panelBox, panelShare } from './stage.mjs'
 
@@ -52,6 +52,9 @@ function textureStyle(look, side, ink) {
   if (look.texture === 'grain') return { backgroundImage: grainNoise, backgroundSize: `${side * 0.36}px ${side * 0.36}px` }
   return null
 }
+
+// Ширина числа в кеглях: пробелы между разрядами уже цифр.
+const wideAs = (text, font) => [...text].reduce((sum, letter) => sum + (/\s/.test(letter) ? spaceOf(font) : fonts[font].glyph[0] * 0.98), 0)
 
 export function createScene(h) {
   const colorOf = (look, value) => value === 'onaccent' ? readableOn(look.colors.accent, look.colors) :
@@ -158,7 +161,7 @@ export function createScene(h) {
         const say = value => (item.prefix ?? '') + value.toFixed(digits).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0') + (item.suffix ?? '')
         shown = say(from + (item.value - from) * k)
         // Ширина считается по итоговому числу, чтобы кегль не прыгал, пока цифры набегают.
-        item = { ...item, size: Math.min(item.size, maxWidth / side * 100 / (say(item.value).length * fonts[font].glyph[0] * 0.96)) }
+        item = { ...item, size: Math.min(item.size, maxWidth / side * 100 / wideAs(say(item.value), font)) }
       }
       const kind = item.kind === 'number' ? 'none' : !item.plate ? 'none' : item.plate === 'auto' ? look.plate : item.plate === 'accent' ? accentMark(look) : item.plate
       const size = item.kind === 'number' ? px(item.size) : fittedBox(shown, px(item.size), maxWidth * (['none', 'underline', 'marker'].includes(kind) ? 1 : 0.84), item.h ? item.h * height / 100 : 0, font, upper, kind === 'underline' ? 1.24 : head ? 1.08 : 1.2)

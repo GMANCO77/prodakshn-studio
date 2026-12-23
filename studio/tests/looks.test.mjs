@@ -61,6 +61,11 @@ test('the person stays in frame next to graphics', () => {
   const huge = { boxes: [[0.2, 0.2, 0.6, 0.3]] }
   const title = clearOfFace(graphicSketch(graphics[0], true, looks[0].look), huge, true, 73).elements
   assert.ok(title.every(item => item.y - item.h / 2 >= 51.5 && item.y + item.h / 2 <= 73.1), JSON.stringify(title.map(item => [item.y, item.h])))
+  // Широкий кадр: число не касается головы и тогда, когда камера уже наехала (лицо крупнее замера на 16%).
+  const [x, , w] = [0.42, 0.2, 0.18]
+  const zoomed = [(x + w / 2 - w * 1.5 / 2 * 1.16) * 100, (x + w / 2 + w * 1.5 / 2 * 1.16) * 100]
+  for (const item of clearOfFace(graphicSketch(graphics.find(({ id: key }) => key === 'g-count'), false, looks[0].look), { boxes: [[x, 0.2, w, 0.4]] }, false, 78).elements)
+    assert.ok(item.x + item.w / 2 <= zoomed[0] || item.x - item.w / 2 >= zoomed[1], JSON.stringify([item.x, item.w, zoomed]))
   // Графика поменьше сдвигает человека меньше; склейка встаёт сразу.
   assert.ok(footageShift(face, true, 38).y < down)
   assert.equal(panelShare(0, 3000, 'calm', {}, 'cut'), 1)
