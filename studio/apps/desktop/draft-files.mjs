@@ -27,8 +27,11 @@ export function launcherScript(nodeLike, cliPath) {
 
 // Для Windows: команды в cmd и PowerShell.
 export function launcherCmd(nodeLike) {
-  return ['@echo off', 'chcp 65001 >nul', 'setlocal', 'set ELECTRON_RUN_AS_NODE=1',
-    quoted(nodeLike) + ' "%~dp0cli.cjs" %*', ''].join('\r\n')
+  // PowerShell 7 читает вывод команды в кодировке, с которой открылось окно (в русской Windows — 866). UTF-8 приходил
+  // к нейросети кракозябрами, поэтому cli.cjs пишет в этой кодировке, а окну её возвращаем.
+  return ['@echo off', 'setlocal', 'for /f "tokens=2 delims=:." %%a in (\'chcp\') do set "STUDIO_CODEPAGE=%%a"',
+    'chcp 65001 >nul', 'set ELECTRON_RUN_AS_NODE=1', quoted(nodeLike) + ' "%~dp0cli.cjs" %*',
+    'set "STUDIO_EXIT=%ERRORLEVEL%"', 'chcp %STUDIO_CODEPAGE% >nul', 'exit /b %STUDIO_EXIT%', ''].join('\r\n')
 }
 
 // Разрешения и настройки, которые человек уже выдал Claude в этой папке, сохраняются.
