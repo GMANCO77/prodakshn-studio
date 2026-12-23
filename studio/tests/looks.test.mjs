@@ -149,7 +149,8 @@ test('the site applies a style, a format and a graphic as a new version', async 
   const env = { STUDIO_STYLE_LIBRARY_ENGINE_RELEASE: 'c'.repeat(40) }
   const apply = body => dispatch(new Request('https://studio.test/api/v1/projects/' + id(1) + '/presets/apply', { method: 'POST',
     headers: { authorization: 'Bearer token', 'content-type': 'application/json' }, body: JSON.stringify({ baseRevisionId: id(3), operationId: id(4), ...body }) }), store, env)
-  for (const body of [{ look: looks[1].look }, { format: '9:16' }, { presetId: 'g-note', startMs: 0, endMs: 2000, parameters: { text: 'Да' } }]) {
+  for (const body of [{ look: looks[1].look }, { format: '9:16' }, { presetId: 'g-note', startMs: 0, endMs: 2000, parameters: { text: 'Да' } },
+    { presetId: 'sketch', startMs: 0, endMs: 2000, sketch: { name: 'Чашка', elements: [text] } }]) {
     const response = await apply(body)
     assert.ok(response.ok, JSON.stringify(await response.clone().json()))
   }
@@ -158,6 +159,9 @@ test('the site applies a style, a format and a graphic as a new version', async 
   assert.equal(saved[1].format, '9:16')
   assert.equal(saved[1].styleId, 'vox')
   assert.deepEqual(saved[2].inserts[0].parameters, { text: 'Да' })
+  assert.equal(saved[3].inserts[0].text, 'Чашка')
+  assert.equal(saved[3].inserts[0].sketch.elements[0].text, 'Привет')
+  assert.equal((await apply({ presetId: 'sketch', startMs: 0, endMs: 2000, sketch: { name: 'Чашка', elements: [{ kind: 'script' }] } })).status, 400)
   assert.equal(saved[2].engineReleaseId, 'c'.repeat(40))
   assert.equal((await apply({ look: looks[1].look, format: '9:16' })).status, 400)
   assert.equal((await apply({ look: { ...looks[1].look, plate: 'glass' } })).status, 400)

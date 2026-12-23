@@ -2,6 +2,7 @@ import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs, i
 import { findPreset } from '../../../packages/contracts/presets.mjs'
 import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { findGraphic } from '../../../packages/contracts/graphics.mjs'
+import { sketchPreset } from '../../../packages/contracts/sketch.mjs'
 import { styleLibrary } from './style-library.mjs'
 import { sourceAsset, sourceResults } from '../../../packages/contracts/source-media.mjs'
 import { diagnosticBatch } from './diagnostic-batch.mjs'
@@ -110,11 +111,13 @@ async function applyPreset(request, store, actor, projectId, presetEngine, style
   const op = uuid(input.operationId)
   const technique = findTechnique(input.presetId)
   const graphic = findGraphic(input.presetId)
+  // Рисунок клиента: сцена приходит целиком, проверяет её revision().
+  const drawn = input.presetId === sketchPreset
   const whole = ['styleId', 'look', 'format'].filter(key => Object.hasOwn(input, key))
   if (whole.length > 1) throw new StudioError(400, 'Меняй что-то одно: стиль или формат.')
   const changingStyle = whole.length > 0
-  if (!changingStyle && !technique && !graphic && !findPreset(input.presetId)) throw new StudioError(400, 'Выбери пресет из каталога.')
-  const engineReleaseId = changingStyle || technique || graphic ? styleEngine : styleEngine ?? presetEngine
+  if (!changingStyle && !technique && !graphic && !drawn && !findPreset(input.presetId)) throw new StudioError(400, 'Выбери пресет из каталога.')
+  const engineReleaseId = changingStyle || technique || graphic || drawn ? styleEngine : styleEngine ?? presetEngine
   if (!engineReleaseId) throw new StudioError(503, 'Применение откроется после обновления сборщика.')
   const base = await store.rpc('studio_revision_body', { actor, rev: parentRevisionId })
   if (!base || base.projectId !== projectId) throw new StudioError(404, 'Версия проекта не найдена.')
@@ -133,13 +136,14 @@ async function applyPreset(request, store, actor, projectId, presetEngine, style
   const duration = timelineDurationMs(base.cut.segments)
   const startMs = integer(input.startMs, 'начало вставки', 0, duration - 1)
   const endMs = integer(input.endMs, 'конец вставки', startMs + 1, duration)
-    const insert = { presetId: input.presetId, text: (technique ?? graphic)?.title ?? label(input.text, 'текст вставки'),
+    const insert = { presetId: input.presetId, text: (technique ?? graphic)?.title ?? (drawn ? label(input.sketch?.name, 'название рисунка', 60) : null) ?? label(input.text, 'текст вставки'),
       startMs, endMs, anchor: 'timeline' }
     if (input.placement !== undefined) {
-      if (technique || graphic || !placements.includes(input.placement)) throw new StudioError(400, 'Выбери место вставки из списка.')
+      if (technique || graphic || drawn || !placements.includes(input.placement)) throw new StudioError(400, 'Выбери место вставки из списка.')
       insert.placement = input.placement
     }
     if (graphic) insert.parameters = input.parameters ?? {}
+    if (drawn) insert.sketch = input.sketch
     if (technique) {
       const extra = input.assets ?? []
       if (!Array.isArray(extra) || extra.length > 3 ||

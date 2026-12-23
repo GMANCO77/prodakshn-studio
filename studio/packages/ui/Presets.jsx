@@ -4,6 +4,7 @@ import { isImagePath, timelineDurationMs } from '../contracts/revision.mjs'
 import { styles } from '../contracts/style-techniques.mjs'
 import { formats, lookOf, looks } from '../contracts/looks.mjs'
 import { findGraphic, graphicParameters, graphics, sketchOf } from '../contracts/graphics.mjs'
+import { sketchPreset } from '../contracts/sketch.mjs'
 import { ScenePreview } from './ScenePreview.jsx'
 import { StyleLibrary } from './StyleLibrary.jsx'
 
@@ -80,6 +81,7 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
   const canApply = Boolean(available && stylesAvailable && selected)
   const inUse = body && lookOf(body)
   const look = tried ?? inUse ?? looks[0].look
+  const client = shelf.find(style => style.look.name === look.name)
   const format = body?.format ?? (body ? body.compositionId === 'studio-vox' ? '9:16' : '16:9' : '9:16')
   const vertical = ['9:16', '4:5'].includes(format)
   const apply = value => onApply({ ...value, wholeVideo: true })
@@ -124,6 +126,18 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
     <p className="preset-guidance">Нужен другой? Напиши нейросети в проекте, какой хочется: она поправит цвета, шрифты и движение под клиента.</p>
     {bridge?.saveStyle && body?.look && <SaveStyle body={body} bridge={bridge} onSaved={readClients} />}
 
+    {client && <>
+      <h2 className="section-title">Своё у клиента «{client.look.name}»</h2>
+      {client.notes.length > 0 && <ul className="client-rules">{client.notes.map(note => <li key={note}>{note}</li>)}</ul>}
+      {client.graphics.length > 0 ? <div className={'graphic-grid' + (vertical ? '' : ' wide')}>
+        {client.graphics.map(sketch => <article className="graphic-card" key={sketch.name}>
+          <ScenePreview look={look} sketch={sketch} duration={3000} format={vertical ? '9:16' : '16:9'} label={'Рисунок клиента: ' + sketch.name} />
+          <h3>{sketch.name}</h3>
+          <button type="button" className="outline-button" disabled={!canApply}
+            onClick={() => onApply({ id: sketchPreset, title: sketch.name, sketch, fields: [], durationMs: 3000, previewLook: inUse, vertical })}>Добавить</button>
+        </article>)}
+      </div> : <p className="preset-hint">Своих рисунков пока нет. Попроси нейросеть нарисовать и сохранить стиль — они появятся здесь.</p>}
+    </>}
     <h2 className="section-title">Графика в стиле «{look.name}»</h2>
     <p className="preset-hint">Фото не нужны. Наведи на карточку, чтобы посмотреть движение.{inUse && look.name !== inUse.name &&
       ' В ролик графика встанет в его стиле — «' + inUse.name + '».'}</p>
@@ -223,6 +237,7 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
     if (preset.wholeVideo) { onSubmit({}); return }
     const fields = new FormData(event.currentTarget)
     const timing = { startMs: Math.round(Number(fields.get('start')) * 1000), endMs: Math.round(Number(fields.get('end')) * 1000) }
+    if (preset.sketch) { onSubmit({ ...timing, sketch: preset.sketch }); return }
     if (!preset.fields) {
       const placement = fields.get('placement')
       onSubmit({ ...timing, text: fields.get('text').trim(), ...(placement && placement !== 'auto' ? { placement } : {}) })
@@ -273,6 +288,8 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
           </select></label>}
           {!preset.fields && <p className="preset-guidance">«Авто» ставит вставку туда, где нет лица. Если всё же закрыла — выбери место вручную.</p>}
           {graphic && <GraphicPreview preset={preset} form={form} />}
+          {preset.sketch && <div className={'dialog-preview' + (preset.vertical ? '' : ' wide')}><ScenePreview look={preset.previewLook ?? looks[0].look} sketch={preset.sketch}
+            duration={preset.durationMs} format={preset.vertical ? '9:16' : '16:9'} label="Как будет выглядеть" /></div>}
           {preset.fields?.map(field => field.type === 'lines' ? <label key={field.key}>{field.label}<textarea name={field.key} required rows={field.max}
             disabled={busy} placeholder={graphic.example[field.key].join('\n')} /></label> : field.type === 'image' ? <div className="preset-image-field" key={field.key}>
             <label>{field.label}<select name={field.key} required={field.required} disabled={busy || picking}
