@@ -96,7 +96,7 @@ export function localBuilderView({ found, running, updating, release, pressed, e
   if (running) return outdated ?
     { button: 'Обновить сборщик', waiting: false, main: true, text: 'Вышла новая версия. Без обновления сборщик не возьмёт задания.' } :
     { button: 'Обновить сборщик', waiting: false, main: false, text: release && expected ? 'Работает, версия свежая.' : 'Работает на этом компьютере.' }
-  if (pressed) return { button: 'Запускаем сборщик…', waiting: true, main: false, text: 'Открылось окно сборщика. Не закрывай его.' }
+  if (pressed) return { button: 'Запускаем сборщик…', waiting: true, main: false, text: 'Подожди немного. Окно сборщика не закрывай.' }
   return { button: 'Запустить сборщик', waiting: false, main: false,
     text: found ? 'На этом компьютере он выключен. При запуске обновится сам.' : 'Понадобится указать папку сборщика.' }
 }

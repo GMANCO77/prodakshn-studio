@@ -464,7 +464,7 @@ code { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere; }
   .sidebar-projects { flex: none; overflow: visible; }
   .sidebar-sections a, .sidebar-projects a { padding-block: 10px; }
   .page, .projects-home, .project-view, .studio-loading { padding: 18px 16px 90px; }
-  .player-frame.has-video { height: auto; aspect-ratio: var(--ratio, 16 / 9); max-height: 62vh; width: 100%; }
+  .player-frame.has-video { height: auto; aspect-ratio: var(--ratio, 16 / 9); max-height: 46vh; width: 100%; }
   .review-notes { max-height: none; }
   .toasts { right: 16px; bottom: 16px; left: 16px; max-width: none; justify-items: stretch; }
 }
@@ -472,6 +472,7 @@ code { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere; }
   h1 { font-size: 22px; }
   /* 16 px keeps iPhones from zooming the page into the field */
   input, textarea, select, .review-form textarea, .sidebar-search input { font-size: 16px; }
+  .player-frame.has-video { max-height: 62vh; }
   .project-steps { width: 100%; justify-content: space-between; order: -1; }
   .project-steps li { flex: 1; flex-direction: column; gap: 4px; padding: 4px 0 8px; font-size: 11px; position: relative; }
   .project-steps li + li::before { position: absolute; top: 11px; right: calc(50% + 12px); left: calc(-50% + 12px); width: auto; margin: 0; }

@@ -240,6 +240,23 @@ const fakeRender = [
   "fs.writeSync(3, JSON.stringify({process:'remotion',index:1,phase:'exited',exit_code:0,duration_ms:4})+'\\n')"
 ].join('\n')
 
+test('Worker leaves for an update only after finishing its job', { timeout: 8000 }, async t => {
+  const { root, env, job } = await workerFixture(t, fakeRender)
+  const request = join(root, '..', 'restart-requested')
+  const actions = []
+  await runWorker({ env: { ...env, STUDIO_RESTART_REQUEST: request }, fetcher: async (url, options) => {
+    const action = new URL(url).pathname.split('/').at(-1)
+    if (options.method === 'PUT') for await (const _ of options.body);
+    actions.push(action)
+    if (action === 'claim') {
+      await writeFile(request, '') // просьба пришла, когда задание уже взято
+      return Response.json({ job })
+    }
+    return Response.json(action === 'upload' ? { signed: 'https://storage.test.invalid/preview' } : {})
+  } })
+  assert.deepEqual(actions, ['claim', 'upload', 'preview', 'complete'])
+})
+
 test('Worker preserves preview protocol and diagnostics after deleting the workspace', { timeout: 8000 }, async t => {
   const { root, directory, env, job } = await workerFixture(t, fakeRender)
   const controller = new AbortController()
