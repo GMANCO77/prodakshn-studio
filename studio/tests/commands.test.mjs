@@ -187,6 +187,21 @@ test('the transcript joins the draft once, and switched off subtitles stay off',
   } finally { await s.done() }
 })
 
+test('a file record damaged while Claude rewrote the card is put back', async () => {
+  const s = await setup()
+  try {
+    await writeFile(join(s.mediaRoot, 'фото.jpg'), 'фото')
+    await s.run('add-file', ['фото.jpg'])
+    const card = await s.readDraft()
+    const [source, photo] = card.assets
+    const damaged = { ...card, cut: { segments: [{ start: 0, end: 1 }] }, assets: [
+      { ...source, sha256: 'e' + source.sha256.slice(1) }, { ...photo, id: photo.id.slice(0, -1) + (photo.id.endsWith('0') ? '1' : '0') }] }
+    await writeFile(join(s.draftDir, 'studio-revision.json'), JSON.stringify(damaged))
+    await s.run('check')
+    assert.deepEqual(await s.readDraft(), { ...damaged, assets: card.assets })
+  } finally { await s.done() }
+})
+
 test('notes bring the comments of the newest version with source seconds', async () => {
   const cut = { segments: [{ start: 5, end: 7 }, { start: 20, end: 24 }] }
   const state = { projects: [{ id: projectId, title: 'Замер', brief: 'x' }], workers,
@@ -220,7 +235,10 @@ test('frames shows the source and the newest preview as one picture', async t =>
     assert.equal(picture.readUInt16BE(0), 0xffd8)
     await assert.rejects(s.run('frames', ['source', '5', '9']), /Видео короче/)
     await assert.rejects(s.run('frames'), /Укажи, что смотреть/)
-    await assert.rejects(s.run('frames', ['preview']), /ещё собирается/)
+    const waiting = createCommands({ draftDir: s.draftDir, mediaRoot: s.mediaRoot, projectId, api: async () => state, wait: async () => {} })
+    await assert.rejects(waiting('frames', ['preview']), /ещё собирается/)
+    state.jobs = [{ revision_id: revisionId, profile: 'preview', state: 'failed', error: 'нет файла' }]
+    await assert.rejects(waiting('frames', ['preview']), /Версия 1 не собралась: нет файла/)
     state.artifacts = [{ id: artifactId, revision_id: revisionId, profile: 'preview', duration_ms: 2000 }]
     const bytes = await readFile(video)
     const run = createCommands({ draftDir: s.draftDir, mediaRoot: s.mediaRoot, projectId,

@@ -2,9 +2,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { catalogText, explainRevision, mediaPath, StudioError, techniqueText, transcriptLines, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
+import { rememberAssets } from './draft-assets.mjs'
 import { draftWithTranscript, findTranscript } from './transcript.mjs'
 import { describeSheet, frameSheet, frameTimes } from './frames.mjs'
 
@@ -34,7 +36,7 @@ export function withDraftLock(key, task) {
   return next
 }
 
-export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBuild, ffmpeg = 'ffmpeg', download = fetch }) {
+export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBuild, ffmpeg = 'ffmpeg', download = fetch, wait = delay }) {
   async function currentDraft() {
     try {
       const snapshot = await draftWithTranscript(draftDir, mediaRoot)
@@ -90,6 +92,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const assets = Array.isArray(card.assets) ? card.assets : []
     const existing = assets.find(item => item?.path === asset.path && item?.sha256 === asset.sha256)
     if (existing) return 'Добавлено: ' + existing.id + ' · ' + existing.path
+    await rememberAssets(draftDir, [asset])
     await writeObject(draftDir, 'studio-revision.json', { ...card, assets: [...assets, asset] })
     return 'Добавлено: ' + asset.id + ' · ' + asset.path
   }
@@ -198,11 +201,25 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     return file
   }
 
+  // Превью собирается минуту-две. Команда ждёт сама: паузы в терминале Claude Code запрещает.
+  async function latestPreview() {
+    for (let attempt = 0; ; attempt++) {
+      const [latest] = projectVersions(await call('state'))
+      if (!latest) throw new CommandError('Версий пока нет: сначала выполни build.')
+      if (latest.preview) return latest
+      if (latest.job?.state === 'failed') {
+        throw new CommandError(latest.title + ' не собралась: ' + (latest.job.error ?? 'причина в «Диагностике»'))
+      }
+      if (attempt >= 18) throw new CommandError(latest.title + ' ещё собирается. Повтори команду.')
+      await wait(5000)
+    }
+  }
+
   async function frames(args) {
     const [kind, ...rest] = args
     if (!['source', 'preview'].includes(kind)) throw new CommandError('Укажи, что смотреть: frames source 0 30 или frames preview.')
     const [from = 0, wanted] = range(rest, 'frames ' + kind + ' 10 20')
-    const card = await draft()
+    const card = await withDraftLock(draftDir, draft)
     let file
     let duration
     let name = 'source-' + card.sourceAssetId
@@ -214,12 +231,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       const known = timing?.sourceAssetId === card.sourceAssetId ? timing.sourceDurationMs / 1000 : null
       duration = known || Math.max(...(card.cut?.segments ?? []).map(segment => segment.end))
     } else {
-      const [latest] = projectVersions(await call('state'))
-      if (!latest) throw new CommandError('Версий пока нет: сначала выполни build.')
-      if (!latest.preview) {
-        throw new CommandError(latest.job?.state === 'failed' ? latest.title + ' не собралась: ' + (latest.job.error ?? 'причина в «Диагностике»') :
-          latest.title + ' ещё собирается. Повтори команду через минуту.')
-      }
+      const latest = await latestPreview()
       file = await previewFile(latest)
       duration = latest.preview.duration_ms / 1000
       name = 'preview-' + latest.preview.id
@@ -344,6 +356,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
   return async function runCommand(name, args = []) {
     const command = Object.hasOwn(commands, name) ? commands[name] : null
     if (!command) throw new CommandError('Неизвестная команда: ' + name + '. Команды: ' + names + '.')
-    return withDraftLock(draftDir, () => command(Array.isArray(args) ? args.map(String) : []))
+    const run = () => command(Array.isArray(args) ? args.map(String) : [])
+    // frames может долго ждать превью, поэтому держит замок только на чтении черновика.
+    return command === frames ? run() : withDraftLock(draftDir, run)
   }
 }

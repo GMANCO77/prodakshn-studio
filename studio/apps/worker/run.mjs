@@ -47,7 +47,8 @@ function renderChild(config, args, signal, log, context) {
     signal.throwIfAborted()
     const grouped = process.platform !== 'win32'
     const env = {
-      ...config.env, STUDIO_RENDER_DIAGNOSTICS_FD: '3',
+      // Без этого Python на Windows пишет ошибки в старой кодировке, и человек вместо причины видит только код.
+      ...config.env, PYTHONIOENCODING: 'utf-8', STUDIO_RENDER_DIAGNOSTICS_FD: '3',
       STUDIO_RENDER_DIAGNOSTICS_DETAIL: log.enabled('TRACE') ? '1' : '0'
     }
     for (const key of ['STUDIO_WORKER_TOKEN', 'STUDIO_DRIVE_CLIENT_SECRET', 'STUDIO_DRIVE_REFRESH_TOKEN']) delete env[key]

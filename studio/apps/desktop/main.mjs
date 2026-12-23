@@ -15,6 +15,7 @@ import { sourceAsset, sourceExtensions } from './contracts.mjs'
 import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { initialSourceTiming, editBaseline } from './duration.mjs'
 import { authorizeBuild, draftSnapshot, replaceDraft, rememberBuild } from './draft-state.mjs'
+import { rememberAssets } from './draft-assets.mjs'
 import { draftWithTranscript } from './transcript.mjs'
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
@@ -547,6 +548,7 @@ bind('open-claude', async value => {
     await withDraftLock(directory, () => rememberBuild(directory, before,
       editBaseline(existing, before.preference?.targetDurationMs)))
   }
+  await withDraftLock(directory, async () => rememberAssets(directory, (await draftSnapshot(directory)).card?.assets))
   await prepareClaude(directory, uuid(value.projectId))
   await startClaude(directory)
   return true
