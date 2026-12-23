@@ -427,7 +427,8 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   async function applyPreset(fields) {
     setPresetError('')
     const { baseId, preset, projectId } = presetDialog
-    const request = { baseRevisionId: baseId, ...fields, ...(preset.wholeVideo ? { styleId: preset.id } : { presetId: preset.id }) }
+    const request = { baseRevisionId: baseId, ...fields, ...(preset.look ? { look: preset.look } : preset.format ? { format: preset.format } :
+      preset.wholeVideo ? { styleId: preset.id } : { presetId: preset.id }) }
     const snapshot = JSON.stringify(request)
     if (presetOperation.current?.snapshot !== snapshot) presetOperation.current = { snapshot, id: crypto.randomUUID() }
     await run(async () => {
@@ -439,7 +440,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       setPresetDialog(null)
       select(projectId, value.revisionId)
       await refreshStudio().catch(() => {})
-      setMessage(preset.wholeVideo ? 'Версия с выбранным стилем сохранена. Сборка в очереди.' : 'Версия с пресетом сохранена. Сборка в очереди.')
+      setMessage(preset.wholeVideo ? (preset.format ? 'Версия с новым форматом сохранена. Сборка в очереди.' : 'Версия с выбранным стилем сохранена. Сборка в очереди.') : 'Версия с пресетом сохранена. Сборка в очереди.')
     }, failure => setPresetError(failure === 'Этот запрос уже использован для другой версии.'
       ? 'Проверь историю версий: этот запрос уже был обработан до обновления движка.' : failure))
   }
@@ -484,7 +485,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       onSignOut={() => setLogin(null)} />
     <main>
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
-        project={project} selected={selected} onApply={openPreset} readLibrary={() => http('styles/library')} /> :
+        project={project} selected={selected} onApply={openPreset} bridge={bridge} readRevision={id => http('revisions/' + id)} readLibrary={() => http('styles/library')} /> :
         view === 'workshop' ? <Workshop bridge={bridge.workshop} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />

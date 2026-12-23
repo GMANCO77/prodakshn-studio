@@ -1,0 +1,201 @@
+import { refuse } from './errors.mjs'
+import { colorTokens, plates } from './looks.mjs'
+
+// Рисованная вставка: сцена из фигур, линий, текста и картинок с движением. Нейросеть описывает её данными,
+// рисует packages/graphics/scene.mjs. Кода внутри нет, поэтому рисунок не может сломать сборку.
+//
+// Координаты: x и w — проценты ширины кадра, y и h — проценты высоты, (x, y) — центр элемента.
+// size, line, radius — проценты короткой стороны кадра. Время — миллисекунды от начала вставки.
+
+// onaccent и onaccent2 — цвет, который читается на плашке цвета accent и accent2.
+export const sketchColors = [...colorTokens, 'onaccent', 'onaccent2']
+export const sketchPreset = 'sketch'
+export const backgrounds = ['none', 'dim', 'paper', 'ink', 'accent', 'accent2']
+export const enters = ['auto', 'none', 'fade', 'pop', 'rise', 'drop', 'left', 'right', 'grow', 'draw', 'type']
+export const loops = ['none', 'float', 'pulse', 'spin', 'shake']
+export const sounds = ['pop', 'click', 'tick', 'whoosh', 'swish', 'riser', 'thud', 'stamp', 'rustle', 'ding', 'shutter']
+
+// Значки 24×24, рисуются линией.
+export const icons = {
+  check: 'M4 12.5l5.5 5.5L20 7', cross: 'M6 6l12 12M18 6L6 18', plus: 'M12 5v14M5 12h14',
+  'arrow-right': 'M4 12h16M14 6l6 6-6 6', 'arrow-up': 'M12 20V4M6 10l6-6 6 6', 'arrow-down': 'M12 4v16M6 14l6 6 6-6',
+  growth: 'M3 17l6-6 4 4 8-9M15 6h6v6', fall: 'M3 7l6 6 4-4 8 9M15 18h6v-6',
+  heart: 'M12 20S4 15 4 9a4.2 4.2 0 0 1 8-2 4.2 4.2 0 0 1 8 2c0 6-8 11-8 11z',
+  star: 'M12 3l2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2 6.4 20.3l1.2-6.3L3 9.6l6.3-.8z',
+  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4.5 3.5-7 8-7s8 2.5 8 7',
+  people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 4.5a3.5 3.5 0 0 1 0 6.3M18 14.5c2.2.8 3.5 2.6 3.5 5.5',
+  home: 'M4 11l8-7 8 7v9h-5v-6H9v6H4z', phone: 'M7 2.5h10v19H7zM10.5 18.5h3', chat: 'M4 5h16v11H11l-5 4v-4H4z',
+  mail: 'M3 6h18v12H3zM3 7l9 7 9-7', money: 'M3 7h18v10H3zM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM6 10v4M18 10v4',
+  wallet: 'M4 7h15v12H4zM4 7l11-4v4M15 12h6v4h-6z', cart: 'M3 4h3l2.5 11h9.5l2-8H7M10 20h.01M17 20h.01',
+  clock: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2', calendar: 'M4 6h16v14H4zM4 10.5h16M8 3.5v4M16 3.5v4',
+  bulb: 'M9 17c0-2.5-3-3.8-3-7.5a6 6 0 0 1 12 0c0 3.7-3 5-3 7.5zM9.5 20.5h5', question: 'M8 9a4 4 0 1 1 5.5 3.7c-1 .5-1.5 1.200-1.500 2.300M12 19h.01',
+  warning: 'M12 4l9.500 16h-19zM12 10v4.500M12 17.300h.01', lock: 'M5 11h14v10H5zM8 11V7.500a4 4 0 0 1 8 0V11', play: 'M7 4l13 8-13 8z',
+  pin: 'M12 21s7-6.500 7-11.500a7 7 0 0 0-14 0C5 14.500 12 21 12 21zM12 12a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z',
+  bolt: 'M13 3L5 14h6l-1 7 8-11h-6z', flag: 'M6 21V4h12l-3 4 3 4H6', search: 'M10.500 17a6.500 6.500 0 1 0 0-13 6.500 6.500 0 0 0 0 13zM15.500 15.500L21 21',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3zM12 17a4 4 0 1 0 0-8 4 4 0 0 0 0 8z', document: 'M6 3h9l4 4v14H6zM9 11h7M9 15h7',
+  gift: 'M4 10h16v11H4zM3 7h18v3H3zM12 7v14M12 7c-5 0-5-4-2.500-4S12 7 12 7zM12 7c5 0 5-4 2.500-4S12 7 12 7z',
+  target: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 12h.01'
+}
+
+const common = ['kind', 'x', 'y', 'at', 'out', 'enter', 'enterMs', 'rotate', 'opacity', 'loop', 'to', 'sound']
+export const kinds = {
+  text: ['text', 'size', 'w', 'h', 'color', 'font', 'weight', 'align', 'upper', 'italic', 'plate', 'plateColor'],
+  number: ['value', 'from', 'prefix', 'suffix', 'size', 'w', 'color', 'font', 'weight', 'align', 'countMs'],
+  box: ['w', 'h', 'fill', 'stroke', 'line', 'radius'],
+  circle: ['size', 'fill', 'stroke', 'line'],
+  ring: ['size', 'value', 'color', 'track', 'line'],
+  line: ['points', 'color', 'line', 'arrow', 'curve', 'dashed'],
+  path: ['d', 'size', 'fill', 'stroke', 'line'],
+  icon: ['name', 'size', 'color', 'line'],
+  bars: ['w', 'h', 'values', 'labels', 'color', 'accentIndex', 'size'],
+  image: ['asset', 'w', 'h', 'fit', 'radius', 'border']
+}
+
+function check(where) {
+  const say = (field, text) => refuse(where + ', ' + field + ': ' + text)
+  const need = (value, field) => { if (value === undefined || value === null) say(field, 'поле обязательно.') }
+  return {
+    say, need,
+    amount(value, field, min, max) {
+      need(value, field)
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) say(field, 'число от ' + min + ' до ' + max + '.')
+      return value
+    },
+    choice(value, field, options) {
+      if (!options.includes(value)) say(field, 'выбери одно из ' + options.join(', ') + '.')
+      return value
+    },
+    flag(value, field) {
+      if (typeof value !== 'boolean') say(field, 'true или false.')
+      return value
+    },
+    text(value, field, max) {
+      need(value, field)
+      if (typeof value !== 'string' || !value.trim() || value.length > max || /[\u0000-\u0009\u000b-\u001f]/.test(value)) say(field, 'текст до ' + max + ' символов.')
+      return value
+    },
+    color(value, field) {
+      if (sketchColors.includes(value)) return value
+      if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) say(field, 'цвет стиля (' + sketchColors.join(', ') + ') или вида #1F5EFF.')
+      return value.toUpperCase()
+    }
+  }
+}
+
+const isObject = value => value && typeof value === 'object' && !Array.isArray(value)
+
+function element(value, index, asset) {
+  const title = 'Рисунок, элемент ' + (index + 1)
+  if (!isObject(value)) refuse(title + ': нужен набор полей с kind.')
+  if (!Object.hasOwn(kinds, value.kind)) refuse(title + ', kind: выбери одно из ' + Object.keys(kinds).join(', ') + '.')
+  const { kind } = value
+  const own = kinds[kind]
+  const { say, need, amount, choice, flag, text, color } = check(title + ' (' + kind + ')')
+  const extra = Object.keys(value).find(key => !common.includes(key) && !own.includes(key))
+  if (extra) say(String(extra).slice(0, 40), 'такого поля нет. Есть: ' + [...own, ...common.slice(1)].join(', ') + '.')
+  const result = { kind }
+  const optional = (key, read) => { if (value[key] !== undefined && value[key] !== null) result[key] = read(value[key], key) }
+  const numbers = (key, min, max, required = false) => required ? result[key] = amount(value[key], key, min, max) : optional(key, v => amount(v, key, min, max))
+  if (kind !== 'line') { numbers('x', -50, 150, true); numbers('y', -50, 150, true) }
+  numbers('at', 0, 600000); numbers('out', 1, 600000); numbers('enterMs', 50, 10000)
+  numbers('rotate', -360, 360); numbers('opacity', 0, 1)
+  optional('enter', v => choice(v, 'enter', enters)); optional('loop', v => choice(v, 'loop', loops)); optional('sound', v => choice(v, 'sound', sounds))
+  optional('to', move => {
+    if (!isObject(move)) say('to', 'набор полей x, y, scale, rotate, opacity, at, ms.')
+    const limits = { x: [-50, 150], y: [-50, 150], scale: [0, 10], rotate: [-1080, 1080], opacity: [0, 1], at: [0, 600000], ms: [50, 60000] }
+    const wrong = Object.keys(move).find(key => !limits[key])
+    if (wrong) say('to.' + String(wrong).slice(0, 40), 'такого поля нет. Есть: ' + Object.keys(limits).join(', ') + '.')
+    return Object.fromEntries(Object.entries(move).map(([key, v]) => [key, amount(v, 'to.' + key, ...limits[key])]))
+  })
+  for (const key of own) {
+    if (['color', 'fill', 'stroke', 'track', 'plateColor', 'border'].includes(key)) optional(key, v => color(v, key))
+    if (['upper', 'italic', 'arrow', 'curve', 'dashed'].includes(key)) optional(key, v => flag(v, key))
+    if (key === 'font') optional(key, v => choice(v, key, ['head', 'body']))
+    if (key === 'weight') optional(key, v => amount(v, key, 100, 900))
+    if (key === 'line') optional(key, v => amount(v, key, 0.1, 12))
+    if (key === 'radius') optional(key, v => amount(v, key, 0, 50))
+  }
+  if (own.includes('size') && kind !== 'bars') numbers('size', kind === 'text' || kind === 'number' ? 2 : 1, 150, true)
+  if (own.includes('w')) numbers('w', 1, 200, ['box', 'bars', 'image'].includes(kind))
+  if (own.includes('h')) numbers('h', 0.2, 200, kind !== 'text')
+  if (own.includes('align')) optional('align', v => choice(v, 'align', ['left', 'center', 'right']))
+  if (kind === 'text') {
+    result.text = text(value.text, 'text', 200)
+    optional('plate', v => choice(v, 'plate', ['auto', ...plates]))
+  }
+  if (kind === 'number') {
+    numbers('value', -1e9, 1e9, true); numbers('from', -1e9, 1e9); numbers('countMs', 100, 20000)
+    for (const key of ['prefix', 'suffix']) optional(key, v => text(v, key, 12))
+  }
+  if (kind === 'ring') numbers('value', 0, 100, true)
+  if (kind === 'line') {
+    need(value.points, 'points')
+    if (!Array.isArray(value.points) || value.points.length < 2 || value.points.length > 40) say('points', 'от 2 до 40 точек вида [x, y].')
+    result.points = value.points.map(point => {
+      if (!Array.isArray(point) || point.length !== 2) say('points', 'точка — это [x, y] в процентах кадра.')
+      return point.map(v => amount(v, 'points', -50, 150))
+    })
+  }
+  if (kind === 'path') {
+    if (typeof value.d !== 'string' || value.d.length > 3000 || !/^\s*[Mm][MmLlHhVvCcSsQqTtAaZz0-9\s,.eE+-]*$/.test(value.d)) {
+      say('d', 'контур SVG в поле 100×100: начинается с M, только команды и числа, до 3000 символов.')
+    }
+    result.d = value.d.trim()
+  }
+  if (kind === 'icon') result.name = choice(value.name, 'name', Object.keys(icons))
+  if (kind === 'bars') {
+    if (!Array.isArray(value.values) || value.values.length < 2 || value.values.length > 8) say('values', 'от 2 до 8 чисел.')
+    result.values = value.values.map(v => amount(v, 'values', 0, 1e9))
+    if (!result.values.some(v => v > 0)) say('values', 'хотя бы одно число больше нуля.')
+    optional('labels', v => {
+      if (!Array.isArray(v) || v.length !== result.values.length) say('labels', 'столько же подписей, сколько чисел.')
+      return v.map(item => text(item, 'labels', 24))
+    })
+    optional('accentIndex', v => Number.isInteger(v) ? amount(v, 'accentIndex', 0, result.values.length - 1) : say('accentIndex', 'номер столбика с нуля.'))
+    numbers('size', 2, 20)
+  }
+  if (kind === 'image') {
+    need(value.asset, 'asset')
+    result.asset = asset(value.asset, title + ' (image), asset')
+    optional('fit', v => choice(v, 'fit', ['cover', 'contain']))
+  }
+  return result
+}
+
+export function sketchValue(value, asset = () => refuse('Рисунок: картинки здесь не поддержаны.')) {
+  if (!isObject(value)) refuse('Рисунок: нужен набор полей background и elements.')
+  const extra = Object.keys(value).find(key => !['name', 'background', 'elements'].includes(key))
+  if (extra) refuse('Рисунок: поля «' + String(extra).slice(0, 40) + '» нет. Есть: name, background, elements.')
+  const { say, text } = check('Рисунок')
+  const background = value.background ?? 'none'
+  if (!backgrounds.includes(background) && !/^#[0-9a-f]{6}$/i.test(background)) say('background', 'выбери ' + backgrounds.join(', ') + ' или цвет вида #1F5EFF.')
+  if (!Array.isArray(value.elements) || !value.elements.length || value.elements.length > 40) say('elements', 'от 1 до 40 элементов.')
+  return { ...(value.name === undefined ? {} : { name: text(value.name, 'name', 60) }), background,
+    elements: value.elements.map((item, index) => element(item, index, asset)) }
+}
+
+// Полоса субтитров в процентах высоты: те же места, что в scene.mjs.
+export const captionBand = vertical => vertical ? [66, 77] : [79, 91]
+const covers = background => !['none', 'dim'].includes(background)
+
+export function sketchWarnings(sketch, { durationMs, vertical, captions = true }) {
+  const found = []
+  const [top, bottom] = captionBand(vertical)
+  sketch.elements.forEach((item, index) => {
+    const name = 'элемент ' + (index + 1) + ' (' + item.kind + ')'
+    const at = item.at ?? 0
+    if (at >= durationMs) found.push(name + ' появляется после конца вставки')
+    else if (durationMs - at < 600 && ['text', 'number', 'bars'].includes(item.kind)) found.push(name + ' виден меньше 0,6 с — не прочитают')
+    if (['text', 'number'].includes(item.kind)) {
+      if (item.size < 3.4) found.push(name + ' мелкий: на телефоне нужен size от 3.4')
+      const y = item.to?.y ?? item.y
+      const half = item.size * (vertical ? 0.5625 : 1) / 2
+      if (captions && y + half > top && y - half < bottom) found.push(name + ' стоит на месте субтитров (y ' + top + '–' + bottom + ')')
+      if (item.x < 4 || item.x > 96 || y < 4 || y > 96) found.push(name + ' у самого края кадра')
+    }
+  })
+  if (!covers(sketch.background) && sketch.elements.some(item => item.kind === 'box' && item.w > 60 && item.h > 45)) {
+    found.push('большая плашка поверх видео закроет лицо')
+  }
+  return found
+}

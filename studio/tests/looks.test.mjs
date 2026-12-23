@@ -1,0 +1,156 @@
+import assert from 'node:assert/strict'
+import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { createCommands } from '../apps/desktop/commands.mjs'
+import { readShelf, saveToShelf, shelfFolder } from '../apps/desktop/style-shelf.mjs'
+import { dispatch } from '../apps/web/server/dispatch.mjs'
+import { drawingText } from '../packages/contracts/catalog.mjs'
+import { graphics, graphicParameters, graphicSketch } from '../packages/contracts/graphics.mjs'
+import { fonts, looks, lookValue, lookWarnings, nearestFormat } from '../packages/contracts/looks.mjs'
+import { revision } from '../packages/contracts/revision.mjs'
+import { icons, sketchValue, sketchWarnings, sounds } from '../packages/contracts/sketch.mjs'
+import { createScene } from '../packages/graphics/scene.mjs'
+
+const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+const source = { id: id(2), path: 'видео.mp4', sha256: 'b'.repeat(64), size: 10 }
+const card = { schemaVersion: 1, projectId: id(1), parentRevisionId: null, engineReleaseId: 'a'.repeat(40), compositionId: 'studio-demo',
+  sourceAssetId: source.id, transcriptAssetId: null, assets: [source], cut: { segments: [{ start: 0, end: 10 }] }, captions: [], inserts: [], audioCues: [] }
+const editor = new URL('../../editor/public/', import.meta.url)
+const text = { kind: 'text', text: 'Привет', x: 50, y: 30, size: 9 }
+
+test('every ready style is valid, readable and has its font files next to the engine', () => {
+  assert.ok(looks.length >= 8)
+  for (const { id: name, look } of looks) {
+    assert.deepEqual(lookValue(look), look, name)
+    assert.deepEqual(lookWarnings(look), [], name)
+  }
+  for (const font of Object.values(fonts)) for (const { file } of font.files) assert.ok(existsSync(new URL(file, editor)), file)
+  for (const sound of sounds) assert.ok(existsSync(new URL('looks/sfx/' + sound + '.m4a', editor)), sound)
+})
+
+test('every ready graphic fits every style and both orientations without covering subtitles', () => {
+  for (const { id: name, look } of looks) for (const item of graphics) for (const vertical of [true, false]) {
+    const sketch = graphicSketch(item, vertical, look)
+    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical }), [], [name, item.id, vertical].join(' '))
+  }
+})
+
+test('a drawing refuses anything that is not plain data and says where the mistake is', () => {
+  const bad = element => () => sketchValue({ elements: [text, element] })
+  assert.throws(bad({ kind: 'script' }), /элемент 2, kind: выбери одно из text/)
+  assert.throws(bad({ ...text, onClick: 'x' }), /элемент 2 \(text\), onClick: такого поля нет/)
+  assert.throws(bad({ kind: 'path', x: 1, y: 1, size: 9, d: 'M0 0 url(#a)' }), /контур SVG/)
+  assert.throws(bad({ kind: 'box', x: 1, y: 1, w: 9, h: 9, fill: 'url(x)' }), /fill: цвет стиля/)
+  assert.throws(bad({ ...text, size: 1 }), /size: число от 2 до 150/)
+  assert.deepEqual(sketchWarnings(sketchValue({ elements: [{ ...text, y: 71 }] }), { durationMs: 2000, vertical: true }).length, 1)
+  for (const name of Object.keys(icons)) sketchValue({ elements: [{ kind: 'icon', name, x: 5, y: 5, size: 5 }] })
+})
+
+test('the drawing example in the guide is itself a valid drawing', () => {
+  const example = drawingText().split('\n').at(-1)
+  assert.deepEqual(sketchWarnings(sketchValue(JSON.parse(example)), { durationMs: 2500, vertical: true }), [])
+})
+
+test('the scene draws every element kind at every moment without NaN', () => {
+  const seen = []
+  const scene = createScene((type, props, ...children) => { seen.push(JSON.stringify(props ?? {})); return { type, props, children } })
+  for (const { look } of looks) for (const item of graphics) for (const t of [0, 300, item.durationMs - 1]) {
+    scene.Sketch({ sketch: graphicSketch(item, true, look), look, width: 720, height: 1280, t, duration: item.durationMs })
+    scene.Caption({ text: 'Слово за словом', words: [{ text: 'Слово', startMs: 0, endMs: 200 }], look, width: 720, height: 1280, t, ground: 'paper' })
+  }
+  assert.ok(seen.length > 1000)
+  assert.ok(!seen.some(value => /NaN|undefined|null,/.test(value)))
+})
+
+test('a version keeps its style, format, sound and drawings; old versions stay as they were', () => {
+  const full = revision({ ...card, look: looks[2].look, format: '9:16', crop: 'auto', mix: {},
+    inserts: [{ presetId: 'sketch', text: 'Привет', startMs: 0, endMs: 2000, sketch: { elements: [text] } },
+      { presetId: 'g-count', text: 'Счётчик', startMs: 2000, endMs: 4000, parameters: { value: 5 } }], audioCues: [{ sound: 'pop', startMs: 10 }] })
+  assert.deepEqual(revision(full), full)
+  assert.deepEqual(full.mix, { voice: true })
+  for (const key of ['look', 'format', 'crop', 'mix']) assert.ok(!Object.hasOwn(revision(card), key), key)
+  assert.throws(() => revision({ ...card, look: looks[0].look, styleId: 'vox' }), /оставь что-то одно/)
+  assert.throws(() => revision({ ...card, format: '3:2' }), /format/)
+  assert.throws(() => revision({ ...card, mix: { music: { assetId: source.id } } }), /mp3, wav или m4a/)
+  assert.throws(() => revision({ ...card, inserts: [{ presetId: 'g-bars', text: 'x', startMs: 0, endMs: 900, parameters: { values: [1, 2], labels: ['a', 'b', 'c'] } }] }), /подписей столько же/)
+  assert.throws(() => graphicParameters(graphics[1], { items: 'один' }), /список от 2 до 5 строк/)
+  assert.equal(nearestFormat(1080, 1920), '9:16')
+  assert.equal(nearestFormat(3840, 2160), '16:9')
+  assert.equal(nearestFormat(0, 1), null)
+})
+
+test('a client style lives in the shared folder and grows from reel to reel', async () => {
+  const media = await mkdtemp(join(tmpdir(), 'studio-shelf-'))
+  try {
+    assert.deepEqual(await readShelf(media), [])
+    const cup = { name: 'Чашка', background: 'paper', elements: [text] }
+    await saveToShelf(media, { name: 'Кофейня Зерно', look: looks[0].look, notes: ['без красного'], graphics: [sketchValue(cup)] })
+    const again = await saveToShelf(media, { name: 'кофейня зерно', look: looks[1].look, notes: ['без красного', 'крупные цены'], graphics: [] })
+    assert.equal(again.isNew, false)
+    const folder = join(media, ...shelfFolder.split('/'))
+    await writeFile(join(folder, 'битый.json'), '{')
+    const [style, ...rest] = await readShelf(media)
+    assert.equal(rest.length, 0)
+    assert.equal(style.look.name, 'Кофейня Зерно')
+    assert.deepEqual(style.notes, ['без красного', 'крупные цены'])
+    assert.deepEqual(style.graphics.map(item => item.name), ['Чашка'])
+    await assert.rejects(saveToShelf(media, { name: '../выход', look: looks[0].look }), /без знаков/)
+    await assert.rejects(saveToShelf(media, { name: 'Плакат', look: looks[0].look }), /готовый стиль студии/)
+    assert.equal((await readdir(folder)).length, 2)
+  } finally { await rm(media, { recursive: true, force: true }) }
+})
+
+test('commands put a style on the draft, save it for the client and give design advice', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'studio-look-'))
+  const [draftDir, mediaRoot] = [join(root, 'draft'), join(root, 'media')]
+  try {
+    await Promise.all([mkdir(draftDir), mkdir(mediaRoot)])
+    const read = async () => JSON.parse(await readFile(join(draftDir, 'studio-revision.json'), 'utf8'))
+    await writeFile(join(draftDir, 'studio-revision.json'), JSON.stringify({ ...card, styleId: 'vox', format: '9:16',
+      inserts: [{ presetId: 'sketch', text: 'x', startMs: 0, endMs: 2000, anchor: 'timeline', assetId: null, sketch: { name: 'Мелко', elements: [{ ...text, size: 2.5 }] } }] }))
+    const run = createCommands({ draftDir, mediaRoot, projectId: id(1), api: async () => ({}), confirmBuild: async () => true })
+    assert.match(await run('styles'), /Сейчас: vox[\s\S]*poster · Плакат/)
+    assert.match(await run('style', ['poster']), /«Плакат»/)
+    const styled = await read()
+    assert.equal(styled.look.name, 'Плакат')
+    assert.equal(styled.styleId, undefined)
+    assert.match(await run('check'), /Карта в порядке[\s\S]*элемент 1 \(text\) мелкий/)
+    assert.match(await run('style-save', ['Кофейня', 'Зерно']), /создан: «Кофейня Зерно», своей графики 1/)
+    assert.match(await run('style-note', ['цены', 'крупно']), /Записано/)
+    assert.match(await run('styles'), /«Кофейня Зерно» · правил 1 · своей графики 1/)
+    assert.match(await run('graphic', ['Мелко']), /Своя графика клиента «Мелко»/)
+    assert.match(await run('graphic', ['list']), /items \(список строк 2–5/)
+    assert.match(await run('drawing'), /Кадр вертикальный/)
+    await run('style', ['vox'])
+    assert.equal((await read()).look, undefined)
+    assert.match(await run('style', ['«кофейня', 'зерно»']), /Правила клиента:\n- цены крупно/)
+    await assert.rejects(run('style', ['нет такого']), /Список — команда styles/)
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('the site applies a style, a format and a graphic as a new version', async () => {
+  const saved = []
+  const store = { user: async () => ({ id: id(9) }), rpc: async (name, args) => {
+    if (name === 'studio_revision_body') return revision({ ...card, styleId: 'vox' })
+    if (name === 'studio_save_revision') { saved.push(args.body); return { revisionId: id(5) } }
+    return {}
+  } }
+  const env = { STUDIO_STYLE_LIBRARY_ENGINE_RELEASE: 'c'.repeat(40) }
+  const apply = body => dispatch(new Request('https://studio.test/api/v1/projects/' + id(1) + '/presets/apply', { method: 'POST',
+    headers: { authorization: 'Bearer token', 'content-type': 'application/json' }, body: JSON.stringify({ baseRevisionId: id(3), operationId: id(4), ...body }) }), store, env)
+  for (const body of [{ look: looks[1].look }, { format: '9:16' }, { presetId: 'g-note', startMs: 0, endMs: 2000, parameters: { text: 'Да' } }]) {
+    const response = await apply(body)
+    assert.ok(response.ok, JSON.stringify(await response.clone().json()))
+  }
+  assert.equal(saved[0].look.name, 'Громкий')
+  assert.equal(saved[0].styleId, undefined)
+  assert.equal(saved[1].format, '9:16')
+  assert.equal(saved[1].styleId, 'vox')
+  assert.deepEqual(saved[2].inserts[0].parameters, { text: 'Да' })
+  assert.equal(saved[2].engineReleaseId, 'c'.repeat(40))
+  assert.equal((await apply({ look: looks[1].look, format: '9:16' })).status, 400)
+  assert.equal((await apply({ look: { ...looks[1].look, plate: 'glass' } })).status, 400)
+})

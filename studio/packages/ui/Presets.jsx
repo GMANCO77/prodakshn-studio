@@ -1,34 +1,88 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { presets } from '../contracts/presets.mjs'
 import { isImagePath, timelineDurationMs } from '../contracts/revision.mjs'
 import { styles } from '../contracts/style-techniques.mjs'
+import { formats, lookOf, looks } from '../contracts/looks.mjs'
+import { findGraphic, graphicParameters, graphics, sketchOf } from '../contracts/graphics.mjs'
+import { ScenePreview } from './ScenePreview.jsx'
 import { StyleLibrary } from './StyleLibrary.jsx'
 
 // Место быстрой вставки; «Авто» — по лицу в кадре (ищет сборщик).
 const placementOptions = [['auto', 'Авто — не закрывать лицо'], ['top', 'Сверху'], ['bottom', 'Снизу, над субтитрами'],
   ['left', 'Слева'], ['right', 'Справа']]
 
-const demoPath = file => import.meta.env.BASE_URL + 'presets/' + file
-const sourcePath = 'https://github.com/GMANCO77/prodakshn-studio/blob/main/'
-const stylePath = sourcePath + encodeURI('Стили/vox/STYLE.md')
-
-function PresetRelations({ preset }) {
-  return <details className="preset-relations">
-    <summary>Связи</summary>
-    <dl>
-      <div><dt>Стиль</dt><dd><a href={stylePath} target="_blank" rel="noreferrer">VOX ↗</a></dd></div>
-      <div><dt>Пример</dt><dd><button type="button" className="text-button" onClick={() => {
-        const video = document.getElementById('example-' + preset.id)
-        video?.focus()
-        video?.play().catch(() => {})
-      }}>Воспроизвести пример</button></dd></div>
-      <div><dt>Правило</dt><dd><a href={stylePath + '#графика'} target="_blank" rel="noreferrer">Графика VOX ↗</a></dd></div>
-      <div><dt>Компонент</dt><dd><a href={sourcePath + preset.component.path} target="_blank" rel="noreferrer">{preset.component.name} ↗</a></dd></div>
-    </dl>
-  </details>
+// Примеры на карточках — под тему стиля. У стиля клиента своей темы нет, поэтому общий пример.
+const samples = {
+  expert: ['Как читать анализ крови', 'Один показатель важнее всех'], loud: ['Продал за сутки', 'Смотри, что он сделал'],
+  journal: ['Дом, который помнит всё', 'Мы вернулись сюда через год'], tech: ['Бот отвечает сам', 'Вставьте ссылку и ждите'],
+  sketchbook: ['Почему небо синее', 'Свет ломается о воздух'], poster: ['Последний раунд', 'Он вышел без перчаток'],
+  soft: ['Уход за кожей зимой', 'Начните с простого крема'], cinema: ['Край земли', 'До посёлка ещё сорок километров']
+}
+const sampleOf = id => samples[id] ?? ['Открываемся в субботу', 'Приходите попробовать первыми']
+const formatTitles = { '9:16': 'Вертикальный', '4:5': 'Лента', '1:1': 'Квадрат', '16:9': 'Горизонтальный' }
+const example = (id, look, vertical = true, parameters) => {
+  const item = findGraphic(id)
+  return sketchOf({ presetId: id, parameters: parameters ?? item.example, startMs: 0, endMs: item.durationMs }, vertical, look)
 }
 
-export function PresetCatalog({ available, stylesAvailable, sync, project, selected, onApply, readLibrary }) {
+function LookCard({ id, title, use, look, current, chosen, onChoose, children }) {
+  const [heading, caption] = sampleOf(id)
+  const [cover, over] = useMemo(() => [example('g-title', look, true, { text: heading }), example('g-note', look, true, { text: heading })], [look, heading])
+  return <article className={'look-card' + (chosen ? ' chosen' : '')}>
+    <button type="button" className="look-frames" aria-pressed={chosen} aria-label={'Примерить стиль ' + title} onClick={onChoose}>
+      <ScenePreview look={look} sketch={cover} duration={2600} label={'Заставка в стиле ' + title} />
+      <ScenePreview look={look} sketch={over} caption={caption} duration={2600} label={'Плашка и субтитры в стиле ' + title} />
+    </button>
+    <div className="look-about">
+      <h3>{title}{current && <span className="look-current">в ролике</span>}</h3>
+      <p>{use}</p>
+      {children}
+    </div>
+  </article>
+}
+
+function SaveStyle({ body, bridge, onSaved }) {
+  const [name, setName] = useState('')
+  const [state, setState] = useState(null)
+  const drawn = (body.inserts ?? []).filter(insert => insert.sketch?.name).map(insert => insert.sketch)
+  return <form className="look-save" onSubmit={async event => {
+    event.preventDefault()
+    setState({ busy: true })
+    try {
+      const saved = await bridge.saveStyle(name, body.look, drawn)
+      setState({ text: 'Стиль «' + saved.name + '» ' + (saved.isNew ? 'сохранён' : 'обновлён') + '.' })
+      setName('')
+      onSaved()
+    } catch (failure) {
+      setState({ error: failure.message.replace(/^Error invoking remote method '[^']*': (?:\w+: )?/, '') })
+    }
+  }}>
+    <label>Сохранить стиль этого ролика для клиента
+      <input value={name} onChange={event => setName(event.target.value)} maxLength={60} required placeholder="Кофейня Зерно" /></label>
+    <button className="outline-button" disabled={state?.busy}>Сохранить стиль</button>
+    {state?.text && <p role="status">{state.text}</p>}
+    {state?.error && <p role="alert" className="dialog-error">{state.error}</p>}
+  </form>
+}
+
+export function PresetCatalog({ available, stylesAvailable, sync, project, selected, onApply, readLibrary, readRevision, bridge }) {
+  const [body, setBody] = useState(null)
+  const [shelf, setShelf] = useState([])
+  const [tried, setTried] = useState(null)
+  const readClients = () => bridge?.styleShelf?.().then(setShelf).catch(() => {})
+  useEffect(() => { readClients() }, [])
+  useEffect(() => {
+    let current = true
+    setBody(null)
+    if (selected) readRevision(selected.id).then(value => { if (current) setBody(value.revision) }).catch(() => {})
+    return () => { current = false }
+  }, [selected?.id])
+  const canApply = Boolean(available && stylesAvailable && selected)
+  const inUse = body && lookOf(body)
+  const look = tried ?? inUse ?? looks[0].look
+  const format = body?.format ?? (body ? body.compositionId === 'studio-vox' ? '9:16' : '16:9' : '9:16')
+  const vertical = ['9:16', '4:5'].includes(format)
+  const apply = value => onApply({ ...value, wholeVideo: true })
   return <section className="page preset-catalog" aria-labelledby="preset-catalog-title">
     <header className="page-head">
       <div>
@@ -37,36 +91,78 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
       </div>
       {project && <a className="outline-button" href={'#/' + project.id + (selected ? '/' + selected.id : '')}>Вернуться к проекту</a>}
     </header>
-    {!available ? <p className="preset-hint" role="status">{sync === 'offline' ? 'Нет связи со студией. Примеры доступны.' :
+    {!available || !stylesAvailable ? <p className="preset-hint" role="status">{sync === 'offline' ? 'Нет связи со студией. Примеры доступны.' :
       sync === 'loading' ? 'Подключаемся к студии…' : 'Примеры доступны. Применение откроется после обновления сборщика.'}</p> :
       !selected && <p className="preset-hint">{project
-        ? 'Сохрани первую версию проекта, чтобы добавлять приёмы.'
-        : 'Открой проект, чтобы применить стиль или приём.'}</p>}
-    <h2 className="section-title">Стиль ролика</h2>
-    {!stylesAvailable && sync === 'ready' && <p className="preset-hint">Полные стили и приёмы включатся после обновления сборщика.</p>}
-    <div className="preset-grid">
-      {styles.map(style => <article className="preset-card" key={style.id}><div className="preset-card-body">
-        <h3>{style.title}</h3><p>{style.description}</p>
-        <button type="button" className="outline-button" disabled={!stylesAvailable || !selected}
-          onClick={() => onApply({ ...style, wholeVideo: true })}>Применить стиль</button>
-      </div></article>)}
+        ? 'Собери первую версию ролика — после этого стиль и графику можно поставить отсюда.'
+        : 'Выбери стиль, чтобы посмотреть графику в нём. Чтобы поставить в ролик, открой проект.'}</p>}
+
+    {selected && body && <div className="format-row" role="group" aria-label="Формат кадра">
+      <strong>Формат кадра</strong>
+      {Object.keys(formats).map(id => <button type="button" key={id} aria-pressed={id === format} disabled={!canApply || id === format}
+        onClick={() => apply({ format: id, title: 'Формат ' + id + ', ' + formatTitles[id].toLowerCase() })}><b>{id}</b> {formatTitles[id]}</button>)}
+    </div>}
+
+    {shelf.length > 0 && <>
+      <h2 className="section-title">Стили клиентов</h2>
+      <div className="look-grid">{shelf.map(style => <LookCard key={style.look.name} title={style.look.name} look={style.look}
+        use={'Правил: ' + style.notes.length + ', своей графики: ' + style.graphics.length} current={body?.look?.name === style.look.name}
+        chosen={look.name === style.look.name} onChoose={() => setTried(style.look)}>
+        <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ look: style.look, title: 'Стиль «' + style.look.name + '»' })}>Поставить в ролик</button>
+      </LookCard>)}</div>
+    </>}
+    <h2 className="section-title">{shelf.length ? 'Готовые стили' : 'Стиль ролика'}</h2>
+    <div className="look-grid">
+      {looks.map(item => <LookCard key={item.id} {...item} current={body?.look?.name === item.title} chosen={look.name === item.title} onChoose={() => setTried(item.look)}>
+        <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ look: item.look, title: 'Стиль «' + item.title + '»' })}>Поставить в ролик</button>
+      </LookCard>)}
+      {styles.filter(style => style.id === 'vox').map(style => <LookCard key={style.id} id={style.id} title="VOX" use={style.description} look={lookOf({ styleId: 'vox' })}
+        current={body?.styleId === 'vox'} chosen={look.name === 'VOX'} onChoose={() => setTried(lookOf({ styleId: 'vox' }))}>
+        <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ id: 'vox', title: 'Стиль VOX' })}>Поставить в ролик</button>
+      </LookCard>)}
     </div>
-    <StyleLibrary readLibrary={readLibrary} canApply={Boolean(stylesAvailable && selected)} onApply={onApply} />
-    <h2 className="section-title">Быстрые вставки VOX</h2>
-    <div className="preset-grid">
-      {presets.map(preset => <article className="preset-card" key={preset.id}>
-        <video id={'example-' + preset.id} src={demoPath(preset.demo)} poster={demoPath(preset.poster)} controls playsInline
-          preload="none" aria-label={'Пример: ' + preset.title} />
-        <div className="preset-card-body">
-          <h3>{preset.title}</h3>
-          <p>{preset.use}</p>
-          <p className="preset-guidance">{preset.guidance}</p>
-          <button type="button" className="outline-button" disabled={!available || !selected} onClick={() => onApply(preset)}>Добавить в ролик</button>
-          <PresetRelations preset={preset} />
-        </div>
+    <p className="preset-guidance">Нужен другой? Напиши нейросети в проекте, какой хочется: она поправит цвета, шрифты и движение под клиента.</p>
+    {bridge?.saveStyle && body?.look && <SaveStyle body={body} bridge={bridge} onSaved={readClients} />}
+
+    <h2 className="section-title">Графика в стиле «{look.name}»</h2>
+    <p className="preset-hint">Фото не нужны. Наведи на карточку, чтобы посмотреть движение.{inUse && look.name !== inUse.name &&
+      ' В ролик графика встанет в его стиле — «' + inUse.name + '».'}</p>
+    <div className={'graphic-grid' + (vertical ? '' : ' wide')}>
+      {graphics.map(item => <article className="graphic-card" key={item.id}>
+        <ScenePreview look={look} sketch={example(item.id, look, vertical)} duration={item.durationMs} format={vertical ? '9:16' : '16:9'} label={'Пример: ' + item.title} />
+        <h3>{item.title}</h3>
+        <p>{item.use}</p>
+        <button type="button" className="outline-button" disabled={!canApply} onClick={() => onApply({ ...item, build: undefined, look: undefined, previewLook: inUse, vertical })}>Добавить</button>
       </article>)}
     </div>
+    <h2 className="section-title">Быстрые вставки</h2>
+    <p className="preset-hint">Одно слово или цифра. Место выбирается само, чтобы не закрыть лицо.</p>
+    <ul className="quick-list">{presets.map(preset => <li key={preset.id}>
+      <div><strong>{preset.title}</strong><p>{preset.use}</p></div>
+      <button type="button" className="outline-button" disabled={!available || !selected} onClick={() => onApply(preset)}>Добавить в ролик</button>
+    </li>)}</ul>
+    <StyleLibrary readLibrary={readLibrary} canApply={canApply} onApply={onApply} />
   </section>
+}
+
+// Поля формы → значения графики: строки списка — массив, числа — числа.
+function fieldValue(field, raw) {
+  if (field.type === 'lines') return raw.split('\n').map(line => line.trim()).filter(Boolean)
+  const numbers = raw.split(/\s+/).map(part => Number(part.replace(',', '.')))
+  return ['number', 'zoom'].includes(field.type) ? numbers.length === 1 ? numbers[0] : NaN : numbers
+}
+
+function GraphicPreview({ preset, form }) {
+  const item = findGraphic(preset.id)
+  const look = preset.previewLook ?? looks[0].look
+  const filled = Object.fromEntries(preset.fields.flatMap(field => {
+    const raw = String(form[field.key] ?? '').trim()
+    return raw ? [[field.key, field.type === 'text' ? raw : fieldValue(field, raw)]] : field.required ? [[field.key, item.example[field.key]]] : []
+  }))
+  let parameters = item.example
+  try { parameters = graphicParameters(item, filled) } catch {}
+  return <div className={'dialog-preview' + (preset.vertical ? '' : ' wide')}><ScenePreview look={look} sketch={example(item.id, look, preset.vertical, parameters)} duration={item.durationMs}
+    format={preset.vertical ? '9:16' : '16:9'} label="Как будет выглядеть" /></div>
 }
 
 export function PresetDialog({ preset, projectTitle, versionTitle, baseId, cursorMs, readRevision, pickImage, onClose, onSubmit, busy, error }) {
@@ -78,6 +174,8 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
   const [picking, setPicking] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [form, setForm] = useState({})
+  const graphic = findGraphic(preset.id)
   useEffect(() => {
     const dialog = modal.current
     const opener = document.activeElement
@@ -138,37 +236,45 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
         setFieldError('Заполни поле «' + field.label + '».')
         return
       }
-      if (['point', 'anchor', 'series', 'number', 'zoom'].includes(field.type)) {
-        const numbers = value.split(/\s+/).map(part => Number(part.replace(',', '.')))
-        if (numbers.some(number => !Number.isFinite(number))) {
+      if (field.type === 'lines') parameters[field.key] = fieldValue(field, value)
+      else if (['point', 'anchor', 'series', 'number', 'zoom'].includes(field.type)) {
+        const numbers = fieldValue(field, value)
+        if ([numbers].flat().some(number => !Number.isFinite(number))) {
           setFieldError('Проверь числа в поле «' + field.label + '».')
           return
         }
-        parameters[field.key] = ['number', 'zoom'].includes(field.type) ? numbers[0] : numbers
+        parameters[field.key] = numbers
       } else {
         parameters[field.key] = field.type === 'region' ? value.toUpperCase() : value
       }
+    }
+    if (graphic) {
+      try { graphicParameters(graphic, parameters) } catch (failure) { setFieldError(failure.message); return }
+      onSubmit({ ...timing, parameters })
+      return
     }
     const assets = added.filter(asset => preset.fields.some(field => field.type === 'image' && parameters[field.key] === asset.id))
     onSubmit({ ...timing, parameters, assets })
   }
   return <dialog className="project-dialog preset-dialog" ref={modal} aria-labelledby="preset-dialog-title"
     onCancel={event => { event.preventDefault(); if (!busy && !picking) onClose() }}>
-    <form onSubmit={submit}>
+    <form onSubmit={submit} onChange={event => { if (graphic) setForm(Object.fromEntries(new FormData(event.currentTarget))) }}>
       <h2 id="preset-dialog-title">{preset.title}</h2>
       <p>{projectTitle} · {versionTitle}</p>
       {loadError ? <><p className="dialog-error" role="alert">{loadError}</p>
         <button type="button" onClick={() => { setLoadError(''); setAttempt(value => value + 1) }}>Повторить загрузку</button></> :
         !revision ? <p role="status">Загружаем монтажную карту…</p> :
         !enoughTime ? <p role="alert">На этой версии нет доступного интервала.</p> :
-        preset.wholeVideo ? <p>Стиль будет применён ко всей новой версии ролика.</p> :
+        preset.wholeVideo ? <p>{preset.format ? 'Соберётся новая версия в этом формате. Прежняя останется.' : 'Стиль поменяет субтитры и графику во всём ролике. Соберётся новая версия, прежняя останется.'}</p> :
         <>
           {!preset.fields && <label>Текст вставки<input name="text" required maxLength={200} placeholder={preset.exampleText} disabled={busy} /></label>}
           {!preset.fields && <label>Место<select name="placement" defaultValue="auto" disabled={busy}>
             {placementOptions.map(([value, title]) => <option key={value} value={value}>{title}</option>)}
           </select></label>}
           {!preset.fields && <p className="preset-guidance">«Авто» ставит вставку туда, где нет лица. Если всё же закрыла — выбери место вручную.</p>}
-          {preset.fields?.map(field => field.type === 'image' ? <div className="preset-image-field" key={field.key}>
+          {graphic && <GraphicPreview preset={preset} form={form} />}
+          {preset.fields?.map(field => field.type === 'lines' ? <label key={field.key}>{field.label}<textarea name={field.key} required rows={field.max}
+            disabled={busy} placeholder={graphic.example[field.key].join('\n')} /></label> : field.type === 'image' ? <div className="preset-image-field" key={field.key}>
             <label>{field.label}<select name={field.key} required={field.required} disabled={busy || picking}
               value={selected[field.key] ?? ''} onChange={event => setSelected(current => ({ ...current, [field.key]: event.target.value }))}>
               <option value="">Выбери файл</option>
@@ -177,9 +283,10 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
             {pickImage && <button type="button" onClick={() => addImage(field.key)} disabled={busy || picking}>Добавить из общей папки</button>}
             {!pickImage && !images.length && <p>В этой версии пока нет изображений. Добавь файл в настольной студии.</p>}
           </div> : <label key={field.key}>{field.label}<input name={field.key} required={field.required}
-            type={['number', 'zoom'].includes(field.type) ? 'number' : 'text'} maxLength={field.key === 'text' ? 200 : 100}
+            type={['number', 'zoom'].includes(field.type) ? 'number' : 'text'} maxLength={field.max && field.type === 'text' ? field.max : field.key === 'text' ? 200 : 100}
             step="any" disabled={busy || picking} placeholder={field.type === 'point' ? '37.62 55.75' :
-              field.type === 'anchor' ? '0.5 0.5' : field.type === 'series' ? '10 25 40' : undefined} /></label>)}
+              field.type === 'anchor' ? '0.5 0.5' : graphic && graphic.example[field.key] !== undefined ? [graphic.example[field.key]].flat().join(' ') :
+              field.type === 'series' ? '10 25 40' : undefined} /></label>)}
           {preset.code === 'T04' && <p>Поставь склейку кадров в середину этого интервала.</p>}
           <div className="preset-timing">
             <label>Начало, сек<input name="start" type="number" step=".001" min="0" max={(duration - 1) / 1000}

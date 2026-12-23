@@ -21,7 +21,7 @@ test('the VOX catalog lists techniques with their fields and both quick presets'
   assert.match(text, /vox-torn-label/)
   assert.match(text, /vox-big-number/)
   assert.match(text, /placement: auto .*top, bottom, left, right/, 'Claude знает про место быстрой вставки')
-  assert.ok(text.length < 6000, 'каталог раздулся: ' + text.length)
+  assert.ok(text.length < 7000, 'каталог раздулся: ' + text.length)
 })
 
 test('without a style the catalog starts with both styles and their descriptions', () => {

@@ -3,12 +3,14 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { catalogText, explainRevision, mediaPath, StudioError, techniqueText, transcriptLines, withCurrentEngine } from './contracts.mjs'
+import { catalogText, drawingText, explainRevision, findLook, graphicText, lookWarnings, mediaPath, sketchOf, sketchValue, sketchWarnings,
+  StudioError, stylesText, techniqueText, transcriptLines, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
 import { rememberAssets } from './draft-assets.mjs'
 import { draftWithTranscript, findTranscript } from './transcript.mjs'
 import { describeSheet, frameSheet, frameTimes } from './frames.mjs'
+import { findOnShelf, readShelf, saveToShelf, shelfFolder } from './style-shelf.mjs'
 
 // Команды, которыми Claude Code работает с проектом через открытую студию.
 export class NotSignedIn extends Error {
@@ -23,7 +25,7 @@ const kinds = {
 }
 const kindOf = path => Object.keys(kinds).find(kind => kinds[kind].extensions.includes(extname(path).slice(1).toLowerCase())) ?? 'другое'
 const megabytes = size => (size / 1024 ** 2).toFixed(1).replace('.', ',')
-const names = 'catalog, technique, brief, transcript, frames, notes, files, add-file, duration, check, build'
+const names = 'styles, style, style-save, style-note, catalog, graphic, drawing, technique, brief, transcript, frames, notes, files, add-file, duration, check, build'
 // Claude Code часто запускает команды параллельно. Команды одного черновика идут по очереди,
 // иначе два add-file прочитают карту одновременно и один файл потеряется.
 const queues = new Map()
@@ -34,6 +36,22 @@ export function withDraftLock(key, task) {
   queues.set(key, tail)
   tail.then(() => { if (queues.get(key) === tail) queues.delete(key) })
   return next
+}
+
+const isVertical = card => card.format ? ['9:16', '4:5'].includes(card.format) : card.compositionId === 'studio-vox'
+
+// Что пройдёт проверку, но будет плохо смотреться: мелко, на месте субтитров, не успеют прочитать.
+function designAdvice(card) {
+  const lines = card.look ? lookWarnings(card.look).map(text => 'стиль: ' + text) : []
+  const captions = Boolean(card.captions.length || card.transcriptAssetId)
+  card.inserts.forEach((insert, index) => {
+    const sketch = sketchOf(insert, isVertical(card), card.look)
+    if (!sketch) return
+    for (const text of sketchWarnings(sketch, { durationMs: insert.endMs - insert.startMs, vertical: isVertical(card), captions })) {
+      lines.push('вставка №' + (index + 1) + ' (' + insert.presetId + '): ' + text)
+    }
+  })
+  return lines
 }
 
 export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBuild, ffmpeg = 'ffmpeg', download = fetch, wait = delay }) {
@@ -259,9 +277,11 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     if (card) {
       const source = card.assets?.find(item => item?.id === card.sourceAssetId)
       const final = state.artifacts?.find(item => item.profile === 'final' && item.revision_id === card.parentRevisionId)
-      lines.push('Черновик: стиль ' + (card.styleId ?? 'не выбран') + ', композиция ' + card.compositionId +
+      lines.push('Черновик: стиль ' + (card.look?.name ?? card.styleId ?? 'не выбран') + ', формат ' + (card.format ?? (isVertical(card) ? '9:16' : '16:9')) +
         ', исходник ' + (source?.path ?? 'не найден') + '.', await durationSummary(card, final), await speechSummary(card))
     }
+    const client = card?.look && findOnShelf(await readShelf(mediaRoot), card.look.name)
+    if (client?.notes.length) lines.push('Правила клиента «' + client.look.name + '»:', ...client.notes.map(note => '- ' + note))
     const version = currentNotes(projectVersions(state), card)
     if (version) lines.push('Правки: ' + version.notes.length + ', ' + version.title + '. Прочитай их командой notes.')
     return lines.join('\n')
@@ -289,6 +309,68 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       ', монтажная карта ' + display(values.timelineDurationMs) + ', финал базовой версии ' + display(values.exportedDurationMs) + '.'
   }
 
+  const shown = card => card.look ? '«' + card.look.name + '»' : card.styleId ?? null
+
+  async function styles() {
+    const card = await draft().catch(() => null)
+    return stylesText(await readShelf(mediaRoot), card && shown(card))
+  }
+
+  async function style(args) {
+    const name = args.join(' ').trim().replace(/^[«"]|[»"]$/g, '')
+    const card = await draft()
+    if (!name) return card.look ? 'Стиль ролика:\n' + JSON.stringify(card.look, null, 1) : 'Стиль: ' + (card.styleId ?? 'не выбран') + '. Список — команда styles.'
+    const { look: _look, styleId: _styleId, ...rest } = card
+    if (['vox', 'demo'].includes(name.toLowerCase())) {
+      await writeObject(draftDir, 'studio-revision.json', { ...rest, styleId: name.toLowerCase() })
+      return 'Стиль ролика — ' + name.toLowerCase() + '.'
+    }
+    const client = findOnShelf(await readShelf(mediaRoot), name)
+    const look = client?.look ?? findLook(name.toLowerCase())?.look
+    if (!look) throw new CommandError('Стиля «' + name + '» нет. Список — команда styles.')
+    await writeObject(draftDir, 'studio-revision.json', { ...rest, look })
+    return ['Стиль ролика — «' + look.name + '».', ...(client?.notes.length ? ['Правила клиента:', ...client.notes.map(note => '- ' + note)] : []),
+      ...(client?.graphics.length ? ['Его графика (показать: graphic <название>): ' + client.graphics.map(sketch => sketch.name).join(', ')] : [])].join('\n')
+  }
+
+  // Стиль ролика вместе с нарисованной в нём графикой — на полку клиента.
+  async function styleSave(args) {
+    const name = args.join(' ').trim()
+    const card = await draft()
+    if (!name) throw new CommandError('Назови клиента: style-save Кофейня Зерно.')
+    if (!card.look) throw new CommandError('Сначала поставь ролику стиль командой style и поправь его под клиента.')
+    let graphics
+    try {
+      graphics = (card.inserts ?? []).filter(item => item?.sketch?.name).map(item => sketchValue(item.sketch, id => id))
+    } catch (error) {
+      throw new CommandError(error.message)
+    }
+    const { style: saved, isNew, skipped } = await saveToShelf(await media(), { name, look: card.look, graphics })
+    await writeObject(draftDir, 'studio-revision.json', { ...card, look: saved.look })
+    return (isNew ? 'Стиль клиента создан' : 'Стиль клиента обновлён') + ': «' + saved.look.name + '», своей графики ' + saved.graphics.length +
+      '. Папка: ' + shelfFolder + '.' + (skipped ? ' Графика с фото не сохранена: ' + skipped + '.' : '')
+  }
+
+  async function styleNote(args) {
+    const note = args.join(' ').trim()
+    const card = await draft()
+    if (!note || note.length > 300) throw new CommandError('Напиши правило до 300 символов: style-note без жёлтого цвета.')
+    const client = card.look && findOnShelf(await readShelf(mediaRoot), card.look.name)
+    if (!client) throw new CommandError('У ролика нет стиля клиента. Сначала style-save <клиент>.')
+    await saveToShelf(await media(), { name: client.look.name, look: client.look, notes: [note] })
+    return 'Записано для «' + client.look.name + '»: ' + note
+  }
+
+  async function graphic(args) {
+    const card = await draft().catch(() => ({}))
+    const client = card.look && findOnShelf(await readShelf(mediaRoot), card.look.name)
+    try {
+      return graphicText(args.join(' '), { look: card.look, styleId: card.styleId, vertical: isVertical(card), own: client?.graphics ?? [] })
+    } catch (error) {
+      throw new CommandError(error.message)
+    }
+  }
+
   async function duration(args) {
     const [action, value] = args
     const target = action === 'set' ? targetFromSeconds(value) : null
@@ -306,8 +388,10 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const checked = explainRevision(local.card)
     if (!checked.ok) return checked.text
     const { warning } = reviewTiming(checked.revision, local)
-    return warning ? 'Проверь нарезку: build соберёт её без вопроса. ' + warning :
+    const text = warning ? 'Проверь нарезку: build соберёт её без вопроса. ' + warning :
       checked.text + (checked.revision.transcriptAssetId ? ' ' + captionsSummary(checked.revision) : '')
+    const advice = designAdvice(checked.revision)
+    return text + (advice.length ? '\nПоправь, чтобы хорошо смотрелось:\n' + advice.map(line => '- ' + line).join('\n') : '')
   }
 
   async function build() {
@@ -342,8 +426,10 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
   const commands = {
     catalog: async () => {
       const card = await draft().catch(() => null)
-      return catalogText(card?.styleId)
+      return catalogText(card?.styleId, card?.look)
     },
+    styles, style, graphic, 'style-save': styleSave, 'style-note': styleNote,
+    drawing: async () => drawingText(isVertical(await draft().catch(() => ({})))),
     technique: async args => {
       try {
         return techniqueText(args.join(' '))

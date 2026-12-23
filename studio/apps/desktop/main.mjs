@@ -11,7 +11,8 @@ import { macClaudeProbe, refreshDraftSessions, writeClaudeFiles } from './draft-
 import { createSignIn } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
-import { sourceAsset, sourceExtensions } from './contracts.mjs'
+import { looks, lookValue, nearestFormat, sketchValue, sourceAsset, sourceExtensions } from './contracts.mjs'
+import { readShelf, saveToShelf } from './style-shelf.mjs'
 import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { initialSourceTiming, editBaseline } from './duration.mjs'
 import { authorizeBuild, draftSnapshot, replaceDraft, rememberBuild } from './draft-state.mjs'
@@ -154,7 +155,9 @@ async function saveSourceDraft(directory, before, projectId, engineReleaseId, as
   const { cut, sourceTiming } = initialSourceTiming(asset.id, probeResult, before.preference?.targetDurationMs)
   const draft = { schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: engine,
     compositionId: 'studio-demo', sourceAssetId: asset.id, assets: [asset],
-    cut, captions: [], inserts: [], audioCues: [] }
+    // Формат — как снято: вертикальное видео остаётся вертикальным. Сменить можно полем format.
+    look: looks[0].look, format: nearestFormat(probeResult?.displayWidth ?? probeResult?.width, probeResult?.displayHeight ?? probeResult?.height) ?? '9:16',
+    crop: 'auto', mix: { voice: true }, cut, captions: [], inserts: [], audioCues: [] }
   return replaceDraft(directory, before, draft, { timing: sourceTiming })
 }
 // FFmpeg лежит в сборке рядом с FFprobe, при разработке берётся из системы.
@@ -404,6 +407,13 @@ bind('use-project-source', async (projectId, release, asset) => {
     return saveSourceDraft(directory, before, projectId, release, validated, await inspectVideo(source))
   })
 }, 'source_use')
+// Стили клиентов на экране «Стили и приёмы»: чтение без вопросов, если общая папка ещё не выбрана — пусто.
+bind('style-shelf', () => readShelf(settings.media))
+bind('style-save', async (name, look, sketches) => {
+  const { style, isNew } = await saveToShelf(await mediaFolder(), { name: String(name ?? ''), look: lookValue(look),
+    graphics: (Array.isArray(sketches) ? sketches : []).slice(0, 80).map(sketch => sketchValue(sketch, id => id)) })
+  return { name: style.look.name, isNew }
+})
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {
   if (!settings.server || options?.origin !== settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||

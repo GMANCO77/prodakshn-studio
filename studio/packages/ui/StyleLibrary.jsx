@@ -15,44 +15,40 @@ function LibraryContent({ library, canApply, onApply }) {
       [id, title, component].join(' ').toLocaleLowerCase('ru-RU').includes(search))
   }))
   return <div className="style-library-content">
-    <h3>VOX</h3>
-    <ul className="style-sources">
-      <li><SourceLink href={vox.rules}>Правила монтажа</SourceLink></li>
-      <li><SourceLink href={vox.library}>Оригинальная библиотека</SourceLink></li>
-      <li><SourceLink href={vox.reference}>Референсы и разборы</SourceLink></li>
-      <li><SourceLink href={vox.assets}>Исходные материалы</SourceLink></li>
-    </ul>
-    <details className="style-examples">
-      <summary>Оригинальные видео-примеры VOX</summary>
-      <p>На общем Google Диске в папке «примеры» → «Стили (1)» → «vox (1)» → «Демо (1)».</p>
-      <ul className="style-sources">{vox.demos.map(title => <li key={title}>{title}</li>)}</ul>
-    </details>
+    <p>Карты, фото в рваных рамках и переходы в журнальном стиле. Для части приёмов нужны фото.</p>
     <label className="style-search">Найти приём
       <input type="search" value={query} onChange={event => setQuery(event.target.value)}
         placeholder="Карта, переход или V08" />
     </label>
     <p className="live-region" role="status">{matches.every(group => !group.entries.length) ? 'Приёмов по этому запросу нет.' : ''}</p>
     {matches.map(group => group.entries.length > 0 && <section key={group.title}>
-      <h4>{group.title}</h4>
-      <ul className="style-techniques">{group.entries.map(entry => {
+      <h3>{group.title}</h3>
+      <div className="technique-grid">{group.entries.map(entry => {
         const technique = findTechnique('vox-' + entry.id.toLowerCase())
-        return <li key={entry.id}>
-          <div><strong>{entry.title}</strong><span>{entry.id} · {entry.component}</span></div>
-          {entry.frame && <SourceLink href={entry.frame}>Кадр</SourceLink>}
-          {technique && <button type="button" disabled={!canApply} aria-label={'Добавить ' + entry.title}
-            onClick={() => onApply(technique)}>Добавить</button>}
-        </li>
-      })}</ul>
+        const photos = technique?.fields.filter(field => field.type === 'image' && field.required).length
+        return <article className="graphic-card" key={entry.id}>
+          <img src={import.meta.env.BASE_URL + 'techniques/' + entry.id + '.jpg'} alt={'Кадр приёма «' + entry.title + '»'} loading="lazy" />
+          <h4>{entry.title}</h4>
+          <p>{technique?.use}</p>
+          {photos > 0 && <p className="needs-photo">{photos > 1 ? 'Нужны фото: ' + photos : 'Нужно фото'}</p>}
+          {technique && <button type="button" className="outline-button" disabled={!canApply} aria-label={'Добавить ' + entry.title}
+            onClick={() => onApply(technique)}>Добавить в ролик</button>}
+        </article>
+      })}</div>
     </section>)}
-    <p>В той же папке с демо есть кадр до и после обработки исторического фото (`HistoricPhoto`).</p>
-    <h3>Demo (1.4)</h3>
-    <ul className="style-sources">
-      <li><SourceLink href={demo.rules}>Правила</SourceLink></li>
-      <li><SourceLink href={demo.storyboard}>Сториборд 1.4</SourceLink></li>
-    </ul>
-    <h3>Примеры монтажа</h3>
-    <p>На Drive в папке «примеры» → «Клиенты (1)» → «test (1)» → «Экспорт (1)».</p>
-    <ul className="style-sources">{cases.map(item => <li key={item.title}>{item.title} · {item.description}</li>)}</ul>
+    <details className="style-examples">
+      <summary>Правила и исходники стилей</summary>
+      <ul className="style-sources">
+        <li><SourceLink href={vox.rules}>Правила монтажа VOX</SourceLink></li>
+        <li><SourceLink href={vox.library}>Библиотека VOX</SourceLink></li>
+        <li><SourceLink href={vox.reference}>Референсы и разборы</SourceLink></li>
+        <li><SourceLink href={vox.assets}>Исходные материалы</SourceLink></li>
+        <li><SourceLink href={demo.rules}>Правила Demo</SourceLink></li>
+        <li><SourceLink href={demo.storyboard}>Сториборд 1.4</SourceLink></li>
+      </ul>
+      <p>Видео-примеры — на общем Google Диске, «Стили (1)» → «vox (1)» → «Демо (1)»: {vox.demos.join(', ')}.</p>
+      <p>Примеры монтажа — «Клиенты (1)» → «test (1)» → «Экспорт (1)»: {cases.map(item => item.title).join(', ')}.</p>
+    </details>
   </div>
 }
 
@@ -77,7 +73,7 @@ function LibraryLoader({ readLibrary, canApply, onApply }) {
 export function StyleLibrary({ readLibrary, canApply, onApply }) {
   const [opened, setOpened] = useState(false)
   return <details className="style-library" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
-    <summary>Библиотека стилей редактора</summary>
+    <summary>Приёмы журнального стиля VOX: карты, фото, переходы</summary>
     {opened && <LibraryLoader readLibrary={readLibrary} canApply={canApply} onApply={onApply} />}
   </details>
 }

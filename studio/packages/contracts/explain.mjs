@@ -37,7 +37,7 @@ export function explainRevision(value) {
     const card = whole.revision
     return { ok: true, revision: card, text: 'Карта в порядке. Длительность монтажа ' +
       seconds(timelineDurationMs(card.cut.segments)) + ' с, отрезков ' + card.cut.segments.length +
-      ', титров ' + card.captions.length + ', вставок ' + card.inserts.length + ', звуков ' + card.audioCues.length + '.' }
+      ', титров ' + card.captions.length + ', вставок ' + card.inserts.length + ', звуков ' + card.audioCues.length + '. Стиль: ' + (card.look?.name ?? card.styleId ?? 'не выбран') + (card.format ? ', формат ' + card.format : '') + '.' }
   }
   const failed = text => ({ ok: false, text: 'Карта не прошла проверку:\n' + text })
   if (!isObject(value)) return failed('- ' + whole.error)

@@ -29,22 +29,24 @@ test('a path with a double quote is refused rather than breaking the shell line'
 
 test('the draft guide is short and only about studio commands', () => {
   const text = guideMarkdown()
-  assert.ok(text.split('\n').length < 60)
+  assert.ok(text.split('\n').length < 80)
   for (const needle of ['./.studio/studio brief', 'catalog', 'check', 'build', 'метки', 'add-file', 'timeline']) {
     assert.ok(text.includes(needle), needle)
   }
   assert.doesNotMatch(text, /tools\/venv\/bin\/python|ПЕРЕДАЧА|montazh/)
 })
 
-test('the guide makes Claude a co-author: own choices outside marks, proposals, ideas without building', () => {
+test('the guide makes Claude a co-author: own choices outside marks, proposals, its own drawings in the client style', () => {
   const text = guideMarkdown()
   const lines = text.split('\n')
-  assert.ok(lines.length < 60, 'памятка длиной ' + lines.length)
+  assert.ok(lines.length < 80, 'памятка длиной ' + lines.length)
   assert.ok(text.includes('## Творчество'))
   assert.ok(text.includes('выбирай приёмы сам'))
   assert.ok(text.includes('Предложения:'))
   assert.ok(lines.some(line => line.includes('Предложения:') && line.includes('секунд') && line.includes('«да»')))
   assert.ok(text.includes('Идея нового приёма:'))
-  assert.ok(text.includes('не строй его и не вставляй в ролик'))
+  // Автор, 2026-12-23: «чтобы нейронка сама могла рисовать» — свои рисунки разрешены, в цветах стиля.
+  assert.match(text, /нарисуй свою \(`presetId` `sketch`\)/)
+  assert.match(text, /style-save/)
   assert.ok(lines.some(line => line.includes('метки') && line.includes('не двигай')))
 })

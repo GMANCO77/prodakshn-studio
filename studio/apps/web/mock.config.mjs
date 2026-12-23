@@ -1,5 +1,8 @@
 // Dev-only: the Studio web UI with a fake /api/v1 so every screen can be looked at (npm run ui:mock, port 5199).
 // Data lives in memory and resets on restart. vite.config.mjs does not import this file, so builds never contain it.
+import { revision } from '../../packages/contracts/revision.mjs'
+import { looks } from '../../packages/contracts/looks.mjs'
+import { styleLibrary } from './server/style-library.mjs'
 import { sourceAsset } from '../../packages/contracts/source-media.mjs'
 
 const now = Date.now()
@@ -65,29 +68,13 @@ const state = {
   stylesEnabled: true
 }
 
-// Same shape as apps/web/server/style-library.mjs (what StyleLibrary.jsx reads: vox, demo, cases).
-const link = path => 'https://example.com/' + path
-const entry = (id, title, component) => ({ id, title, component, frame: link('frames/' + id + '.jpg') })
-const styleLibrary = {
-  vox: {
-    rules: link('vox/STYLE.md'), library: link('vox/library.md'), reference: link('vox/reference.md'), assets: link('vox/assets.md'),
-    demos: ['vox-templates.mp4', 'vox-kit-3.mp4'],
-    groups: [
-      { title: 'Вставки', entries: [entry('V06', 'Цифра, дата', 'BigNumber'), entry('V08', 'Карта: где это', 'PaperMap, RegionFill, MapPin'),
-        entry('V09', 'Линия времени', 'TimelineBar, Odometer')] },
-      { title: 'Переходы', entries: [entry('T01', 'Вход через рваную бумагу', 'TearReveal'), entry('T02', 'Поиск фокуса', 'FocusHunt')] }
-    ]
-  },
-  demo: { rules: link('demo/STYLE.md'), storyboard: link('demo/storyboard.md') },
-  cases: [{ title: 'Demo', description: 'Первое пробное превью' }, { title: 'Demo v2', description: 'Пробный монтаж с превью' }]
-}
-
 // The mock preview (presets/vox-big-number.mp4) is 2.8 s long, so the map fits in 2.8 s too:
 // two pieces of 1.2 s and 1.6 s, and the comments above sit inside the video.
-const revisionBody = id => ({
+const saved = new Map() // versions made on the styles screen
+const revisionBody = id => saved.get(id) ?? ({
   schemaVersion: 1,
   projectId: state.revisions.find(item => item.id === id)?.project_id ?? review,
-  parentRevisionId: null, engineReleaseId: engine, compositionId: 'studio-vox', styleId: 'vox',
+  parentRevisionId: null, engineReleaseId: engine, compositionId: 'studio-vox', look: looks[1].look, format: '9:16', mix: { voice: true },
   sourceAssetId: uid(900), transcriptAssetId: null,
   assets: [{ id: uid(900), path: 'source.mp4', sha256: 'a'.repeat(64), size: 1 }],
   cut: { segments: [{ start: 0, end: 1.2 }, { start: 2, end: 3.6, note: 'убрана пауза' }], words_per_caption: 3, replacements: {} },
@@ -97,8 +84,8 @@ const revisionBody = id => ({
     { startMs: 1900, endMs: 2700, anchor: 'timeline', text: 'Втрое за три месяца' }
   ],
   inserts: [
-    { startMs: 500, endMs: 1300, anchor: 'timeline', text: 'Цифра ×3', assetId: null, presetId: 'vox-v08' },
-    { startMs: 1700, endMs: 2600, anchor: 'timeline', text: 'Большая цифра', assetId: null, presetId: 'vox-big-number' }
+    { startMs: 500, endMs: 1300, anchor: 'timeline', text: 'Карта', assetId: null, presetId: 'vox-v08', parameters: { place: [37.62, 55.75], text: 'Москва' } },
+    { startMs: 1700, endMs: 2600, anchor: 'timeline', text: '×3', assetId: null, presetId: 'vox-big-number' }
   ],
   audioCues: []
 })
@@ -140,6 +127,21 @@ async function handle(req, res, path) {
     return send(res, { events: events.slice(0, limit ?? 100) })
   }
   if (path === 'styles/library') return send(res, styleLibrary)
+  const applyRoute = /^projects\/([^/]+)\/presets\/apply$/.exec(path)
+  if (applyRoute && method === 'POST') {
+    const { baseRevisionId, operationId: _operation, styleId, look, format, assets: _assets, ...insert } = await readBody(req)
+    const base = revisionBody(baseRevisionId)
+    const next = styleId || look ? { ...base, look, styleId } : format ? { ...base, format } :
+      { ...base, inserts: [...base.inserts, { text: insert.presetId, anchor: 'timeline', ...insert }] }
+    try {
+      const body = revision(JSON.parse(JSON.stringify(next)))
+      const id = uid(nextProject++)
+      saved.set(id, body)
+      const old = state.revisions.find(item => item.id === baseRevisionId)
+      state.revisions.unshift({ ...old, id, created_at: new Date().toISOString() })
+      return send(res, { revisionId: id }, 201)
+    } catch (error) { return send(res, { error: error.message }, 400) }
+  }
   if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './presets/vox-big-number.mp4' })
   const revisionRoute = /^revisions\/([^/]+)$/.exec(path)
   if (revisionRoute && method === 'GET') return send(res, { revision: revisionBody(revisionRoute[1]) })
@@ -218,7 +220,7 @@ export default {
   base: './',
   resolve: { dedupe: ['react', 'react-dom'] },
   esbuild: { jsx: 'automatic' },
-  server: { port: 5199, strictPort: true, fs: { allow: ['../..'] } },
+  server: { port: 5199, strictPort: true, fs: { allow: ['../../..'] } },
   plugins: [{
     name: 'mock-api',
     configureServer(server) {
