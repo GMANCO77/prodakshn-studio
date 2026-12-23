@@ -8,7 +8,7 @@ const scene = createScene(createElement)
 const urls = import.meta.glob(['../../../editor/public/looks/fonts/*.woff2', '../../../editor/public/fonts/Montserrat.ttf',
   '../../../editor/public/styles/vox/fonts/{Oswald,PlayfairDisplay,PlayfairDisplay-Italic,Caveat,OldStandard-Regular,OldStandard-Bold,OldStandard-Italic}.ttf'], { eager: true, query: '?url', import: 'default' })
 const requested = new Set()
-function useLookFonts(look) {
+export function useLookFonts(look) {
   useEffect(() => {
     for (const key of [look.fonts.head, look.fonts.body]) {
       if (requested.has(key)) continue

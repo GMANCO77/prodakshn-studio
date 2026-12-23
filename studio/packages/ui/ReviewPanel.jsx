@@ -46,11 +46,11 @@ export function ReviewPanel({ project, versions, selected, titleOf, notes, artif
         </label>
         {note.trim() && <div className="review-form-foot">
           <span>Ctrl + Enter</span>
-          <button className="primary-button" disabled={busy}>Добавить правку</button>
+          <button className="primary-button" data-sound="add" disabled={busy}>Добавить правку</button>
         </div>}
       </form>}
       {ordered.length > 0 ? <ol className="review-notes">{ordered.map(item => <li key={item.id}>
-        <button type="button" className="note-time" aria-label={'Перейти к ' + clock(item.time_ms)}
+        <button type="button" className="note-time" data-sound="note" aria-label={'Перейти к ' + clock(item.time_ms)}
           disabled={!Number.isFinite(item.time_ms)} onClick={() => onSeek(item.time_ms)}>{clock(item.time_ms)}</button>
         <div>
           <p>{item.text}</p>

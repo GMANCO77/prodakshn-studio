@@ -20,6 +20,7 @@ export const icons = {
   expand: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   menu: 'M4 7h16M4 12h16M4 17h16',
   close: 'M6 6l12 12M18 6L6 18',
+  down: 'M6 9l6 6 6-6',
   keyboard: 'M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M18 10h.01M8 14h8',
   wand: 'M5 19L15 9M17 3v4M15 5h4M19 11v3M17.500 12.500h3M8 4v3M6.500 5.500h3',
   shrink: 'M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5'
@@ -40,7 +41,7 @@ export const projectHref = (projectId, revisionId) => '#/' + projectId + (revisi
 
 // A tab list: only the chosen tab is in the Tab order, ←/→ move between tabs.
 // preventDefault() tells the player's shortcuts to leave the arrow alone.
-// Tab `key` gets the id `<id><key>-tab` and controls the panel `<id><key>-panel`.
+// Tab `key` gets the id `<id><key>-tab` and controls the panel `<id><key>-panel`; two tabs can share one: `panel`.
 export function Tabs({ id, label, tabs, current, onChoose, className }) {
   function keyDown(event) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
@@ -52,7 +53,7 @@ export function Tabs({ id, label, tabs, current, onChoose, className }) {
   }
   return <div className={className} role="tablist" aria-label={label}>
     {tabs.map(tab => <button key={tab.key} type="button" id={id + tab.key + '-tab'} role="tab"
-      aria-selected={current === tab.key} aria-controls={id + tab.key + '-panel'} tabIndex={current === tab.key ? 0 : -1}
+      aria-selected={current === tab.key} aria-controls={id + (tab.panel ?? tab.key) + '-panel'} tabIndex={current === tab.key ? 0 : -1}
       onKeyDown={keyDown} onClick={() => onChoose(tab.key)}>{tab.label}</button>)}
   </div>
 }

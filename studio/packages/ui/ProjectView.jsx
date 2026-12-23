@@ -2,16 +2,16 @@ import { useId, useRef, useState } from 'react'
 import { nextStep, projectSteps } from './model.mjs'
 import { catalogHref, icon, icons, projectHref, Tabs } from './parts.jsx'
 
-const tabs = [{ key: 'review', label: 'Ролик' }, { key: 'brief', label: 'Задание' }]
+const tabs = [{ key: 'review', label: 'Смотреть' }, { key: 'layers', label: 'По слоям', panel: 'review' }, { key: 'brief', label: 'Задание' }]
 const briefLimit = 4000
 const namesLimit = 400 // maxSpeechNames in contracts/source-media.mjs
 
-// The project screen: title, the path of the reel, the one next step, and the «Ролик» / «Задание» tabs.
-// `children` is the content of «Ролик»; `actions` are the Studio handlers, already wrapped in run();
+// The project screen: title, the path of the reel, the one next step, and the tabs «Смотреть», «По слоям», «Задание».
+// `children(layered)` is the reel itself: the first two tabs show the same player, whole or taken apart; `actions` are the Studio handlers, already wrapped in run();
 // `names` is the saved list of names for speech recognition, or null while there is no source to listen to;
 // `details` is versionDetails() of the selected version; `source` is the line about the source file.
 export function ProjectView({ project, versions, selected, titleOf, details, bridge, sharedDraftEnabled, busy, actions,
-  hasSource, names, wrongEngine, previewHint, finalHint, source, children }) {
+  hasSource, names, wrongEngine, previewHint, finalHint, source, canLayer, children }) {
   const [tab, setTab] = useState('review')
   const [tabProject, setTabProject] = useState(project.id)
   if (tabProject !== project.id) {
@@ -23,15 +23,18 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
   const { artifact, final, finalJob, notes } = details
   const steps = projectSteps({ project, selected, preview: artifact, final, finalJob, notes })
   const next = nextStep({ desktop: Boolean(bridge), hasSource, selected, details, wrongEngine, previewHint, finalHint })
+  const layered = tab === 'layers' && canLayer
+  const shownTabs = canLayer ? tabs : tabs.filter(item => item.key !== 'layers')
+  const current = tab === 'layers' && !canLayer ? 'review' : tab
   const older = selected && versions.indexOf(selected) > 0
 
   function choose(name) {
     // Both panels stay mounted (the brief keeps its draft), so stop the preview from playing out of sight.
-    if (name !== 'review') reviewPanel.current?.querySelectorAll('video').forEach(video => video.pause())
+    if (name === 'brief') reviewPanel.current?.querySelectorAll('video').forEach(video => video.pause())
     setTab(name)
   }
 
-  return <section className="project-view">
+  return <section className={'project-view' + (layered ? ' layered' : '')}>
     <header className="project-header">
       <h1 title={project.title}>{project.title}</h1>
       <div className="project-meta">
@@ -45,7 +48,7 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
     </header>
 
     <div className="project-nav">
-      <Tabs className="tabs" id={ids} label="Разделы проекта" tabs={tabs} current={tab} onChoose={choose} />
+      <Tabs className="tabs" id={ids} label="Разделы проекта" tabs={shownTabs} current={current} onChoose={choose} />
       <ol className="project-steps" aria-label="Этапы ролика">
         {steps.map(step => <li key={step.key} className={'step-' + step.state}
           aria-current={step.state === 'current' ? 'step' : undefined}>
@@ -58,9 +61,9 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
     <NextStep next={next} selected={selected} details={details} bridge={bridge} busy={busy} actions={actions} />
     {source}
 
-    <div className="project-panel" id={ids + 'review-panel'} role="tabpanel" aria-labelledby={ids + 'review-tab'}
-      hidden={tab !== 'review'} ref={reviewPanel}>{children}</div>
-    <div className="project-panel" id={ids + 'brief-panel'} role="tabpanel" aria-labelledby={ids + 'brief-tab'}
+    <div className="project-panel" id={ids + 'review-panel'} role="tabpanel" aria-labelledby={ids + current + '-tab'}
+      hidden={tab === 'brief'} ref={reviewPanel}>{children(layered)}</div>
+    <div className="project-panel brief-panel" id={ids + 'brief-panel'} role="tabpanel" aria-labelledby={ids + 'brief-tab'}
       hidden={tab !== 'brief'}>
       <BriefForm key={project.id} initial={project.brief ?? ''} busy={busy} onSave={actions.saveBrief} />
       <NamesForm key={project.id + '/' + names} initial={names} busy={busy} onSave={actions.saveNames} />
@@ -85,7 +88,7 @@ function NextStep({ next, selected, details, bridge, busy, actions }) {
     <ImportMap key={key} className={className} label={label} busy={busy} onFile={actions.importMap} /> :
     key === 'openFinal' ? <a key={key} className={className} href={'https://drive.google.com/file/d/' + final.drive_id + '/view'}
       target="_blank" rel="noreferrer">{label}</a> :
-    <button key={key} type="button" className={className} disabled={busy} onClick={actions[key]}>{label}</button>
+    <button key={key} type="button" className={className} disabled={busy} data-sound={key === 'buildFinal' ? 'final' : undefined} onClick={actions[key]}>{label}</button>
   return <div className={'next-step next-' + next.tone}>
     <div className="next-text">
       <b>{next.title}</b>

@@ -3,20 +3,21 @@ import { withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { sourceOf } from '../contracts/source-media.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
-import { archiveWithReadback, latestCheck, originalSources, queueHint, sourceSummary, speechNamesOf, versionDetails } from './model.mjs'
+import { archiveWithReadback, freshArtifacts, latestCheck, originalSources, taskTitle, timelineLanes, queueHint, sourceSummary, speechNamesOf, versionDetails } from './model.mjs'
 import { clearFrames } from './frames.mjs'
 import { Brand, date, icon, icons, onlineWorkers, projectHref } from './parts.jsx'
 import { Player } from './Player.jsx'
 import { ProjectsHome } from './ProjectsHome.jsx'
 import { ProjectView } from './ProjectView.jsx'
 import { ReviewPanel } from './ReviewPanel.jsx'
-import { Sidebar } from './Sidebar.jsx'
+import { TopBar } from './TopBar.jsx'
 import { DiagnosticCenter } from './DiagnosticCenter.jsx'
 import { AboutStudio } from './AboutStudio.jsx'
 import { Workshop } from './Workshop.jsx'
 import { buildHeader, diagnosticBuildId, StudioTransportError, traceHeader } from '../observability/request.mjs'
 import { diagnosticTraceId } from '../contracts/diagnostic-event.mjs'
 
+import { listenForClicks, play } from './sounds.mjs'
 import { sessionRequests } from './session-request.mjs'
 const bridge = globalThis.studioDesktop
 const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [], sources: [] }
@@ -48,7 +49,10 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   const [presetDialog, setPresetDialog] = useState(null)
   const [presetError, setPresetError] = useState('')
   const [sync, setSync] = useState('loading')
-  const [query, setQuery] = useState('')
+  const [stagedId, setStagedId] = useState(null) // the reel on the stage of the home page
+  const [pickSource, setPickSource] = useState(null) // a project just made from a task: ask for its video
+  const taskOperation = useRef(null)
+  const knownArtifacts = useRef(null)
   const stateGeneration = useRef(0)
   const playerControl = useRef(null) // { seek(ms) } from the Player
   const commentRef = useRef(null)
@@ -75,6 +79,10 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       setLocalSource(null)
       setImportProgress(null)
       presetOperation.current = null
+      taskOperation.current = null
+      knownArtifacts.current = null
+      setStagedId(null)
+      setPickSource(null)
     }
     try {
       if (next) sessionStorage.setItem('prodakshn-studio-session', JSON.stringify(next))
@@ -218,6 +226,20 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     return () => { current = false }
   }, [selected?.id, origin])
 
+  useEffect(() => { if (project?.id) setStagedId(project.id) }, [project?.id])
+  useEffect(() => listenForClicks(), [])
+  useEffect(() => { if (error || projectError || presetError) play('stop') }, [error, projectError, presetError])
+
+  // A finished build is worth a sound and a line: it often ends while the person is on another screen.
+  useEffect(() => {
+    if (sync !== 'ready') return
+    const [fresh] = freshArtifacts(knownArtifacts.current, data)
+    knownArtifacts.current = new Set(data.artifacts.map(item => item.id))
+    if (!fresh) return
+    play('done')
+    setMessage((fresh.profile === 'final' ? 'Финал готов: ' : 'Превью готово: ') + fresh.title)
+  }, [data.artifacts, sync])
+
   // A confirmation leaves by itself; an error stays until it is closed or the next action starts.
   useEffect(() => {
     if (!message) return
@@ -264,6 +286,25 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       setMessage(messages[kind])
       await refreshStudio().catch(() => {})
     }, kind === 'restore' ? setError : setProjectError)
+  }
+
+  // The task becomes a project with the same text as «Задание». Sent again after a failure, it goes on with the same project.
+  async function startFromTask(text) {
+    await run(async () => {
+      if (taskOperation.current?.text !== text) {
+        const created = await http('projects', { method: 'POST', body: { title: taskTitle(text) } })
+        taskOperation.current = { text, id: created.id, title: created.title ?? taskTitle(text) }
+      }
+      const { id, title } = taskOperation.current
+      await http('projects/' + id + '/brief', { method: 'POST', body: { brief: text } })
+      taskOperation.current = null
+      stateGeneration.current++
+      setData(current => ({ ...current, projects: [{ id, title, brief: text }, ...current.projects.filter(item => item.id !== id)] }))
+      select(id)
+      if (bridge) setPickSource(id)
+      setMessage('Проект создан, задание сохранено.')
+      await refreshStudio().catch(() => {})
+    })
   }
 
   async function cleanupPurgedPreviews() {
@@ -313,7 +354,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   }
   async function build(profile) {
     await http('revisions/' + selected.id + '/render', { method: 'POST', body: { profile } })
-    setMessage('Задание отправлено.')
+    setMessage(profile === 'final' ? 'Собираем финал.' : 'Собираем превью.')
     await refreshStudio().catch(() => {})
   }
   async function addSource() {
@@ -376,6 +417,17 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     }
     setMessage('Сохранено. Сборщик расшифрует речь заново, новые субтитры будут в следующей версии.')
   }
+  // true once it is saved: the field of the layer clears only then
+  async function addLayerNote(text) {
+    let saved = false
+    await run(async () => {
+      await http('revisions/' + selected.id + '/comments', { method: 'POST', body: { timeMs: playerTime, text } })
+      saved = true
+      setMessage('Правка добавлена.')
+      await refreshStudio().catch(() => {})
+    })
+    return saved
+  }
   function openSettings() { showProjectDialog('rename') }
   function sharedDraft(action) {
     return run(async () => {
@@ -406,6 +458,12 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     addComment: () => note.trim() && !busy && run(addComment),
     openSettings,
   }
+  useEffect(() => {
+    if (!pickSource || pickSource !== project?.id || busy) return
+    setPickSource(null)
+    actions.addSource()
+  }, [pickSource, project?.id, busy])
+
   const sourceLine = progress ? <p className="source-line" role="status">
     {progress.phase === 'copying' ? 'Копируем исходник в общую папку' : 'Читаем исходник'}: {progress.percent}%
     <progress max={100} value={progress.percent} aria-hidden="true" />
@@ -479,10 +537,8 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   </div>
 
   return <div className="app-shell">
-    <Sidebar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync}
-      query={query} setQuery={setQuery} busy={busy} bridge={bridge} appInfo={appInfo}
-      onCreate={() => showProjectDialog('create')} onSettings={() => setConfiguration(true)}
-      onSignOut={() => setLogin(null)} />
+    <TopBar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync} bridge={bridge} appInfo={appInfo}
+      onSettings={() => setConfiguration(true)} onSignOut={() => setLogin(null)} />
     <main>
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} bridge={bridge} readRevision={id => http('revisions/' + id)} readLibrary={() => http('styles/library')} /> :
@@ -508,22 +564,23 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
           <p>Они занимают место ещё сутки после удаления, потом их можно стереть. Исходники и финалы на Google Drive останутся.</p>
           <button type="button" className="outline-button" disabled={busy || sync !== 'ready'} onClick={cleanupPurgedPreviews}>Стереть превью</button>
         </div>}
-      </section> : !project ? <ProjectsHome data={data} query={query} sync={sync} busy={busy}
-        onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())}
+      </section> : !project ? <ProjectsHome data={data} sync={sync} busy={busy} desktop={Boolean(bridge)}
+        stagedId={stagedId} onStage={setStagedId} onTask={startFromTask} onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())}
         readPlayback={id => http('artifacts/' + id + '/play').then(value => value.url)} /> :
       <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} details={details} bridge={bridge}
         sharedDraftEnabled={data.sharedDraftEnabled}
         busy={busy} actions={actions} hasSource={Boolean(registeredSource || localAsset)}
         names={data.sourceChecksEnabled && (currentAsset || registeredSource) ? speechNamesOf(sources) : null} wrongEngine={wrongEngine}
-        previewHint={hint('preview')} finalHint={hint('final')} source={sourceLine}>
-        <div className="workspace">
+        previewHint={hint('preview')} finalHint={hint('final')} source={sourceLine}
+        canLayer={Boolean(playback) && timelineLanes(revisionMap).durationMs > 0}>{layered => <>
           <Player playback={playback} artifact={artifact} preview={preview} selected={selected} revisionMap={revisionMap} notes={notes}
+            layered={layered} busy={busy} onLayerNote={addLayerNote}
             onTime={setPlayerTime} controlRef={playerControl} onCommentKey={() => reviewControl.current?.focusComment() ?? false}
             onVideoError={() => setError('Превью недоступно. Открой версию повторно или обнови страницу.')} />
           <ReviewPanel project={project} versions={versions} selected={selected} titleOf={titleOf} notes={notes}
             artifact={artifact} playerTime={playerTime} note={note} setNote={setNote} busy={busy} commentRef={commentRef}
             controlRef={reviewControl} onComment={actions.addComment} onSeek={ms => playerControl.current?.seek(ms)} data={data} />
-        </div>
+        </>}
       </ProjectView>}
     </main>
     <div className="toasts">

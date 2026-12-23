@@ -1,3 +1,4 @@
+import { findGraphic } from '../contracts/graphics.mjs'
 import { findPreset } from '../contracts/presets.mjs'
 import { findTechnique } from '../contracts/style-techniques.mjs'
 import { timelineDurationMs } from '../contracts/revision.mjs'
@@ -6,8 +7,9 @@ import { StudioTransportError } from '../observability/request.mjs'
 export const stages = { queued: 'В очереди', preparing: 'Подготовка', rendering: 'Рендер', uploading: 'Загрузка',
   running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' }
 
-export const palette = { bg: '#F3F3F2', s1: '#FFFFFF', s2: '#F8F8F7', s3: '#E9E9E7', line: '#E2E2DF', line2: '#CFCFCB',
-  text: '#1A1B1D', text2: '#45474C', muted: '#686A70', acc: '#2F57D9', onAcc: '#FFFFFF', ok: '#23794A', bad: '#B3261E' }
+export const palette = { bg: '#1D1519', s1: '#2B2024', s2: '#241A1E', s3: '#3B2D32', line: '#44353A', line2: '#6D5A61',
+  text: '#FFF9F6', text2: '#DACBC7', muted: '#B7A5A3', acc: '#FFF1EA', onAcc: '#25181B', ok: '#7FE3B0', bad: '#FF9C92',
+  gold: '#FFC857', coral: '#FF8A65', violet: '#B99CFF', mint: '#7FE3B0' }
 
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -128,20 +130,40 @@ export function projectStatus(projectId, data) {
   return { key: 'draft', label: 'Черновик', count: 0 }
 }
 
+// «Ждут тебя»: следующий шаг за человеком. Остальное собирается само или уже готово.
+const waitsForPerson = key => !['building', 'final'].includes(key)
 export function projectSummary(data) {
-  const summary = { all: data.projects.length, review: 0, building: 0, final: 0 }
+  const summary = { all: data.projects.length, waiting: 0, review: 0, building: 0, final: 0 }
   for (const project of data.projects) {
     const key = projectStatus(project.id, data).key
     if (key in summary) summary[key] += 1
+    if (waitsForPerson(key)) summary.waiting += 1
   }
   return summary
 }
 
 export function filterProjects(projects, data, filter, query) {
   const needle = (query ?? '').trim().toLocaleLowerCase('ru-RU')
+  const fits = key => filter === 'waiting' ? waitsForPerson(key) : key === filter
   return projects.filter(project =>
-    (filter === 'all' || projectStatus(project.id, data).key === filter)
+    (filter === 'all' || fits(projectStatus(project.id, data).key))
     && (!needle || project.title.toLocaleLowerCase('ru-RU').includes(needle)))
+}
+
+// Название проекта из задачи одной строкой: первые слова, целиком. Переименовать можно в настройках.
+export function taskTitle(text, limit = 60) {
+  const line = text.trim().split('\n')[0].replace(/\s+/g, ' ')
+  const short = line.length <= limit ? line : line.slice(0, limit + 1).replace(/\s+\S*$/, '').slice(0, limit)
+  return short.replace(/[\s,.…;:–—-]+$/, '') || 'Новый ролик'
+}
+
+// Что собралось с прошлого обновления. known — id готовых файлов, null — первая загрузка: о старом не сообщаем.
+export function freshArtifacts(known, data) {
+  if (!known) return []
+  return data.artifacts.filter(item => !known.has(item.id)).map(item => {
+    const project = data.projects.find(entry => entry.id === data.revisions.find(version => version.id === item.revision_id)?.project_id)
+    return project && { profile: item.profile, title: project.title }
+  }).filter(Boolean)
 }
 
 export function projectSteps({ project, selected, preview, final, finalJob, notes }) {
@@ -205,7 +227,7 @@ const percent = value => Math.round(Math.min(100, Math.max(0, value)) * 100) / 1
 export function timelineLanes(revision) {
   const segments = revision?.cut?.segments ?? []
   const durationMs = segments.length ? timelineDurationMs(segments) : 0
-  if (!durationMs) return { durationMs: 0, cuts: [], inserts: [], captions: [] }
+  if (!durationMs) return { durationMs: 0, cuts: [], inserts: [], captions: [], sound: null }
   let offset = 0
   const cuts = segments.map(({ start, end }) => {
     const left = percent(offset / durationMs * 100)
@@ -218,8 +240,11 @@ export function timelineLanes(revision) {
   return {
     durationMs, cuts,
     inserts: (revision.inserts ?? []).filter(onTimeline).map(item => ({ ...lane(item),
-      label: findTechnique(item.presetId)?.code ?? findPreset(item.presetId)?.title ?? 'Вставка' })),
-    captions: (revision.captions ?? []).filter(onTimeline).map(lane),
+      label: item.sketch?.name ?? findGraphic(item.presetId)?.title ?? findTechnique(item.presetId)?.code ?? findPreset(item.presetId)?.title ?? 'Вставка' })),
+    // Титров в карте нет, а расшифровка есть — их пишет сборщик по речи на весь ролик.
+    captions: !revision.captions?.length && revision.transcriptAssetId ? [{ left: 0, width: 100, automatic: true }] :
+      (revision.captions ?? []).filter(onTimeline).map(lane),
+    sound: { music: Boolean(revision.mix?.music) },
   }
 }
 

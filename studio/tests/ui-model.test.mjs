@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { builderSummary, commentMarkers, contrast, filterProjects, hotkey, latestCheck, nextStep, originalSources, palette, plural, projectSteps, queueHint, sourceSummary, speechNamesOf, projectStatus, projectSummary,
+import { roleOf, roles } from '../packages/ui/sounds.mjs'
+import { builderSummary, commentMarkers, contrast, filterProjects, freshArtifacts, taskTitle, hotkey, latestCheck, nextStep, originalSources, palette, plural, projectSteps, queueHint, sourceSummary, speechNamesOf, projectStatus, projectSummary,
   stages, timecode, timelineLanes, versionDetails, versionStatus } from '../packages/ui/model.mjs'
 
 test('palette text pairs meet 4.5:1', () => {
-  for (const [fg, bg] of [['text','bg'],['text2','s2'],['text2','s3'],['muted','bg'],['muted','s1'],['muted','s2'],['acc','bg'],['acc','s1'],['onAcc','acc'],['onAcc','text'],['ok','s1'],['bad','bg'],['bad','s1'],['onAcc','bad']])
+  for (const [fg, bg] of [['text','bg'],['text2','s2'],['text2','s3'],['muted','bg'],['muted','s1'],['muted','s2'],['acc','bg'],['acc','s1'],['onAcc','acc'],['onAcc','text'],['ok','s1'],['bad','bg'],['bad','s1'],['onAcc','bad'],['text2','s1'],['muted','s3'],
+    ['onAcc','gold'],['onAcc','coral'],['onAcc','violet'],['onAcc','mint'],['gold','bg'],['coral','bg'],['violet','bg']])
     assert.ok(contrast(palette[fg], palette[bg]) >= 4.5, fg + ' on ' + bg)
-  assert.ok(contrast(palette.muted, palette.s3) < 4.5) // поэтому muted на s3 запрещён
   assert.equal(contrast('#FFFFFF', '#000000').toFixed(1), '21.0')
 })
 
@@ -121,7 +122,7 @@ test('project status priority and plural', () => {
 
 test('summary and filter by status and query', () => {
   const data = world()
-  assert.deepEqual(projectSummary(data), { all: 8, review: 2, building: 0, final: 2 })
+  assert.deepEqual(projectSummary(data), { all: 8, waiting: 6, review: 2, building: 0, final: 2 })
   // failed не входит в building
   assert.equal(projectSummary(data).building, 0)
   assert.deepEqual(filterProjects(data.projects, data, 'review', '').map(p => p.id), ['rv2', 'rv5'])
@@ -130,6 +131,7 @@ test('summary and filter by status and query', () => {
   assert.deepEqual(filterProjects(data.projects, data, 'all', 'зерно').map(p => p.id), ['rv2'])
   assert.deepEqual(filterProjects(data.projects, data, 'review', 'ЗЕРНО').map(p => p.id), ['rv2'])
   assert.deepEqual(filterProjects(data.projects, data, 'building', ''), [])
+  assert.equal(filterProjects(data.projects, data, 'waiting', '').length, 6)
 })
 
 test('steps: first unfinished is current, review counts notes', () => {
@@ -162,8 +164,8 @@ test('timeline lanes are proportional and labelled', () => {
   assert.deepEqual(lanes.inserts.map(i => i.label), ['V08', 'Вставка'])
   assert.deepEqual(lanes.inserts.map(i => [i.left, i.width]), [[25, 25], [0, 12.5]])
   assert.deepEqual(lanes.captions, [{ left: 0, width: 25 }])
-  assert.deepEqual(timelineLanes(null), { durationMs: 0, cuts: [], inserts: [], captions: [] })
-  assert.deepEqual(timelineLanes({ cut: { segments: [] } }), { durationMs: 0, cuts: [], inserts: [], captions: [] })
+  assert.deepEqual(timelineLanes(null), { durationMs: 0, cuts: [], inserts: [], captions: [], sound: null })
+  assert.deepEqual(timelineLanes({ cut: { segments: [] } }), { durationMs: 0, cuts: [], inserts: [], captions: [], sound: null })
 })
 
 test('comment markers clamp and survive unknown duration', () => {
@@ -265,4 +267,47 @@ test('the next step has one main button for every stage', () => {
   assert.equal(step({ artifact, notes: [{}], finalJob: { state: 'queued' } }).text, 'подсказка финала')
   assert.equal(step({ artifact, finalJob: { state: 'failed', error: 'Drive' } }).label, 'Повторить сборку финала')
   assert.equal(step({ artifact, notes: [{}], final: {}, finalJob: { state: 'succeeded' } }).action, 'openFinal')
+})
+
+test('a task in plain words gives the project its title', () => {
+  assert.equal(taskTitle('  Рилс для «Зерна»  про десерт.\nПодробности ниже'), 'Рилс для «Зерна» про десерт')
+  const long = taskTitle('Вертикальный рилс для кофейни «Зерно» про новый десерт, короткое меню и приглашение прийти в субботу утром')
+  assert.ok(long.length <= 60 && !/[\s,]$/.test(long), long)
+  assert.equal(taskTitle('а'.repeat(90)).length, 60)
+  assert.equal(taskTitle(' … '), 'Новый ролик')
+})
+
+test('only builds that finished after the first load are announced', () => {
+  const data = { projects: [{ id: 'p', title: 'Зерно' }], revisions: [{ id: 'r', project_id: 'p' }],
+    artifacts: [{ id: 'a', revision_id: 'r', profile: 'preview' }, { id: 'lost', revision_id: 'none', profile: 'preview' }] }
+  assert.deepEqual(freshArtifacts(null, data), [])
+  assert.deepEqual(freshArtifacts(new Set(['a']), data), [])
+  assert.deepEqual(freshArtifacts(new Set(), data), [{ profile: 'preview', title: 'Зерно' }])
+})
+
+test('timeline shows the layers a version really has', () => {
+  const cut = { segments: [{ start: 0, end: 2 }] }
+  const spoken = timelineLanes({ cut, captions: [], transcriptAssetId: 't', mix: { voice: true, music: { assetId: 'm' } },
+    inserts: [{ startMs: 0, endMs: 1000, sketch: { name: 'Чашка' } }] })
+  assert.deepEqual([spoken.captions, spoken.sound, spoken.inserts[0].label], [[{ left: 0, width: 100, automatic: true }], { music: true }, 'Чашка'])
+  const plain = timelineLanes({ cut })
+  assert.deepEqual([plain.captions, plain.sound], [[], { music: false }])
+})
+
+test('every button has a sound that fits its weight, and a silent one stays silent', () => {
+  const button = (classes = [], dataset = {}, around = false, disabled = false) => {
+    const element = { disabled, dataset, getAttribute: () => null, matches: selector => classes.some(name => selector === '.' + name),
+      closest: selector => selector.startsWith('nav') ? around ? {} : null : element }
+    return element
+  }
+  assert.equal(roleOf(button()), 'key')
+  assert.equal(roleOf(button(['primary-button'])), 'main')
+  assert.equal(roleOf(button([], {}, true)), 'nav')
+  assert.equal(roleOf(button(['primary-button'], { sound: 'final' })), 'final')
+  assert.equal(roleOf(button([], { sound: 'none' })), null)
+  assert.equal(roleOf(button([], {}, false, true)), null)
+  assert.equal(roleOf({ closest: () => null }), null)
+  const used = ['Studio', 'TopBar', 'ProjectsHome', 'ProjectView', 'Player', 'Layers', 'ReviewPanel'].flatMap(name =>
+    [...readFileSync(new URL('../packages/ui/' + name + '.jsx', import.meta.url), 'utf8').matchAll(/(?:data-sound="|[^.]play\(')([a-z]+)/g)].map(match => match[1]))
+  for (const role of new Set(used)) assert.ok(role === 'none' || roles.includes(role), role)
 })

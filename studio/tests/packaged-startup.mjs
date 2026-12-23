@@ -218,6 +218,15 @@ try {
   await submit({ email: 'desktop@example.com', password: 'synthetic-password' })
   await hasText('Тестовый монтажёр')
   sessionExpired = true
+  // Sounds travel inside the program and must decode under file://.
+  await action(() => {
+    const start = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) { globalThis.heardSounds = (globalThis.heardSounds ?? 0) + 1; return start.apply(this, args) }
+  })
+  await until('a button makes a sound', () => action(() => {
+    document.querySelector('.topbar-sections a').click()
+    return globalThis.heardSounds > 0
+  }))
   await click('Новый проект')
   await submit({ title: 'Служебная сборка' })
   await hasText('Служебная сборка')
@@ -291,9 +300,9 @@ try {
   assert.equal(archiveRequests.length, 2)
   assert.ok(archiveRequests.every(trace => localEvents.some(event => event.trace_id === trace &&
     event.event === 'request.failed' && event.attributes.route === 'project.trash')))
-  await until('archived project is hidden from navigation', () => action(() =>
-    document.querySelector('main h1')?.textContent === 'Корзина' && !document.querySelector('nav[aria-label="Проекты"] a')
-  ))
+  await until('archived project is in the trash', () => action(value =>
+    document.querySelector('main h1')?.textContent === 'Корзина' && document.querySelector('.trash-view li')?.textContent.includes(value),
+  'Проект после переименования'))
   await click('Восстановить')
   await hasText('Проект восстановлен.')
   await hasText('Версия 1')
