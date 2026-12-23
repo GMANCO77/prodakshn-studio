@@ -6,19 +6,8 @@ const { request } = require('node:http')
 const { join } = require('node:path')
 
 const closed = 'Открой Продакшн Студио и войди, затем повтори команду.'
-// Кодировка окна PowerShell, из которого вызвали studio.cmd. Знаков, которых в ней нет, немного — заменяем похожими.
-const tables = { 866: 'ibm866', 1251: 'windows-1251' }
-const similar = { '«': '"', '»': '"', '—': '-', '–': '-', '−': '-', '…': '...', '×': 'x', '₽': 'руб.', '→': '->', '„': '"', '“': '"', '”': '"', '’': "'", '•': '-', '≤': '<=', '≥': '>=' }
-function encode(text, codepage) {
-  const label = tables[Number(codepage)]
-  if (!label) return text
-  const bytes = new Map([...new TextDecoder(label).decode(Uint8Array.from({ length: 256 }, (_, index) => index))].map((char, index) => [char, index]))
-  return Buffer.from([...text].flatMap(char => bytes.has(char) ? [bytes.get(char)] :
-    [...(similar[char] ?? '?')].map(item => bytes.get(item) ?? 63)))
-}
-const say = (stream, text) => stream.write(stream.isTTY ? text : encode(text, process.env.STUDIO_CODEPAGE))
 const fail = message => {
-  say(process.stderr, message + '\n')
+  process.stderr.write(message + '\n')
   process.exitCode = 1
 }
 
@@ -44,7 +33,7 @@ else {
       if (response.statusCode === 401 || response.statusCode === 403) return fail(closed)
       let data = {}
       try { data = JSON.parse(text) } catch {}
-      if (response.statusCode === 200 && typeof data.text === 'string') say(process.stdout, data.text + '\n')
+      if (response.statusCode === 200 && typeof data.text === 'string') process.stdout.write(data.text + '\n')
       else fail(typeof data.error === 'string' ? data.error : 'Студия не смогла выполнить команду.')
     })
   })
