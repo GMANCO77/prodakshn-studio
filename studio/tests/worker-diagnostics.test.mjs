@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { createDiagnostics } from '../apps/worker/diagnostics/logger.mjs'
 import { heartbeatObserver } from '../apps/worker/diagnostics/heartbeat.mjs'
 import { captureProcessLogs } from '../apps/worker/diagnostics/process-logs.mjs'
-import { runWorker } from '../apps/worker/run.mjs'
+import { restartRequested, runWorker } from '../apps/worker/run.mjs'
 
 const engine = 'b'.repeat(40)
 const jobId = randomUUID()
@@ -239,6 +239,18 @@ const fakeRender = [
   "console.log('Render process finished')",
   "fs.writeSync(3, JSON.stringify({process:'remotion',index:1,phase:'exited',exit_code:0,duration_ms:4})+'\\n')"
 ].join('\n')
+
+test('on Mac the update request is found by itself and never outlives an interrupted update', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'studio-request-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const asked = (platform, now) => restartRequested({}, { platform, home, now })
+  assert.equal(asked('darwin'), false)
+  await mkdir(join(home, '.prodakshn-studio'))
+  await writeFile(join(home, '.prodakshn-studio', 'restart-requested'), '')
+  assert.equal(asked('darwin'), true)
+  assert.equal(asked('win32'), false)
+  assert.equal(asked('darwin', Date.now() + 3_700_000), false)
+})
 
 test('Worker leaves for an update only after finishing its job', { timeout: 8000 }, async t => {
   const { root, env, job } = await workerFixture(t, fakeRender)

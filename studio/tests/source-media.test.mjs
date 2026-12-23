@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { importSource } from '../apps/desktop/import-source.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
 import { checkSource, verifyPendingSource } from '../apps/worker/source-check.mjs'
+import { sourceAsset } from '../packages/contracts/source-media.mjs'
 
 test('imports an outside video to an isolated project path and the Mac checks the copied bytes', async t => {
   const area = await mkdtemp(join(tmpdir(), 'studio-source-'))
@@ -63,6 +64,15 @@ test('an interrupted copy leaves no published or partial video', async t => {
     if (percent > 0) throw new Error('copy interrupted')
   }), /copy interrupted/)
   assert.deepEqual(await readdir(join(root, 'Проекты', projectId, 'Исходники')), [])
+})
+
+test('the same file can be sent again with names for speech recognition', () => {
+  const asset = { id: randomUUID(), path: 'Проекты/Клип.mp4', size: 45, sha256: 'a'.repeat(64) }
+  assert.deepEqual(sourceAsset(asset), asset)
+  assert.equal(sourceAsset({ ...asset, names: ' Патонг,\nБанг\t Тао; Патонг,, ' }).names, 'Патонг, Банг Тао')
+  assert.equal(sourceAsset({ ...asset, names: '' }).names, '')
+  assert.throws(() => sourceAsset({ ...asset, names: 'а'.repeat(401) }), /до 400 символов/)
+  assert.throws(() => sourceAsset({ ...asset, names: ['Патонг'] }), /текстом/)
 })
 
 test('source routes authenticate, reject invalid paths and support older workers', async () => {

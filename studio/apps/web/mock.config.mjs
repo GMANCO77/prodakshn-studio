@@ -1,5 +1,7 @@
 // Dev-only: the Studio web UI with a fake /api/v1 so every screen can be looked at (npm run ui:mock, port 5199).
 // Data lives in memory and resets on restart. vite.config.mjs does not import this file, so builds never contain it.
+import { sourceAsset } from '../../packages/contracts/source-media.mjs'
+
 const now = Date.now()
 const ago = minutes => new Date(now - minutes * 60000).toISOString()
 const uid = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
@@ -17,6 +19,7 @@ const diagnosticEvents = new Map([[
 ]])
 
 const state = {
+  sourceChecksEnabled: true,
   displayName: 'Автор',
   projects: [
     { id: review, title: 'Анна — рост подписчиков ×3', brief: 'Стиль VOX. На 0:12 крупная цифра «×3». Титры снизу, без эмодзи.' },
@@ -153,6 +156,12 @@ async function handle(req, res, path) {
     const project = { id: uid(nextProject++), title: String(data.title ?? '').trim(), brief: '' }
     state.projects.unshift(project)
     return send(res, { id: project.id, title: project.title }, 201)
+  }
+  const sourceRoute = /^projects\/([^/]+)\/source$/.exec(path)
+  if (sourceRoute && method === 'POST') {
+    const saved = { project_id: sourceRoute[1], asset: sourceAsset(await readBody(req)), status: 'waiting', checks: [] }
+    state.sources.unshift(saved)
+    return send(res, saved, 201)
   }
   const briefRoute = /^projects\/([^/]+)\/brief$/.exec(path)
   if (briefRoute && method === 'POST') {

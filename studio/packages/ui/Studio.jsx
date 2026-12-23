@@ -3,7 +3,7 @@ import { withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { sourceOf } from '../contracts/source-media.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
-import { archiveWithReadback, queueHint, sourceSummary, versionDetails } from './model.mjs'
+import { archiveWithReadback, latestCheck, originalSources, queueHint, sourceSummary, speechNamesOf, versionDetails } from './model.mjs'
 import { clearFrames } from './frames.mjs'
 import { Brand, date, icon, icons, onlineWorkers, projectHref } from './parts.jsx'
 import { Player } from './Player.jsx'
@@ -180,7 +180,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   const currentAsset = selected ? sourceOf(revisionMap) : localAsset
   const registeredSource = currentAsset
     ? sources.find(item => item.asset.id === currentAsset.id)
-    : selected ? null : sources[0]
+    : selected ? null : originalSources(sources)[0]
   const unsentSource = !selected && data.sourceChecksEnabled && localAsset && !registeredSource
   const progress = importProgress?.projectId === project?.id ? importProgress : null
   const wrongEngine = worker && selected?.engineReleaseId &&
@@ -329,8 +329,15 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       setImportProgress(null)
     }
   }
-  async function registerSource(asset) {
-    if (!data.sourceChecksEnabled || sources.some(item => item.asset.id === asset.id)) return
+  // Имена проекта действуют и на новый исходник. Просьба с именами всегда идёт последней: без задания на сборку
+  // сервер отдаёт сборщику только самую новую запись проекта (studio_worker_next).
+  async function registerSource(asset, names = speechNamesOf(sources)) {
+    if (!data.sourceChecksEnabled || sources.some(item => item.asset.id === asset.id)) return false
+    await sendSource(asset)
+    if (names) await sendSource({ ...asset, id: crypto.randomUUID(), names })
+    return true
+  }
+  async function sendSource(asset) {
     const saved = await http('projects/' + project.id + '/source', { method: 'POST', body: asset })
     stateGeneration.current++
     setData(current => ({ ...current, sources: [saved, ...(current.sources ?? []).filter(item =>
@@ -361,6 +368,14 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     setMessage('Задание сохранено.')
     await refreshStudio().catch(() => {})
   }
+  // Сборщик получает тот же файл ещё раз, уже с подсказкой, и расшифровывает речь заново.
+  async function saveNames(names) {
+    const { id, path, sha256, size } = currentAsset ?? registeredSource.asset
+    if (!await registerSource({ id, path, sha256, size }, names)) {
+      await sendSource({ id: crypto.randomUUID(), path, sha256, size, names })
+    }
+    setMessage('Сохранено. Сборщик расшифрует речь заново, новые субтитры будут в следующей версии.')
+  }
   function openSettings() { showProjectDialog('rename') }
   function sharedDraft(action) {
     return run(async () => {
@@ -387,6 +402,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     buildFinal: () => run(() => build('final')),
     rebuild: () => run(rebuild),
     saveBrief: text => run(() => saveBrief(text)),
+    saveNames: names => run(() => saveNames(names)),
     addComment: () => note.trim() && !busy && run(addComment),
     openSettings,
   }
@@ -397,7 +413,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     Исходник сохранён, но сборщики о нём ещё не знают. <button type="button" className="link-button" disabled={busy}
       onClick={actions.registerSource}>Отправить на проверку</button>
   </p> : registeredSource && <p className="source-line" role="status">
-    <strong>{registeredSource.asset.path.split('/').at(-1)}</strong><span>{sourceSummary(registeredSource, online)}</span>
+    <strong>{registeredSource.asset.path.split('/').at(-1)}</strong><span>{sourceSummary(latestCheck(registeredSource, sources), online)}</span>
   </p>
   function titleOf(item) { return 'Версия ' + (versions.length - versions.indexOf(item)) }
 
@@ -496,7 +512,8 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
         readPlayback={id => http('artifacts/' + id + '/play').then(value => value.url)} /> :
       <ProjectView project={project} versions={versions} selected={selected} titleOf={titleOf} details={details} bridge={bridge}
         sharedDraftEnabled={data.sharedDraftEnabled}
-        busy={busy} actions={actions} hasSource={Boolean(registeredSource || localAsset)} wrongEngine={wrongEngine}
+        busy={busy} actions={actions} hasSource={Boolean(registeredSource || localAsset)}
+        names={data.sourceChecksEnabled && (currentAsset || registeredSource) ? speechNamesOf(sources) : null} wrongEngine={wrongEngine}
         previewHint={hint('preview')} finalHint={hint('final')} source={sourceLine}>
         <div className="workspace">
           <Player playback={playback} artifact={artifact} preview={preview} selected={selected} revisionMap={revisionMap} notes={notes}

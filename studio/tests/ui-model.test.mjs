@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { builderSummary, commentMarkers, contrast, filterProjects, hotkey, nextStep, palette, plural, projectSteps, queueHint, sourceSummary, projectStatus, projectSummary,
+import { builderSummary, commentMarkers, contrast, filterProjects, hotkey, latestCheck, nextStep, originalSources, palette, plural, projectSteps, queueHint, sourceSummary, speechNamesOf, projectStatus, projectSummary,
   stages, timecode, timelineLanes, versionDetails, versionStatus } from '../packages/ui/model.mjs'
 
 test('palette text pairs meet 4.5:1', () => {
@@ -9,6 +9,19 @@ test('palette text pairs meet 4.5:1', () => {
     assert.ok(contrast(palette[fg], palette[bg]) >= 4.5, fg + ' on ' + bg)
   assert.ok(contrast(palette.muted, palette.s3) < 4.5) // поэтому muted на s3 запрещён
   assert.equal(contrast('#FFFFFF', '#000000').toFixed(1), '21.0')
+})
+
+test('a source sent again with names stays the same source with a fresher check', () => {
+  const asset = { id: 'one', path: 'a.mp4', sha256: 'a' }
+  const first = { asset, status: 'ready' }
+  const named = { asset: { ...asset, id: 'two', names: 'Патонг' }, status: 'checking' }
+  const cleared = { asset: { ...asset, id: 'three', names: '' }, status: 'waiting' }
+  assert.deepEqual(originalSources([named, first]), [first])
+  assert.equal(latestCheck(first, [named, first]), named)
+  assert.equal(latestCheck(first, [first]), first)
+  assert.equal(speechNamesOf([named, first]), 'Патонг')
+  assert.equal(speechNamesOf([cleared, named, first]), '')
+  assert.equal(speechNamesOf([first]), '')
 })
 
 test('the studio tells builders apart', () => {

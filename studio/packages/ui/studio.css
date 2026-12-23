@@ -360,6 +360,8 @@ kbd { padding: 1px 6px; background: var(--s2); border: 1px solid var(--line2); b
 /* Brief */
 .brief-form { display: grid; gap: 12px; max-width: 860px; }
 .brief-form textarea { min-height: 240px; padding: 14px 16px; font-size: 15px; line-height: 1.55; }
+.names-form { margin-top: 28px; }
+.brief-form.names-form textarea { min-height: 84px; }
 .brief-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; color: var(--text2); font-size: 13px; }
 .brief-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .brief-save { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: var(--text2); font-size: 13px; }

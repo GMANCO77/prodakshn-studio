@@ -4,12 +4,14 @@ import { catalogHref, icon, icons, projectHref, Tabs } from './parts.jsx'
 
 const tabs = [{ key: 'review', label: 'Ролик' }, { key: 'brief', label: 'Задание' }]
 const briefLimit = 4000
+const namesLimit = 400 // maxSpeechNames in contracts/source-media.mjs
 
 // The project screen: title, the path of the reel, the one next step, and the «Ролик» / «Задание» tabs.
 // `children` is the content of «Ролик»; `actions` are the Studio handlers, already wrapped in run();
+// `names` is the saved list of names for speech recognition, or null while there is no source to listen to;
 // `details` is versionDetails() of the selected version; `source` is the line about the source file.
 export function ProjectView({ project, versions, selected, titleOf, details, bridge, sharedDraftEnabled, busy, actions,
-  hasSource, wrongEngine, previewHint, finalHint, source, children }) {
+  hasSource, names, wrongEngine, previewHint, finalHint, source, children }) {
   const [tab, setTab] = useState('review')
   const [tabProject, setTabProject] = useState(project.id)
   if (tabProject !== project.id) {
@@ -61,6 +63,7 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
     <div className="project-panel" id={ids + 'brief-panel'} role="tabpanel" aria-labelledby={ids + 'brief-tab'}
       hidden={tab !== 'brief'}>
       <BriefForm key={project.id} initial={project.brief ?? ''} busy={busy} onSave={actions.saveBrief} />
+      <NamesForm key={project.id + '/' + names} initial={names} busy={busy} onSave={actions.saveNames} />
       {sharedDraftEnabled && bridge?.syncDraft && <div className="shared-draft" aria-label="Общий черновик">
         <button type="button" className="outline-button" disabled={busy} onClick={actions.saveSharedDraft}>Сохранить общий черновик</button>
         <button type="button" className="outline-button" disabled={busy} onClick={actions.openSharedDraft}>Открыть общий в Claude Code</button>
@@ -120,6 +123,26 @@ function BriefForm({ initial, busy, onSave }) {
     </div>
     <div className="brief-save">
       <button className="primary-button" disabled={busy || !changed}>Сохранить задание</button>
+      {changed && <span>Есть несохранённые изменения</span>}
+    </div>
+  </form>
+}
+
+// The builder whispers these to speech recognition, so subtitles spell them right from the start.
+function NamesForm({ initial, busy, onSave }) {
+  const [text, setText] = useState(initial ?? '')
+  const hint = useId()
+  const changed = text !== (initial ?? '')
+  return <form className="brief-form names-form" onSubmit={event => { event.preventDefault(); onSave(text) }}>
+    <label>Имена и названия<textarea rows={3} maxLength={namesLimit} value={text} aria-describedby={hint} disabled={initial === null}
+      onChange={event => setText(event.target.value)} placeholder="Редактор Вершинин, Патонг, Банг Тао, эскроу-счёт" /></label>
+    <div className="brief-foot">
+      <p id={hint}>{initial === null ? 'Сначала добавь исходник.' :
+        'Как писать их в субтитрах, через запятую. После сохранения сборщик расшифрует речь заново.'}</p>
+      <span className="brief-count">{text.length} из {namesLimit}</span>
+    </div>
+    <div className="brief-save">
+      <button className="outline-button" disabled={busy || !changed}>Сохранить имена</button>
       {changed && <span>Есть несохранённые изменения</span>}
     </div>
   </form>

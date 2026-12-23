@@ -1,8 +1,8 @@
 import { spawn, execFileSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { revision, uuid } from '../../packages/contracts/revision.mjs'
@@ -13,6 +13,15 @@ import { prepareTranscript, whisperSettings } from './transcribe.mjs'
 import { createDiagnostics, diagnosticsConfig, elapsed } from './diagnostics/logger.mjs'
 import { heartbeatObserver } from './diagnostics/heartbeat.mjs'
 import { captureProcessLogs, captureToolLifecycle, observeRemotionProgress } from './diagnostics/process-logs.mjs'
+
+// Windows передаёт путь к просьбе сама (tools/windows-worker.ps1). На Маке его пишет «Обновить сборщик.command» и сам же
+// убирает; просьба старше часа осталась от оборванного обновления, иначе служба больше никогда не взяла бы задание.
+export function restartRequested(env, { platform = process.platform, home = homedir(), now = Date.now() } = {}) {
+  if (env.STUDIO_RESTART_REQUEST) return existsSync(env.STUDIO_RESTART_REQUEST)
+  if (platform !== 'darwin') return false
+  const asked = statSync(join(home, '.prodakshn-studio', 'restart-requested'), { throwIfNoEntry: false })
+  return Boolean(asked && now - asked.mtimeMs < 3_600_000)
+}
 
 function configuration(env) {
   const root = resolve(env.STUDIO_REPO_ROOT ?? process.cwd())
@@ -297,8 +306,8 @@ export async function runWorker({
     log.emit('INFO', 'worker.ready', { durationMs: elapsed(started) })
     console.info('Исполнитель готов. Версия движка:', config.engine)
     while (!shutdown.aborted) {
-      // «Обновить сборщик» в программе для Windows: уходим только здесь, между заданиями, чтобы не оборвать сборку.
-      if (env.STUDIO_RESTART_REQUEST && existsSync(env.STUDIO_RESTART_REQUEST)) {
+      // «Обновить сборщик»: уходим только здесь, между заданиями, чтобы не оборвать сборку.
+      if (restartRequested(env)) {
         console.info('Просьба обновиться: сборщик освобождается.')
         break
       }

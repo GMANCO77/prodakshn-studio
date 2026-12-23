@@ -28,7 +28,7 @@ const asked = home => readFile(restartRequest(home), 'utf8').then(() => true, ()
 
 test('a stopped builder starts by the same file as a double click', async t => {
   const { home, place, builder, seen, state } = await computer(t)
-  assert.deepEqual(await builder.status(), { supported: true, found: true, running: false, updating: false, release })
+  assert.deepEqual(await builder.status(), { supported: true, background: false, found: true, running: false, updating: false, release })
   await writeFile(restartRequest(home), 'old') // осталась от прошлого раза
   assert.equal(await builder.start(), true)
   assert.deepEqual(seen.opened, [join(place, 'tools', 'Сборщик Windows.cmd')])
@@ -67,10 +67,31 @@ test('the folder is asked for once and only a real builder folder is accepted', 
   assert.equal(await isBuilderFolder(undefined), false)
 })
 
+test('on Mac the button opens the update file, which waits for the running build itself', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'studio-builder-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const place = join(home, 'prodakshn-studio')
+  await mkdir(join(place, 'tools'), { recursive: true })
+  await mkdir(join(place, '.git'))
+  await mkdir(join(home, '.prodakshn-studio'))
+  const file = join(place, 'tools', 'Обновить сборщик.command')
+  await writeFile(file, '')
+  const opened = []
+  const builder = createLocalBuilder({ platform: 'darwin', home, held: async () => true, release: async () => release,
+    open: async path => { opened.push(path); return '' } })
+  assert.deepEqual(await builder.status(), { supported: true, background: true, found: true, running: true, updating: false, release })
+  assert.equal(await builder.start(), true)
+  assert.deepEqual(opened, [file])
+  assert.equal(await asked(home), false)
+  await writeFile(restartRequest(home), '')
+  assert.equal((await builder.status()).updating, true)
+  assert.equal(await isBuilderFolder(place), false) // для Windows это не папка сборщика
+})
+
 test('other systems do not get the button', async () => {
-  const builder = createLocalBuilder({ platform: 'darwin' })
+  const builder = createLocalBuilder({ platform: 'linux' })
   assert.deepEqual(await builder.status(), { supported: false })
-  await assert.rejects(builder.start(), /только в Windows/)
+  await assert.rejects(builder.start(), /только в Windows и на Маке/)
 })
 
 test('the button says what will happen', () => {

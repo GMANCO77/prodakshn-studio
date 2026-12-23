@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import { CommandError, createCommands, NotSignedIn, readObject, writeObject } from '../apps/desktop/commands.mjs'
-import { transcriptPath } from '../packages/contracts/transcript.mjs'
+import { transcriptFolder } from '../packages/contracts/transcript.mjs'
 import { durationFile, sourceTimingFile } from '../apps/desktop/duration.mjs'
 
 const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
@@ -46,8 +46,9 @@ async function setup({ card = draft, brief = 'Субтитры снизу, ст�
   return { root, draftDir, mediaRoot, run, posts, readDraft, done: () => rm(root, { recursive: true, force: true }) }
 }
 
-async function speak(mediaRoot, change) {
-  const file = join(mediaRoot, ...transcriptPath(projectId, sourceId).split('/'))
+const transcriptPath = name => transcriptFolder(projectId) + '/' + name + '.json'
+async function speak(mediaRoot, change, name = 'first') {
+  const file = join(mediaRoot, ...transcriptPath(name).split('/'))
   await mkdir(dirname(file), { recursive: true })
   await writeFile(file, JSON.stringify({ schemaVersion: 1, sourceSha256: 'd'.repeat(64), language: 'ru', duration: 13, words: [
     { word: 'Привет', start: 0, end: 0.4 }, { word: 'это', start: 0.5, end: 0.7 }, { word: 'Москва', start: 12.25, end: 12.9 }], ...change }))
@@ -177,13 +178,31 @@ test('the transcript joins the draft once, and switched off subtitles stay off',
     const card = await s.readDraft()
     assert.equal(card.assets.length, 2)
     assert.equal(card.assets[1].id, card.transcriptAssetId)
-    assert.equal(card.assets[1].path, transcriptPath(projectId, sourceId))
+    assert.equal(card.assets[1].path, transcriptPath('first'))
     assert.match(await s.run('brief'), /слов 3\. Субтитры сборщик поставит сам/)
     await writeFile(join(s.draftDir, 'studio-revision.json'), JSON.stringify({ ...card, transcriptAssetId: null }))
     assert.match(await s.run('brief'), /Субтитры выключены/)
     assert.equal((await s.readDraft()).transcriptAssetId, null)
     await s.run('build')
     assert.equal(s.posts[0].revision.assets.length, 2)
+  } finally { await s.done() }
+})
+
+test('a transcript made again with names replaces the old one, unless subtitles are off', async () => {
+  const s = await setup()
+  try {
+    await speak(s.mediaRoot, { createdAt: '2026-12-23T10:00:00Z' })
+    await s.run('check')
+    const first = await s.readDraft()
+    await speak(s.mediaRoot, { createdAt: '2026-12-23T11:00:00Z', names: 'Москва' }, 'second')
+    await s.run('check')
+    const second = await s.readDraft()
+    assert.deepEqual(second.assets.map(item => item.path).slice(1), [transcriptPath('second')])
+    assert.equal(second.transcriptAssetId, second.assets[1].id)
+    assert.notEqual(second.transcriptAssetId, first.transcriptAssetId)
+    await writeFile(join(s.draftDir, 'studio-revision.json'), JSON.stringify({ ...first, transcriptAssetId: null }))
+    await s.run('check')
+    assert.deepEqual(await s.readDraft(), { ...first, transcriptAssetId: null })
   } finally { await s.done() }
 })
 

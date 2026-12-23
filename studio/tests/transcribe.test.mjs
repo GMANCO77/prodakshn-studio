@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { transcriptPath } from '../packages/contracts/transcript.mjs'
+import { transcriptFolder } from '../packages/contracts/transcript.mjs'
 import { prepareTranscript, whisperSettings } from '../apps/worker/transcribe.mjs'
 import { verifyPendingSource } from '../apps/worker/source-check.mjs'
 import { createHash } from 'node:crypto'
@@ -35,12 +35,35 @@ test('the transcript is written once next to the project sources, without builde
     await heard({ language: 'ru', duration: 1, text: 'Привет', words })(settings, args)
   }
   assert.equal(await prepareTranscript(config(folder), { projectId, asset }, { signal, run }), 'ready')
-  const file = join(folder, ...transcriptPath(projectId, asset.id).split('/'))
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')),
-    { schemaVersion: 1, sourceSha256: asset.sha256, language: 'ru', duration: 1, words })
+  const place = join(folder, ...transcriptFolder(projectId).split('/'))
+  const [file, ...others] = await readdir(place)
+  assert.deepEqual(others, [])
+  const { createdAt, ...saved } = JSON.parse(await readFile(join(place, file), 'utf8'))
+  assert.deepEqual(saved, { schemaVersion: 1, sourceSha256: asset.sha256, names: '', language: 'ru', duration: 1, words })
+  assert.ok(Date.parse(createdAt))
   assert.equal(await prepareTranscript(config(folder), { projectId, asset }, { signal, run }), 'exists')
   assert.equal(calls, 1)
-  assert.deepEqual(await readdir(join(file, '..')), [asset.id + '.json'])
+  assert.deepEqual(await readdir(place), [file])
+})
+
+test('names are whispered to the model, a new list makes a new transcript, a known one is not heard twice', async t => {
+  const folder = await media(t)
+  const place = join(folder, ...transcriptFolder(projectId).split('/'))
+  const said = []
+  const run = async (settings, args) => {
+    said.push(args.find(item => item.startsWith('--names=')) ?? '')
+    await heard({ language: 'ru', duration: 1, words })(settings, args)
+  }
+  let minute = 0
+  const now = () => new Date(Date.UTC(2026, 11, 23, 12, ++minute))
+  const prepare = names => prepareTranscript(config(folder), { projectId, asset: { ...asset, ...(names === undefined ? {} : { names }) } }, { signal, run, now })
+  assert.equal(await prepare(), 'ready')
+  assert.equal(await prepare('Патонг, -Банг Тао'), 'ready')
+  assert.equal(await prepare('Патонг, -Банг Тао'), 'exists')
+  assert.equal(await prepare(), 'exists') // обычная проверка подсказку не отменяет
+  assert.equal(await prepare(''), 'ready') // имена убрали: снова прежняя, но теперь самая новая
+  assert.deepEqual(said, ['', '--names=Патонг, -Банг Тао'])
+  assert.equal((await readdir(place)).length, 3)
 })
 
 test('a broken result leaves no file, and without faster-whisper nothing runs', async t => {

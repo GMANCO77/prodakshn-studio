@@ -1,29 +1,38 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { readFile, realpath, stat } from 'node:fs/promises'
+import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { maxTranscriptSize, sourceOf, transcriptOf, transcriptPath } from './contracts.mjs'
+import { isTranscriptPath, maxTranscriptSize, sourceOf, transcriptFolder, transcriptOf } from './contracts.mjs'
 import { rememberAssets, restoreAssets } from './draft-assets.mjs'
 import { draftSnapshot, inside, writeObject } from './draft-state.mjs'
 
-// Готовая расшифровка исходника этого черновика или null, если сборщик её ещё не сделал.
+// Самая новая расшифровка исходника этого черновика или null, если сборщик её ещё не сделал.
 export async function findTranscript(card, mediaRoot) {
   const source = sourceOf(card)
   if (!source || !mediaRoot) return null
+  let newest = null
   try {
-    const path = transcriptPath(card.projectId, source.id)
     const root = await realpath(mediaRoot)
-    const file = await realpath(join(root, ...path.split('/')))
-    if (!inside(root, file) || (await stat(file)).size > maxTranscriptSize) return null
-    const bytes = await readFile(file)
-    const transcript = transcriptOf(JSON.parse(bytes.toString('utf8')), source.sha256)
-    return transcript && { path, words: transcript.words, size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
-  } catch {
-    return null // файла ещё нет или Google Drive его не докачал
-  }
+    const folder = await realpath(join(root, ...transcriptFolder(card.projectId).split('/')))
+    for (const name of await readdir(folder)) {
+      if (!name.endsWith('.json') || name.startsWith('.')) continue
+      const found = await readTranscript(root, join(folder, name), source.sha256).catch(() => null) // Google Drive ещё не докачал
+      if (found && (!newest || found.createdAt > newest.createdAt)) newest = { ...found, path: transcriptFolder(card.projectId) + '/' + name }
+    }
+  } catch {} // папки ещё нет
+  return newest
 }
 
-// Черновик, в котором данные файлов целы, а готовая расшифровка подключена: по ней сборщик сам ставит субтитры. Вызывать под замком черновика.
-// Файл уже в карте — не трогаем: transcriptAssetId null рядом с ним значит «субтитры выключены».
+async function readTranscript(root, path, sha256) {
+  const file = await realpath(path)
+  if (!inside(root, file) || (await stat(file)).size > maxTranscriptSize) return null
+  const bytes = await readFile(file)
+  const transcript = transcriptOf(JSON.parse(bytes.toString('utf8')), sha256)
+  return transcript && { words: transcript.words, names: transcript.names, createdAt: transcript.createdAt,
+    size: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') }
+}
+
+// Черновик, в котором данные файлов целы, а самая новая расшифровка подключена: по ней сборщик сам ставит субтитры.
+// Вызывать под замком черновика. Файл расшифровки есть, а transcriptAssetId null — человек выключил субтитры, не трогаем.
 export async function draftWithTranscript(directory, mediaRoot) {
   let snapshot = await draftSnapshot(directory)
   const restored = await restoreAssets(directory, snapshot.card)
@@ -32,13 +41,14 @@ export async function draftWithTranscript(directory, mediaRoot) {
     snapshot = await draftSnapshot(directory)
   }
   const { card } = snapshot
-  if (!card || card.transcriptAssetId || !Array.isArray(card.assets)) return snapshot
-  const path = transcriptPath(card.projectId, card.sourceAssetId)
-  if (card.assets.some(asset => asset?.path === path)) return snapshot
+  if (!Array.isArray(card?.assets)) return snapshot
+  const attached = card.assets.find(asset => isTranscriptPath(card.projectId, asset?.path))
+  if (attached ? attached.id !== card.transcriptAssetId : card.transcriptAssetId) return snapshot
   const found = await findTranscript(card, mediaRoot)
-  if (!found) return snapshot
-  const asset = { id: randomUUID(), path, sha256: found.sha256, size: found.size }
+  if (!found || found.path === attached?.path) return snapshot
+  const asset = { id: randomUUID(), path: found.path, sha256: found.sha256, size: found.size }
   await rememberAssets(directory, [asset])
-  await writeObject(directory, 'studio-revision.json', { ...card, assets: [...card.assets, asset], transcriptAssetId: asset.id })
+  await writeObject(directory, 'studio-revision.json',
+    { ...card, assets: [...card.assets.filter(item => item !== attached), asset], transcriptAssetId: asset.id })
   return draftSnapshot(directory)
 }

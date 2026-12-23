@@ -1,5 +1,8 @@
-// Расшифровка речи исходника. Её пишет сборщик после проверки файла, а программа находит по этому же пути.
-export const transcriptPath = (projectId, sourceId) => 'Проекты/' + projectId + '/Расшифровки/' + sourceId + '.json'
+// Расшифровки речи исходника. Их пишет сборщик после проверки файла, а программа берёт самую новую. Имя файла — от его
+// содержимого: версии ссылаются на расшифровку по контрольной сумме, поэтому готовый файл никогда не меняется, и два
+// сборщика не перезапишут работу друг друга.
+export const transcriptFolder = projectId => 'Проекты/' + projectId + '/Расшифровки'
+export const isTranscriptPath = (projectId, path) => typeof path === 'string' && path.startsWith(transcriptFolder(projectId) + '/')
 export const maxTranscriptSize = 20_000_000
 
 const time = value => Number.isFinite(value) && value >= 0
@@ -8,7 +11,7 @@ const validWord = word => typeof word?.word === 'string' && time(word.start) && 
 // null, если это не расшифровка нужного исходника: другой файл, обрыв записи, чужой формат.
 export function transcriptOf(value, sha256) {
   if (value?.schemaVersion !== 1 || value.sourceSha256 !== sha256 || !Array.isArray(value.words) || !value.words.every(validWord)) return null
-  return value
+  return { ...value, names: typeof value.names === 'string' ? value.names : '', createdAt: Date.parse(value.createdAt) || 0 }
 }
 
 // Фразы с началом и концом в секундах исходника: новая после точки, паузы или десяти секунд.

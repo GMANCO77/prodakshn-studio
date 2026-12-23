@@ -61,6 +61,12 @@ const sourcePhrases = { ready: 'исходник готов', checking: 'про�
 const sourceCheck = (source, worker) => Array.isArray(source.checks) ?
   source.checks.find(item => item.workerId === worker.id)?.status : source.status
 
+// Записи с полем names — тот же файл, отправленный на новую расшифровку с подсказкой. Свежие идут первыми.
+export const originalSources = sources => sources.filter(item => item.asset.names === undefined)
+export const speechNamesOf = sources => sources.find(item => item.asset.names !== undefined)?.asset.names ?? ''
+export const latestCheck = (source, sources) => source && (sources.find(item =>
+  item.asset.path === source.asset.path && item.asset.sha256 === source.asset.sha256) ?? source)
+
 // Что с исходником у каждого сборщика, который сейчас в сети.
 export function sourceSummary(source, online) {
   if (!online.length) return source.status === 'ready' ? 'исходник готов, но сборщики не в сети' :
@@ -89,14 +95,14 @@ export function builderSummary(online) {
 }
 
 // The button of the builder on this computer. `release` is the version in its folder, `expected` is what the studio waits for.
-export function localBuilderView({ found, running, updating, release, pressed, expected }) {
+export function localBuilderView({ found, running, updating, release, pressed, expected, background = false }) {
   const outdated = Boolean(release && expected && release !== expected)
   if (updating) return { button: 'Обновляем сборщик…', waiting: true, main: false,
     text: 'Он закончит текущую сборку, обновится и включится сам.' }
   if (running) return outdated ?
     { button: 'Обновить сборщик', waiting: false, main: true, text: 'Вышла новая версия. Без обновления сборщик не возьмёт задания.' } :
     { button: 'Обновить сборщик', waiting: false, main: false, text: release && expected ? 'Работает, версия свежая.' : 'Работает на этом компьютере.' }
-  if (pressed) return { button: 'Запускаем сборщик…', waiting: true, main: false, text: 'Подожди немного. Окно сборщика не закрывай.' }
+  if (pressed) return { button: 'Запускаем сборщик…', waiting: true, main: false, text: background ? 'Смотри окно Терминала. Когда там будет «Готово», его можно закрыть.' : 'Подожди немного. Окно сборщика не закрывай.' }
   return { button: 'Запустить сборщик', waiting: false, main: false,
     text: found ? 'На этом компьютере он выключен. При запуске обновится сам.' : 'Понадобится указать папку сборщика.' }
 }

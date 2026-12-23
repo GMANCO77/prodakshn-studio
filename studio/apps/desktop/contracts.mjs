@@ -11,7 +11,7 @@ const load = name => import(new URL(name, base).href)
 export const contractsBase = base.href
 export const { revision, mediaPath, StudioError, uuid } = await load('revision.mjs')
 export const { sourceAsset, sourceExtensions, maxSourceSize, sourceOf } = await load('source-media.mjs')
-export const { maxTranscriptSize, transcriptLines, transcriptOf, transcriptPath } = await load('transcript.mjs')
+export const { isTranscriptPath, maxTranscriptSize, transcriptFolder, transcriptLines, transcriptOf } = await load('transcript.mjs')
 export const { currentEngine, withCurrentEngine } = await load('engine.mjs')
 export const { catalogText, techniqueText } = await load('catalog.mjs')
 export const { explainRevision } = await load('explain.mjs')

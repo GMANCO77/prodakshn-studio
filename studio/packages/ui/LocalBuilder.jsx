@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { localBuilderView } from './model.mjs'
 
-// «Сборщик на этом компьютере»: only the Windows program has it (bridge.builderStatus), the site and the Mac do not.
+// «Сборщик на этом компьютере»: only the program has it (bridge.builderStatus), the site does not.
 export function LocalBuilder({ bridge, expected }) {
   const [status, setStatus] = useState(null)
   const [error, setError] = useState('')
@@ -13,7 +13,7 @@ export function LocalBuilder({ bridge, expected }) {
     if (alive.current && value) setStatus(value)
     return value
   }
-  // Asking Windows starts a small program, so it happens on opening and on return to the window, not all the time;
+  // Asking the system starts a small program, so it happens on opening and on return to the window, not all the time;
   // while a start or an update is under way, every three seconds.
   const waiting = pressed || Boolean(status?.updating)
   useEffect(() => {

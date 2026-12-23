@@ -252,6 +252,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const project = state.projects?.find(item => item.id === projectId)
     if (!project) throw new CommandError('Проект не найден или лежит в корзине.')
     const lines = ['Проект: ' + project.title, 'Задание:', project.brief?.trim() ? project.brief : 'Задание пока пустое — спроси автора.', '']
+    const names = state.sources?.find(item => item.project_id === projectId && item.asset?.names !== undefined)?.asset.names
+    if (names) lines.push('Имена и названия пиши так: ' + names + '.')
     let card = null
     try { card = await draft() } catch (error) { lines.push(error.message) }
     if (card) {
