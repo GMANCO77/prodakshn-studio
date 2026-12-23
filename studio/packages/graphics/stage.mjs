@@ -48,7 +48,15 @@ export function clearOfFace(sketch, faces, vertical, bandTop) {
   const bottom = Math.max(...texts.map(item => item.y + item.size * unit * 0.95))
   const [head, chin] = [Math.min(...boxes.map(([, y, , h]) => y - h * 0.38)) * 100, Math.max(...boxes.map(([, y, , h]) => y + h * 1.06)) * 100]
   const height = bottom - top
-  if (top >= chin || bottom <= head) return sketch
+  // Надпись сбоку от лица (широкий кадр) остаётся на месте. Ширина букв — с запасом.
+  const span = item => {
+    const width = Math.min(item.w ?? 86, item.text.length * item.size * 0.62 * (vertical ? 1 : 0.5625))
+    const left = item.align === 'left' ? item.x - (item.w ?? 86) / 2 : item.x - width / 2
+    return [left, left + width]
+  }
+  const [from, to] = [Math.min(...boxes.map(([x]) => x)) * 100, Math.max(...boxes.map(([x, , w]) => x + w)) * 100]
+  const beside = texts.every(item => { const [left, right] = span(item); return right <= from || left >= to })
+  if (beside || top >= chin || bottom <= head) return sketch
   const place = chin + height + 1 <= bandTop ? chin + 0.5 : head - height - 1 >= (vertical ? 12 : 4) ? head - height - 1 : vertical ? 12 : 5
   return { ...sketch, elements: sketch.elements.map(item => ({ ...item, y: item.y + place - top })) }
 }

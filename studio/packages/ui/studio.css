@@ -391,6 +391,8 @@ code { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere; }
 
 /* Styles and techniques */
 .scene-preview { position: relative; width: 100%; overflow: hidden; background: #6d655c; }
+/* Белая половина с графикой не должна сливаться с белым окном. */
+.scene-preview::after { content: ""; position: absolute; inset: 0; border: 1px solid var(--line); border-radius: inherit; pointer-events: none; }
 .scene-person { position: absolute; inset: 0; overflow: hidden; background: linear-gradient(200deg, #b9ab98, #5f564d); }
 .scene-person i, .scene-person b { position: absolute; left: 50%; translate: -50% 0; background: #3d3733; }
 .scene-person i { top: 21%; height: 24%; aspect-ratio: 4 / 5; border-radius: 50%; }

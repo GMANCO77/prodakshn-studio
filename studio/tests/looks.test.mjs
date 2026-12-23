@@ -52,6 +52,8 @@ test('the person stays in frame next to graphics', () => {
   const note = sketchValue({ background: 'none', elements: [{ ...text, y: 40 }] })
   const moved = clearOfFace(note, face, true, 62).elements[0].y
   assert.ok(moved > 51 || moved < 20, 'надпись осталась на лице: ' + moved)
+  const aside = sketchValue({ background: 'none', elements: [{ ...text, x: 31, y: 64, w: 50, align: 'left' }] })
+  assert.equal(clearOfFace(aside, { boxes: [[0.6, 0.2, 0.2, 0.6]] }, false, 78), aside)
   assert.equal(cameraScale([3000, 6000], 0), 1)
   assert.ok(cameraScale([3000, 6000], 3100) > 1.11 && cameraScale([3000, 6000], 6100) < 1.01)
   for (let at = 0; at < 20000; at += 100) assert.ok(cameraScale([500, 900, 4000], at) >= 1 && cameraScale([500, 900, 4000], at) < 1.2)
