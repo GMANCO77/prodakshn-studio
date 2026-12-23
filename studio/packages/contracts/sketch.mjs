@@ -240,6 +240,7 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
           (long.spot.lines > 1 ? ' (элемент ' + (long.index + 1) + ' займёт строк: ' + long.spot.lines + ')' : '') + ' — разведи по y, уменьши size или задай h')
       }
     }
+    if (one.spot.top < 3) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') упирается в верх кадра — опусти ниже')
     if (vertical && one.spot.bottom > 83) found.push('элемент ' + (one.index + 1) + ' (' + one.item.kind + ') низко: там кнопки соцсети, держи текст выше y 80')
   })
   const paths = sketch.elements.filter(item => item.kind === 'path').map(item => ({ item, span: pathSpan(item.d) })).filter(({ span }) => span)
