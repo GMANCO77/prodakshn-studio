@@ -21,6 +21,50 @@ function validArchiveTimestamp(value) {
 function json(body, status = 200) {
   return Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 }
+// Сайт хранит ключ продления в cookie, которую скрипты страницы не видят; программа шлёт его в теле запроса сама.
+const cookie = '__Secure-studio-session'
+const cookieHeader = (value, seconds) => ({ 'set-cookie': cookie + '=' + encodeURIComponent(value) +
+  '; Path=/api/v1/session; Max-Age=' + seconds + '; HttpOnly; Secure; SameSite=Strict' })
+function withHeaders(response, headers) {
+  for (const [name, value] of Object.entries(headers)) response.headers.set(name, value)
+  return response
+}
+// Чужой сайт cookie не получит (SameSite), а этот заголовок браузер подделать не даёт.
+function ownPage(request) {
+  if (!['same-origin', null].includes(request.headers.get('sec-fetch-site'))) throw new StudioError(403, 'Запрос пришёл с другого сайта.')
+}
+function storedSession(request) {
+  ownPage(request)
+  const found = new RegExp('(?:^|;\\s*)' + cookie + '=([^;]*)').exec(request.headers.get('cookie') ?? '')?.[1]
+  try { return found ? decodeURIComponent(found) : null } catch { return null }
+}
+const openSession = ({ accessToken, refreshToken, expiresAt }) => withHeaders(json({ accessToken }),
+  cookieHeader(refreshToken, Math.max(0, Math.floor((expiresAt - Date.now()) / 1000))))
+
+async function sessionRoutes(request, path, store) {
+  const data = await bodyOf(request)
+  if (path === 'login') {
+    if (data.cookie === true) ownPage(request)
+    if (typeof data.password !== 'string' || !data.password || data.password.length > 256) {
+      throw new StudioError(400, 'Введи пароль.')
+    }
+    const session = await store.login(label(data.email, 'email'), data.password)
+    return data.cookie === true ? openSession(session) : json(session)
+  }
+  const sent = data.refreshToken !== undefined
+  const key = sent ? label(data.refreshToken, 'сессия', 512) : storedSession(request)
+  if (path === 'session/end') {
+    if (key) await store.logout(key)
+    return withHeaders(json({ ended: true }), sent ? {} : cookieHeader('', 0))
+  }
+  if (!key) throw new StudioError(401, 'Войди в студию.')
+  if (sent) return json(await store.refresh(key))
+  try { return openSession(await store.refresh(key)) } catch (error) {
+    if (!(error instanceof StudioError) || ![401, 403].includes(error.status)) throw error
+    return withHeaders(json({ error: error.message }, error.status), cookieHeader('', 0))
+  }
+}
+
 async function bodyOf(request) {
   const text = await request.text()
   if (Buffer.byteLength(text) > 256_000) throw new StudioError(413, 'Превышен размер запроса.')
@@ -174,16 +218,8 @@ export async function dispatch(request, store, env = process.env, correlate = ()
     const url = new URL(request.url)
     const path = url.pathname.replace(/^\/api\/v1\/|\/$/g, '')
     if (path.startsWith('worker/')) return await workerRoutes(request, path, store, correlate)
-    if (path === 'login' && request.method === 'POST') {
-      const data = await bodyOf(request)
-      if (typeof data.password !== 'string' || !data.password || data.password.length > 256) {
-        throw new StudioError(400, 'Введи пароль.')
-      }
-      return json(await store.login(label(data.email, 'email'), data.password))
-    }
-    if (path === 'session/refresh' && request.method === 'POST') {
-      const data = await bodyOf(request)
-      return json(await store.refresh(label(data.refreshToken, 'сессия', 512)))
+    if (['login', 'session/refresh', 'session/end'].includes(path) && request.method === 'POST') {
+      return await sessionRoutes(request, path, store)
     }
     const user = await store.user(bearer(request))
     const actor = user.id

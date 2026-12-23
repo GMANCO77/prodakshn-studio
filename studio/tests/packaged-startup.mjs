@@ -25,6 +25,7 @@ let accessToken = 'synthetic-access'
 let refreshToken = 'synthetic-refresh'
 let sessionExpired = false
 let refreshes = 0
+let logouts = 0
 let dropArchiveResponse
 const archiveRequests = []
 
@@ -42,6 +43,10 @@ const store = {
     accessToken = 'synthetic-renewed-access'
     refreshToken = 'synthetic-renewed-refresh'
     return { accessToken, refreshToken }
+  },
+  async logout(token) {
+    assert.equal(token, refreshToken)
+    logouts++
   },
   async user(token) {
     if (sessionExpired || token !== accessToken) throw new StudioError(401, 'Войди в студию.')
@@ -168,14 +173,27 @@ if (testProbe) {
   childEnvironment.PATH = process.platform === 'win32' ? dirname(process.env.ComSpec) : ''
   childEnvironment.STUDIO_FFPROBE_PATH = join(profile, 'missing-ffprobe')
 }
-const child = spawn(binary, [
-  '--user-data-dir=' + profile, '--remote-debugging-port=0', '--enable-logging=stderr'
-], { env: childEnvironment, stdio: ['ignore', 'ignore', 'pipe'] })
+let child
 let errors = ''
 let spawnError
-child.stderr.setEncoding('utf8').on('data', text => { errors = (errors + text).slice(-12_000) })
-child.once('error', error => { spawnError = error })
 let endpoint
+function launch() {
+  errors = ''
+  child = spawn(binary, [
+    '--user-data-dir=' + profile, '--remote-debugging-port=0', '--enable-logging=stderr'
+  ], { env: childEnvironment, stdio: ['ignore', 'ignore', 'pipe'] })
+  child.stderr.setEncoding('utf8').on('data', text => { errors = (errors + text).slice(-12_000) })
+  child.once('error', error => { spawnError = error })
+}
+// Closes the window as a person does and opens the program again with the same profile.
+async function reopen() {
+  const exited = once(child, 'exit', { signal: AbortSignal.timeout(15_000) })
+  await action(() => { setTimeout(() => window.close(), 50) })
+  await exited
+  launch()
+  endpoint = await until('web content ready again', () => desktopTarget(errors))
+}
+launch()
 const action = (fn, arg) => evaluate(endpoint, '(' + fn.toString() + ')(' + JSON.stringify(arg) + ')')
 const hasText = text => until(text, () => action(value => document.body?.innerText.includes(value), text))
 const submit = fields => action(fields => {
@@ -311,7 +329,25 @@ try {
   ))
   assert.equal(projects[0].archived_at, null)
   assert.equal(revisions.size, 1)
-  console.log('Packaged client passed setup, login, source readiness, draft retry and project management checks.')
+
+  // The sign-in outlives the program: encrypted on disk, unknown to the page, gone after «Выйти».
+  const keyFile = join(profile, 'studio-sign-in.json')
+  const kept = await readFile(keyFile, 'utf8')
+  assert.ok(!kept.includes(refreshToken) && !kept.includes(Buffer.from(refreshToken).toString('base64')), 'The key must be encrypted')
+  assert.equal(await action(value => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]).includes(value), 'synthetic-re'), false)
+  const before = refreshes
+  await reopen()
+  await hasText('Тестовый монтажёр')
+  assert.equal(refreshes, before + 1, 'The reopened program must sign in without a password')
+  await action(() => document.querySelector('.account-menu .menu-button').click())
+  await click('Выйти')
+  await hasText('Войти в студию')
+  await until('sign-out revokes the key on the server', () => logouts === 1)
+  await assert.rejects(readFile(keyFile), { code: 'ENOENT' })
+  await reopen()
+  await hasText('Войти в студию')
+  assert.equal(refreshes, before + 1)
+  console.log('Packaged client passed setup, login, remembered sign-in, source readiness, draft retry and project management checks.')
 } catch (error) {
   console.error(errors)
   throw error

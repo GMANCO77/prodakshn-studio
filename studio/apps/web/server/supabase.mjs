@@ -3,6 +3,16 @@ import { StudioError } from '../../../packages/contracts/revision.mjs'
 import { networkFailure } from '../../../packages/observability/request.mjs'
 
 const bucket = 'studio-previews'
+const signInLife = 30 * 24 * 60 * 60 * 1000
+
+// Когда человек ввёл пароль: Supabase пишет это в amr и при продлениях не меняет. Токен пришёл прямо от Supabase.
+function passwordTime(accessToken) {
+  try {
+    const { amr } = JSON.parse(Buffer.from(accessToken.split('.')[1], 'base64url').toString())
+    const time = Math.min(...amr.map(entry => entry.timestamp)) * 1000
+    return Number.isFinite(time) ? time : null
+  } catch { return null }
+}
 
 function dependencyFor(path) {
   if (path.startsWith('/rest/v1/rpc/')) return 'supabase.rpc'
@@ -58,7 +68,16 @@ export function supabase(env = process.env, request = fetch, observe = () => {})
     }
   }
   const denied = () => new StudioError(403, 'Доступ к студии не выдан.')
-  const session = payload => ({ accessToken: payload.access_token, refreshToken: payload.refresh_token })
+  const session = (payload, signedInAt) => ({ accessToken: payload.access_token, refreshToken: payload.refresh_token,
+    expiresAt: signedInAt + signInLife })
+  const renew = refreshToken => call('/auth/v1/token?grant_type=refresh_token', {
+    method: 'POST', key: anon, data: { refresh_token: refreshToken }
+  })
+  // Только этот вход: на других компьютерах человек остаётся в студии.
+  async function revoke(accessToken) {
+    const { response } = await call('/auth/v1/logout?scope=local', { method: 'POST', key: anon, token: accessToken })
+    if (!response.ok && ![401, 403, 404].includes(response.status)) throw new StudioError(503, 'Сервис входа временно недоступен.')
+  }
   const objectPath = key => key.split('/').map(encodeURIComponent).join('/')
   const storageUrl = value => {
     const url = new URL(value?.startsWith('/object/') ? '/storage/v1' + value : value, base)
@@ -72,15 +91,25 @@ export function supabase(env = process.env, request = fetch, observe = () => {})
       })
       checkTokens({ response, payload }, 'Проверь почту и пароль.')
       await this.user(payload.access_token)
-      return session(payload)
+      return session(payload, passwordTime(payload.access_token) ?? Date.now())
     },
     async refresh(refreshToken) {
-      const { response, payload } = await call('/auth/v1/token?grant_type=refresh_token', {
-        method: 'POST', key: anon, data: { refresh_token: refreshToken }
-      })
+      const { response, payload } = await renew(refreshToken)
       checkTokens({ response, payload }, 'Войди в студию заново.')
+      const signedInAt = passwordTime(payload.access_token)
+      if (signedInAt === null || Date.now() >= signedInAt + signInLife) {
+        await revoke(payload.access_token).catch(() => {})
+        throw new StudioError(401, 'Прошло 30 дней. Войди в студию заново.')
+      }
       await this.user(payload.access_token)
-      return session(payload)
+      return session(payload, signedInAt)
+    },
+    // Выход отзывает вход на сервере: сохранённый где-то ключ больше не сработает.
+    async logout(refreshToken) {
+      const result = await renew(refreshToken)
+      if ([400, 401, 403, 422].includes(result.response.status)) return // уже недействителен
+      checkTokens(result, 'Войди в студию заново.')
+      await revoke(result.payload.access_token)
     },
     async user(token) {
       const result = await call('/auth/v1/user', { key: anon, token })

@@ -101,10 +101,12 @@ const readBody = req => new Promise(resolve => {
   req.on('end', () => { try { resolve(JSON.parse(text || '{}')) } catch { resolve({}) } })
 })
 
+let signedIn = false
 async function handle(req, res, path) {
   const method = req.method
-  if (path === 'login') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' }) // any email and password
-  if (path === 'session/refresh') return send(res, { accessToken: 'mock-access', refreshToken: 'mock-refresh' })
+  if (path === 'login') { signedIn = true; return send(res, { accessToken: 'mock-access' }) } // any email and password
+  if (path === 'session/end') { signedIn = false; return send(res, { ended: true }) }
+  if (path === 'session/refresh') return signedIn ? send(res, { accessToken: 'mock-access' }) : send(res, { error: 'Войди в студию.' }, 401)
   if (path === 'state') {
     const lastSeen = new Date().toISOString()
     const workers = [{ id: uid(801), name: 'Mac редактора', lastSeen, engineReleaseId: engine, canExport: true },

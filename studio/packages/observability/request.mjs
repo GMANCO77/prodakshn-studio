@@ -9,7 +9,7 @@ const revisionRoute = new RegExp('^revisions/(' + id + ')(?:/(render|comments))?
 const workerRoute = new RegExp('^worker/jobs/(' + id + ')/(heartbeat|upload|complete|fail)$')
 const playback = new RegExp('^artifacts/' + id + '/play$')
 const fixedRoutes = new Map(Object.entries({
-  state: 'studio.state', login: 'session.login', 'session/refresh': 'session.refresh',
+  state: 'studio.state', login: 'session.login', 'session/refresh': 'session.refresh', 'session/end': 'session.end',
   projects: 'project.create', 'trash/preview-cleanup': 'trash.cleanup',
   'diagnostics/recent': 'diagnostics.read', 'diagnostics/events': 'diagnostics.write',
   'worker/diagnostics/events': 'worker.diagnostics', 'worker/jobs/claim': 'worker.claim',

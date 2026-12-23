@@ -1,3 +1,5 @@
+// The page holds only the short access token. The key that renews it stays in a cookie scripts cannot read (site)
+// or in the main process (program), so the renewal request carries nothing.
 export function sessionRequests(initial, onChange) {
   let epoch = 0
   let session = initial
@@ -14,12 +16,11 @@ export function sessionRequests(initial, onChange) {
     onChange(next)
   }
 
-  async function refresh(started, account, send) {
+  async function refresh(started, send) {
     try {
-      const next = await http('session/refresh', { method: 'POST', anonymous: true,
-        body: { refreshToken: account.refreshToken } }, send)
+      const next = await http('session/refresh', { method: 'POST', anonymous: true, body: {} }, send)
       ensureCurrent(started)
-      if (!next?.accessToken || !next.refreshToken) throw new Error('Сервис входа вернул неполную сессию.')
+      if (!next?.accessToken) throw new Error('Сервис входа вернул неполную сессию.')
       session = next
       onChange(next)
     } catch (error) {
@@ -38,10 +39,10 @@ export function sessionRequests(initial, onChange) {
     const payload = body === undefined ? undefined : JSON.stringify(body)
     const { response, trace, value } = await send(pathname, { method, payload, authorization })
     ensureCurrent(started)
-    if (response.status === 401 && !anonymous && retry && session?.refreshToken) {
+    if (response.status === 401 && !anonymous && retry && session) {
       // Several requests may fail after another one has already rotated the token.
       if (session === account) {
-        refreshing ??= refresh(started, account, send)
+        refreshing ??= refresh(started, send)
         await refreshing
       }
       ensureCurrent(started)

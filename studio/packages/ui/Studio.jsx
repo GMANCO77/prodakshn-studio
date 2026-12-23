@@ -22,8 +22,11 @@ import { sessionRequests } from './session-request.mjs'
 const bridge = globalThis.studioDesktop
 const empty = { projects: [], trash: [], revisions: [], jobs: [], artifacts: [], comments: [], workers: [], sources: [] }
 
-function readSession() {
-  try { return JSON.parse(sessionStorage.getItem('prodakshn-studio-session') ?? 'null') } catch { return null }
+// «Выйти» без связи: cookie скриптам не видна, поэтому помним, что её надо стереть, и до этого не входим по ней.
+const leaving = {
+  key: 'prodakshn-studio-signed-out',
+  get() { try { return localStorage.getItem(this.key) !== null } catch { return false } },
+  set(on) { try { if (on) localStorage.setItem(this.key, '1'); else localStorage.removeItem(this.key) } catch {} }
 }
 
 export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {}) {
@@ -31,8 +34,9 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   const [configuration, setConfiguration] = useState(false)
   const [appInfo, setAppInfo] = useState(null)
   const [mediaFolder, setMediaFolder] = useState('')
-  const [session, setSession] = useState(readSession)
-  const [auth] = useState(() => sessionRequests(session, applySession))
+  const [session, setSession] = useState(null)
+  const [resuming, setResuming] = useState('checking') // 'checking' | 'offline' | null: signing in with the saved session
+  const [auth] = useState(() => sessionRequests(null, applySession))
   const setLogin = auth.replace
   const operationRef = useRef()
   const presetOperation = useRef()
@@ -84,10 +88,33 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       setStagedId(null)
       setPickSource(null)
     }
+  }
+
+  const ending = useRef(null) // an unfinished sign-out would erase the cookie of the next sign-in
+  const endOnServer = () => ending.current = leaveServer()
+  async function leaveServer() {
     try {
-      if (next) sessionStorage.setItem('prodakshn-studio-session', JSON.stringify(next))
-      else sessionStorage.removeItem('prodakshn-studio-session')
-    } catch {}
+      await http('session/end', { method: 'POST', anonymous: true, body: {} })
+      leaving.set(false)
+    } catch {} // no connection: the next opening tries again before anything else
+  }
+  function signOut() {
+    if (!bridge) leaving.set(true) // the program erases its key itself
+    setLogin(null)
+    if (!bridge) endOnServer()
+  }
+  // Opening the studio within 30 days after the password was typed.
+  async function resume() {
+    setResuming('checking')
+    setError('')
+    if (leaving.get()) await endOnServer()
+    else {
+      try { setLogin(await http('session/refresh', { method: 'POST', anonymous: true, body: {} })) } catch (failure) {
+        if (![401, 403].includes(failure.status)) return setResuming('offline')
+        if (failure.status === 403) setError(failure.message)
+      }
+    }
+    setResuming(null)
   }
 
   async function send(pathname, { method, payload, authorization }) {
@@ -145,8 +172,14 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     bridge?.getAppInfo?.().then(setAppInfo).catch(() => {})
     const change = () => setPath(location.hash.slice(2).split('/'))
     window.addEventListener('hashchange', change)
+    try { sessionStorage.removeItem('prodakshn-studio-session') } catch {} // where versions before 0.9 kept both tokens
     return () => window.removeEventListener('hashchange', change)
   }, [])
+  useEffect(() => {
+    if (origin === null) return
+    if (bridge && !origin) setResuming(null)
+    else resume()
+  }, [origin])
 
   useEffect(() => {
     if (!session || (bridge && !origin)) return
@@ -503,6 +536,16 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       ? 'Проверь историю версий: этот запрос уже был обработан до обновления движка.' : failure))
   }
 
+  if (!session && !configuration && resuming) return <div className="sign-in">
+    <div className="sign-in-panel">
+      <Brand />
+      {resuming === 'checking' ? <p role="status">Открываем студию…</p> : <>
+        <div className="sign-in-title"><h1>Нет связи со студией</h1><p>Проверь интернет и попробуй ещё раз. Входить заново не нужно.</p></div>
+        <button className="primary-button" onClick={resume}>Повторить</button>
+        <button className="text-button" onClick={() => setResuming(null)}>Войти с паролем</button></>}
+    </div>
+  </div>
+
   if (!session || configuration) return <div className="sign-in">
     <div className="sign-in-panel">
       <Brand />
@@ -519,8 +562,13 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
         <form onSubmit={event => {
           event.preventDefault()
           const values = new FormData(event.currentTarget)
-          run(async () => setLogin(await http('login', { method: 'POST', anonymous: true,
-            body: { email: values.get('email'), password: values.get('password') } })))
+          run(async () => {
+            await ending.current
+            const next = await http('login', { method: 'POST', anonymous: true,
+              body: { email: values.get('email'), password: values.get('password'), cookie: !bridge } })
+            leaving.set(false)
+            setLogin(next)
+          })
         }}>
           <label>Почта<input name="email" type="email" autoComplete="username" required /></label>
           <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
@@ -538,7 +586,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
 
   return <div className="app-shell">
     <TopBar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync} bridge={bridge} appInfo={appInfo}
-      onSettings={() => setConfiguration(true)} onSignOut={() => setLogin(null)} />
+      onSettings={() => setConfiguration(true)} onSignOut={signOut} />
     <main>
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} bridge={bridge} readRevision={id => http('revisions/' + id)} readLibrary={() => http('styles/library')} /> :

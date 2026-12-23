@@ -1,14 +1,14 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell } from 'electron'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { copyFile, mkdir, readFile, realpath, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
 import { CommandError, createCommands, inside, NotSignedIn, withDraftLock, writeAtomically } from './commands.mjs'
 import { macClaudeProbe, refreshDraftSessions, writeClaudeFiles } from './draft-files.mjs'
-import { createSignIn } from './session.mjs'
+import { createSignIn, createVault } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
 import { looks, lookValue, nearestFormat, sketchValue, sourceAsset, sourceExtensions } from './contracts.mjs'
@@ -245,8 +245,17 @@ const builder = createLocalBuilder({
 })
 bind('builder-status', () => builder.status())
 bind('builder-start', () => builder.start())
+// Окно закрывает вход сразу, а сервер отзывает его следом: без связи ключ всё равно уже стёрт с диска.
+async function endSignIn() {
+  const last = await vault?.forget()
+  if (last && last.server === settings.server) {
+    studioFetch('session/end', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refreshToken: last.token }), redirect: 'error', signal: AbortSignal.timeout(15_000) }).catch(() => {})
+  }
+}
 bind('set-server', async value => {
   const address = server(value)
+  await endSignIn()
   await remember({ server: address })
   signIn.clear()
   workshopSession++
@@ -256,6 +265,7 @@ bind('set-server', async value => {
 })
 bind('sign-out', async () => {
   signIn.clear()
+  await endSignIn()
   workshopSession++
   clearWorkshop()
   await diagnostics?.then(log => log.clear()).catch(() => {})
@@ -426,12 +436,27 @@ bind('request', async (path, options) => {
     headers.authorization = options.authorization
   }
   const version = signIn.version()
+  const address = settings.server
+  const signing = options.method === 'POST' && (path === 'login' || path === 'session/refresh')
+  const held = signing ? vault.version() : undefined
+  let body = options.body
+  if (signing && path === 'session/refresh') {
+    const token = await vault.token(address)
+    if (!token) return { status: 401, ok: false, data: { error: 'Войди в студию.' } }
+    body = JSON.stringify({ refreshToken: token })
+  }
   try {
     const { response, data, traceId, apiBuild } = await studioFetch(path, {
-      method: options.method, body: options.body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
+      method: options.method, body, headers, redirect: 'error', signal: AbortSignal.timeout(15_000)
     })
     // Команды Claude Code используют авторизацию окна, которое опрашивает state.
     signIn.observe(response.status, headers.authorization, version)
+    if (signing) {
+      const { refreshToken, expiresAt: _expiresAt, ...open } = data
+      if (response.ok && typeof refreshToken === 'string') await vault.keep(address, refreshToken, held)
+      else if (path === 'session/refresh' && [401, 403].includes(response.status)) await vault.forget(held)
+      return { status: response.status, ok: response.ok, data: open, traceId, apiBuild }
+    }
     return { status: response.status, ok: response.ok, data, traceId, apiBuild }
   } catch (error) {
     if (!(error instanceof StudioTransportError)) throw error
@@ -439,6 +464,7 @@ bind('request', async (path, options) => {
   }
 })
 const signIn = createSignIn()
+let vault
 function apiForSession() {
   const epoch = signIn.epoch()
   return async (path, init = {}) => {
@@ -614,6 +640,14 @@ if (!handleWindowsInstaller()) {
   app.whenReady().then(async () => {
     diagnostics = createDesktopDiagnostics(app.getPath('userData'))
     record('INFO', 'app.started', { attributes: { build_id: build.buildId } })
+    const key = join(app.getPath('userData'), 'studio-sign-in.json')
+    vault = createVault({
+      file: { read: () => readFile(key, 'utf8'), write: text => writeAtomically(key, text), remove: () => rm(key, { force: true }) },
+      cipher: { available: () => safeStorage.isEncryptionAvailable() &&
+        (process.platform !== 'linux' || safeStorage.getSelectedStorageBackend() !== 'basic_text'),
+      encrypt: text => safeStorage.encryptString(text).toString('base64'),
+      decrypt: text => safeStorage.decryptString(Buffer.from(text, 'base64')) }
+    })
     try {
       const saved = JSON.parse(await readFile(stateFile(), 'utf8'))
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) settings = saved
