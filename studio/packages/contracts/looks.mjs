@@ -20,6 +20,21 @@ export const spaceOf = font => fonts[font].space ?? 0.26
 export const tidy = text => String(text).replace(/(^|[\s«(])(\p{L}{1,2}) (?=\S)/gu, '$1$2\u00a0')
 export const wordsOf = text => tidy(text).split(/[ \n]+/)
 export const slackOf = (font, loose) => fonts[font].space ? 1 : loose
+// Кегль не больше того, при котором самое длинное слово помещается в ширину.
+const wordWidth = (word, font, upper) => word.length * fonts[font].glyph[upper || (word.length > 1 && word === word.toUpperCase() && /\p{L}/u.test(word)) ? 1 : 0]
+export const fitted = (text, size, maxWidth, font, upper) =>
+  Math.min(size, maxWidth / Math.max(0.1, ...wordsOf(text).map(word => wordWidth(word, font, upper))))
+
+// Ещё и по высоте: сколько строк займёт текст при таком кегле. Длинный заголовок становится мельче, а не наезжает на соседей.
+export function fittedBox(text, size, maxWidth, maxHeight, font, upper, lineHeight) {
+  let result = fitted(text, size, maxWidth, font, upper)
+  if (!maxHeight) return result
+  const words = wordsOf(text).map(word => wordWidth(word, font, upper) * slackOf(font, 0.94))
+  const space = spaceOf(font)
+  const linesAt = value => words.reduce(([lines, used], word) => used && (used + word + space) * value > maxWidth ? [lines + 1, word] : [lines, used ? used + word + space : word], [1, 0])[0]
+  while (result > size * 0.3 && linesAt(result) * result * lineHeight > maxHeight) result *= 0.96
+  return result
+}
 export const fonts = {
   golos: { family: 'Golos Text', title: 'Golos — ровный современный', glyph: [0.66, 0.8],
     files: [...web('golos-text', 500), ...web('golos-text', 700), ...web('golos-text', 900)] },

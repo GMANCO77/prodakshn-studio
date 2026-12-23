@@ -1,6 +1,6 @@
 import { refuse } from './errors.mjs'
 import { sketchValue } from './sketch.mjs'
-import { contrast, fonts, mix, slackOf } from './looks.mjs'
+import { contrast, fittedBox, fonts, mix } from './looks.mjs'
 
 // Готовая графика, которая работает в любом стиле и не требует фото. Каждая — рисунок (sketch.mjs), собранный из полей:
 // цвета, шрифты, плашки и движение берутся из стиля ролика, раскладка — из формата кадра.
@@ -223,13 +223,11 @@ const layout = (vertical, durationMs, look) => ({ vertical, durationMs, left: lo
   // Бледный акцент (розовый на розовом, жёлтый на белом) для линий и фигур не годится: берём следующий заметный цвет стиля.
   strong: look ? ['accent', 'accent2'].find(key => contrast(look.colors[key], look.colors.paper) >= 2.4) ?? 'ink' : 'accent',
   tint: look ? mix(look.colors.accent, look.colors.paper, 0.38) : 'accent2',
-  // Один кегль на все строки списка: по самой длинной, в одну строку, а если вышло мелко — в две.
+  // Один кегль на все строки списка: наибольший, при котором помещается каждая.
   even: (items, s, share, size) => {
-    const font = fonts[look?.fonts.head ?? 'golos']
-    const longest = Math.max(...items.map(item => item.length)) * font.glyph[look?.headCase === 'upper' ? 1 : 0] * slackOf(look?.fonts.head ?? 'golos', 0.86)
+    const font = look?.fonts.head ?? 'golos'
     const [wide, tall] = vertical ? [s.w, s.h * share * 1.778] : [s.w * 1.778, s.h * share]
-    const [one, two] = [Math.min(wide / longest, tall / 1.1), Math.min(wide / (longest * 0.62), tall / 2.2)]
-    return Math.max(3.4, Math.min(size * (look?.scale ?? 1), Math.max(one, two)))
+    return Math.max(3.4, Math.min(...items.map(item => fittedBox(item, size * (look?.scale ?? 1), wide, tall, font, look?.headCase === 'upper', 1.24))))
   } })
 
 export const findGraphic = id => graphics.find(item => item.id === id)

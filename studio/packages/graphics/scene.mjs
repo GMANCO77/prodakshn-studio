@@ -1,4 +1,4 @@
-import { captionBox, contrast, fonts, readableOn, slackOf, spaceOf, tidy, wordsOf } from '../contracts/looks.mjs'
+import { captionBox, contrast, fonts, readableOn, fitted, fittedBox, tidy } from '../contracts/looks.mjs'
 import { captionBand, icons } from '../contracts/sketch.mjs'
 import { besideOf, halfOf, onVideo, panelBox, panelShare } from './stage.mjs'
 
@@ -56,22 +56,6 @@ function textureStyle(look, side, ink) {
 export function createScene(h) {
   const colorOf = (look, value) => value === 'onaccent' ? readableOn(look.colors.accent, look.colors) :
     value === 'onaccent2' ? readableOn(look.colors.accent2, look.colors) : look.colors[value] ?? value
-
-  // Кегль не больше того, при котором самое длинное слово помещается в ширину.
-  const wordWidth = (word, font, upper) => word.length * fonts[font].glyph[upper || (word.length > 1 && word === word.toUpperCase() && /\p{L}/u.test(word)) ? 1 : 0]
-  const fitted = (text, size, maxWidth, font, upper) =>
-    Math.min(size, maxWidth / Math.max(0.1, ...wordsOf(text).map(word => wordWidth(word, font, upper))))
-
-  // Ещё и по высоте: сколько строк займёт текст при таком кегле. Длинный заголовок становится мельче, а не наезжает на соседей.
-  function fittedBox(text, size, maxWidth, maxHeight, font, upper, lineHeight) {
-    let result = fitted(text, size, maxWidth, font, upper)
-    if (!maxHeight) return result
-    const words = wordsOf(text).map(word => wordWidth(word, font, upper) * slackOf(font, 0.94))
-    const space = spaceOf(font)
-    const linesAt = value => words.reduce(([lines, used], word) => used && (used + word + space) * value > maxWidth ? [lines + 1, word] : [lines, used ? used + word + space : word], [1, 0])[0]
-    while (result > size * 0.3 && linesAt(result) * result * lineHeight > maxHeight) result *= 0.96
-    return result
-  }
 
   // Акцент без коробки: маркер или черта под словами, как принято в стиле.
   const accentMark = look => look.plate === 'marker' ? 'marker' : look.plate === 'none' ? 'none' : 'underline'
@@ -195,7 +179,7 @@ export function createScene(h) {
         fontVariantNumeric: 'lining-nums tabular-nums',
         ...(onDark && !plate && kind !== 'marker' && contrast(colorOf(look, item.color ?? base), '#000000') > 7 ? { textShadow: `0 ${px(0.25)}px ${px(1.6)}px rgba(0,0,0,.8), 0 0 ${px(0.5)}px rgba(0,0,0,.75), 0 0 ${px(4)}px rgba(0,0,0,.6)` } : {}),
         ...plate, ...(plate && item.color ? { color: colorOf(look, item.color) } : {}), ...(plate && look.tilt ? { rotate: -look.tilt + 'deg' } : {})
-      } }, mark ? h('span', { style: { ...mark, ...(slow ? {} : { boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }), ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner,
+      } }, mark ? h('span', { style: { ...mark, ...(slow ? { padding: 0 } : { boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }), ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner,
       // Зачёркивание: та же строка поверх, но видна только черта, поэтому она точно ложится на каждую строку.
       struck > 0 && h('div', { key: 'strike', style: { position: 'absolute', inset: 0, padding: 'inherit' } }, h('span', { style: { color: 'transparent', textShadow: 'none', backgroundImage: `linear-gradient(${colorOf(look, 'accent')}, ${colorOf(look, 'accent')})`,
         backgroundRepeat: 'no-repeat', backgroundSize: struck * 100 + '% 0.09em', backgroundPosition: '0 56%', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' } }, shown)))
