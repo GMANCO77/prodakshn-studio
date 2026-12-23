@@ -11,8 +11,9 @@ import { drawingText } from '../packages/contracts/catalog.mjs'
 import { graphics, graphicParameters, graphicSketch } from '../packages/contracts/graphics.mjs'
 import { fonts, looks, lookValue, lookWarnings, nearestFormat } from '../packages/contracts/looks.mjs'
 import { revision } from '../packages/contracts/revision.mjs'
-import { icons, sketchValue, sketchWarnings, sounds } from '../packages/contracts/sketch.mjs'
+import { icons, reelWarnings, sketchValue, sketchWarnings, sounds } from '../packages/contracts/sketch.mjs'
 import { createScene } from '../packages/graphics/scene.mjs'
+import { besideOf, cameraScale, clearOfFace, footageShift, panelShare } from '../packages/graphics/stage.mjs'
 
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
 const source = { id: id(2), path: 'видео.mp4', sha256: 'b'.repeat(64), size: 10 }
@@ -32,10 +33,47 @@ test('every ready style is valid, readable and has its font files next to the en
 })
 
 test('every ready graphic fits every style and both orientations without covering subtitles', () => {
-  for (const { id: name, look } of looks) for (const item of graphics) for (const vertical of [true, false]) {
-    const sketch = graphicSketch(item, vertical, look)
-    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical, look }), [], [name, item.id, vertical].join(' '))
+  for (const { id: name, look } of looks) for (const item of graphics) for (const vertical of [true, false]) for (const place of ['beside', 'full']) {
+    const placed = item.fields.some(field => field.key === 'place')
+    const sketch = graphicSketch(item, vertical, look, { ...item.example, ...(placed ? { place } : {}) })
+    if (placed) assert.equal(besideOf(sketch), place === 'beside')
+    assert.deepEqual(sketchWarnings(sketch, { durationMs: item.durationMs, vertical, look }), [], [name, item.id, vertical, place].join(' '))
   }
+})
+
+test('the person stays in frame next to graphics', () => {
+  const face = { boxes: [[0.33, 0.27, 0.33, 0.24]] }
+  // Макушка (с волосами) уходит ниже середины вертикального кадра, лицо в широком — в правую половину.
+  const down = footageShift(face, true).y
+  assert.ok(0.27 - 0.24 * 0.38 + down >= 0.52 && 0.27 + 0.24 + down < 1)
+  assert.ok(Math.abs(0.495 + footageShift(face, false).x - 0.75) < 0.01)
+  assert.deepEqual([panelShare(0, 3000, 'calm'), panelShare(1500, 3000, 'calm'), panelShare(3000, 3000, 'calm')], [0, 1, 0])
+  assert.equal(panelShare(0, 3000, 'calm', { before: true }), 1)
+  const note = sketchValue({ background: 'none', elements: [{ ...text, y: 40 }] })
+  const moved = clearOfFace(note, face, true, 62).elements[0].y
+  assert.ok(moved > 51 || moved < 20, 'надпись осталась на лице: ' + moved)
+  assert.equal(cameraScale([3000, 6000], 0), 1)
+  assert.ok(cameraScale([3000, 6000], 3100) > 1.11 && cameraScale([3000, 6000], 6100) < 1.01)
+  for (let at = 0; at < 20000; at += 100) assert.ok(cameraScale([500, 900, 4000], at) >= 1 && cameraScale([500, 900, 4000], at) < 1.2)
+})
+
+test('the check calls out slides, repeats and empty stretches', () => {
+  const look = looks[0].look
+  const reel = (list, durationMs = 12000) => {
+    const inserts = list.map(([presetId, startMs, endMs, place]) => ({ presetId, startMs, endMs, place }))
+    const sketches = inserts.map(({ presetId, place }) => {
+      const item = graphics.find(({ id: key }) => key === presetId)
+      return item ? graphicSketch(item, true, look, { ...item.example, place }) : null
+    })
+    return reelWarnings({ inserts, sketches, segments: [{ start: 0, end: durationMs / 1000 }], durationMs }).join('; ')
+  }
+  assert.match(reel([['g-title', 0, 3000, 'full'], ['g-list', 3000, 9000, 'full']]), /занимает 75% ролика — это слайды/)
+  assert.match(reel([['g-title', 0, 3000, 'beside'], ['g-list', 3000, 9000, 'beside']]), /графика занимает 75%/)
+  assert.match(reel([['g-title', 0, 2000, 'beside'], ['g-title', 6000, 8000, 'beside']]), /второй раз подряд g-title/)
+  assert.match(reel([['g-title', 8000, 10000, 'beside']]), /ничего не происходит[\s\S]*первые секунды пустые/)
+  assert.equal(reel([['g-title', 0, 2400, 'beside'], ['vox-f01', 5000, 6500], ['g-count', 8000, 11000, 'beside']]), '')
+  assert.match(sketchWarnings(sketchValue({ background: 'accent', elements: [{ ...text, loop: 'pulse' }] }), { durationMs: 2000, vertical: true, look }).join('; '), /шаблоном[\s\S]*качается/)
+  assert.match(lookWarnings({ ...look, colors: { ...look.colors, paper: '#F4F1EA' } }).join('; '), /кремовый/)
 })
 
 test('a drawing refuses anything that is not plain data and says where the mistake is', () => {
@@ -70,23 +108,25 @@ test('the drawing example in the guide is itself a valid drawing', () => {
 test('the scene draws every element kind at every moment without NaN', () => {
   const seen = []
   const scene = createScene((type, props, ...children) => { seen.push(JSON.stringify(props ?? {})); return { type, props, children } })
-  for (const { look } of looks) for (const item of graphics) for (const t of [0, 300, item.durationMs - 1]) {
-    scene.Sketch({ sketch: graphicSketch(item, true, look), look, width: 720, height: 1280, t, duration: item.durationMs })
-    scene.Caption({ text: 'Слово за словом', words: [{ text: 'Слово', startMs: 0, endMs: 200 }], look, width: 720, height: 1280, t, ground: 'paper' })
+  for (const { look } of looks) for (const item of graphics) for (const place of ['beside', 'full']) for (const t of [0, 300, item.durationMs - 1]) {
+    const sketch = graphicSketch(item, true, look, { ...item.example, ...(item.fields.some(field => field.key === 'place') ? { place } : {}) })
+    scene.Sketch({ sketch, look, width: 720, height: 1280, t, duration: item.durationMs })
+    scene.Caption({ text: 'Слово за словом', words: [{ text: 'Слово', startMs: 0, endMs: 200 }], look, width: 720, height: 1280, t, ground: 'paper', beside: besideOf(sketch) })
   }
   assert.ok(seen.length > 1000)
   assert.ok(!seen.some(value => /NaN|undefined|null,/.test(value)))
 })
 
 test('a version keeps its style, format, sound and drawings; old versions stay as they were', () => {
-  const full = revision({ ...card, look: looks[2].look, format: '9:16', crop: 'auto', mix: {},
+  const full = revision({ ...card, look: looks[2].look, format: '9:16', crop: 'auto', camera: 'auto', mix: {},
     inserts: [{ presetId: 'sketch', text: 'Привет', startMs: 0, endMs: 2000, sketch: { elements: [text] } },
       { presetId: 'g-count', text: 'Счётчик', startMs: 2000, endMs: 4000, parameters: { value: 5 } }], audioCues: [{ sound: 'pop', startMs: 10 }] })
   assert.deepEqual(revision(full), full)
   assert.deepEqual(full.mix, { voice: true })
-  for (const key of ['look', 'format', 'crop', 'mix']) assert.ok(!Object.hasOwn(revision(card), key), key)
+  for (const key of ['look', 'format', 'crop', 'mix', 'camera']) assert.ok(!Object.hasOwn(revision(card), key), key)
   assert.throws(() => revision({ ...card, look: looks[0].look, styleId: 'vox' }), /оставь что-то одно/)
   assert.throws(() => revision({ ...card, format: '3:2' }), /format/)
+  assert.throws(() => revision({ ...card, camera: 'fast' }), /camera/)
   assert.throws(() => revision({ ...card, mix: { music: { assetId: source.id } } }), /mp3, wav или m4a/)
   assert.throws(() => revision({ ...card, inserts: [{ presetId: 'g-bars', text: 'x', startMs: 0, endMs: 900, parameters: { values: [1, 2], labels: ['a', 'b', 'c'] } }] }), /подписей столько же/)
   assert.throws(() => graphicParameters(graphics[1], { items: 'один' }), /список от 2 до 5 строк/)

@@ -171,7 +171,7 @@ function GraphicPreview({ preset, form }) {
   const look = preset.previewLook ?? looks[0].look
   const filled = Object.fromEntries(preset.fields.flatMap(field => {
     const raw = String(form[field.key] ?? '').trim()
-    return raw ? [[field.key, field.type === 'text' ? raw : fieldValue(field, raw)]] : field.required ? [[field.key, item.example[field.key]]] : []
+    return raw ? [[field.key, ['text', 'choice'].includes(field.type) ? raw : fieldValue(field, raw)]] : field.required ? [[field.key, item.example[field.key]]] : []
   }))
   let parameters = item.example
   try { parameters = graphicParameters(item, filled) } catch {}
@@ -290,7 +290,8 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
           {graphic && <GraphicPreview preset={preset} form={form} />}
           {preset.sketch && <div className={'dialog-preview' + (preset.vertical ? '' : ' wide')}><ScenePreview look={preset.previewLook ?? looks[0].look} sketch={preset.sketch}
             duration={preset.durationMs} format={preset.vertical ? '9:16' : '16:9'} label="Как будет выглядеть" /></div>}
-          {preset.fields?.map(field => field.type === 'lines' ? <label key={field.key}>{field.label}<textarea name={field.key} required rows={field.max}
+          {preset.fields?.map(field => field.type === 'choice' ? <label key={field.key}>{field.label}<select name={field.key} defaultValue={field.options[0]} disabled={busy}>
+            {field.options.map((option, index) => <option key={option} value={option}>{field.titles[index]}</option>)}</select></label> : field.type === 'lines' ? <label key={field.key}>{field.label}<textarea name={field.key} required rows={field.max}
             disabled={busy} placeholder={graphic.example[field.key].join('\n')} /></label> : field.type === 'image' ? <div className="preset-image-field" key={field.key}>
             <label>{field.label}<select name={field.key} required={field.required} disabled={busy || picking}
               value={selected[field.key] ?? ''} onChange={event => setSelected(current => ({ ...current, [field.key]: event.target.value }))}>

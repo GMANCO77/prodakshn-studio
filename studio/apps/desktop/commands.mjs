@@ -3,8 +3,8 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { catalogText, drawingText, explainRevision, findLook, graphicText, lookWarnings, mediaPath, sketchOf, sketchValue, sketchWarnings,
-  StudioError, stylesText, techniqueText, transcriptLines, withCurrentEngine } from './contracts.mjs'
+import { catalogText, drawingText, explainRevision, findLook, graphicText, lookWarnings, mediaPath, reelWarnings, sketchOf, sketchValue, sketchWarnings,
+  StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
 import { rememberAssets } from './draft-assets.mjs'
@@ -44,8 +44,10 @@ const isVertical = card => card.format ? ['9:16', '4:5'].includes(card.format) :
 function designAdvice(card) {
   const lines = card.look ? lookWarnings(card.look).map(text => 'стиль: ' + text) : []
   const captions = Boolean(card.captions.length || card.transcriptAssetId)
+  const sketches = card.inserts.map(insert => sketchOf(insert, isVertical(card), card.look))
+  if (card.look) lines.push(...reelWarnings({ inserts: card.inserts, sketches, segments: card.cut.segments, durationMs: timelineDurationMs(card.cut.segments) }).map(text => 'ролик: ' + text))
   card.inserts.forEach((insert, index) => {
-    const sketch = sketchOf(insert, isVertical(card), card.look)
+    const sketch = sketches[index]
     if (!sketch) return
     for (const text of sketchWarnings(sketch, { durationMs: insert.endMs - insert.startMs, vertical: isVertical(card), captions, look: card.look })) {
       lines.push('вставка №' + (index + 1) + ' (' + insert.presetId + '): ' + text)

@@ -1,6 +1,7 @@
 import { createElement, useEffect, useMemo, useRef, useState } from 'react'
 import { fonts } from '../contracts/looks.mjs'
 import { createScene } from '../graphics/scene.mjs'
+import { besideOf, footageShift, panelShare } from '../graphics/stage.mjs'
 
 // Живой пример: тот же модуль рисует графику и в готовом ролике, поэтому карточка не расходится с результатом.
 const scene = createScene(createElement)
@@ -57,15 +58,19 @@ export function ScenePreview({ look, sketch, caption, duration, format = '9:16',
     const parts = caption?.split(' ') ?? []
     return parts.map((text, index) => ({ text, startMs: 300 + index * 380, endMs: 640 + index * 380 }))
   }, [caption])
-  const open = !sketch || ['none', 'dim'].includes(sketch.background)
+  // Человек на примере уступает место графике так же, как в ролике.
+  const beside = besideOf(sketch)
+  const share = beside ? panelShare(time, duration, look.motion) : 0
+  const shift = footageShift({ boxes: [[0.37, 0.21, 0.26, 0.24]] }, h > w)
+  const open = beside || !sketch || ['none', 'dim'].includes(sketch.background)
   return <div className="scene-preview" ref={box} role="img" aria-label={label} style={{ aspectRatio: w + ' / ' + h }}
     onPointerEnter={() => setRun(value => value + 1)}>
     {width > 0 && <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: stageW, height: stageH, transformOrigin: '0 0', transform: `scale(${width / stageW})` }}>
-      {open && <div className="scene-person"><i /><b /></div>}
-      {sketch && <scene.Sketch sketch={sketch} look={look} width={stageW} height={stageH} t={time} />}
+      {open && <div className="scene-person" style={beside ? { transform: `translate(${shift.x * share * 100}%, ${shift.y * share * 100}%)` } : undefined}><i /><b /></div>}
+      {sketch && <scene.Sketch sketch={sketch} look={look} width={stageW} height={stageH} t={time} duration={beside ? duration : undefined} />}
       <scene.Frame look={look} width={stageW} height={stageH} />
       {caption && <scene.Caption text={caption} words={words} look={look} width={stageW} height={stageH} t={time}
-        ground={open ? null : sketch.background} />}
+        ground={open && !(beside && h > w) ? null : sketch.background} beside={beside} share={share} />}
     </div>}
   </div>
 }

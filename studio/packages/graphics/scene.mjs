@@ -1,5 +1,6 @@
 import { captionBox, contrast, fonts, readableOn } from '../contracts/looks.mjs'
 import { captionBand, icons } from '../contracts/sketch.mjs'
+import { besideOf, panelBox, panelShare } from './stage.mjs'
 
 // Рисует графику и субтитры в стиле ролика для момента времени t. Без React и Remotion внутри: функция h (createElement)
 // приходит снаружи, поэтому один и тот же код работает в сборщике (editor) и на экране «Стили и приёмы» (packages/ui).
@@ -70,6 +71,9 @@ export function createScene(h) {
     while (result > size * 0.3 && linesAt(result) * result * lineHeight > maxHeight) result *= 0.96
     return result
   }
+
+  // Акцент без коробки: маркер или черта под словами, как принято в стиле.
+  const accentMark = look => look.plate === 'marker' ? 'marker' : look.plate === 'none' ? 'none' : 'underline'
 
   function plateStyle(look, kind, fill, size, seed, side) {
     const on = readableOn(fill, look.colors)
@@ -162,7 +166,8 @@ export function createScene(h) {
       const maxWidth = (item.w ?? 86) * width / 100
       let shown = item.text
       if (item.kind === 'number') {
-        const from = item.from ?? 0
+        // Число встаёт на место. Набегает, только если задано, откуда.
+        const from = item.from ?? item.value
         const k = ease((t - (item.at ?? 0)) / (item.countMs ?? 900))
         const digits = Number.isInteger(item.value) && Number.isInteger(from) ? 0 : 1
         const say = value => (item.prefix ?? '') + value.toFixed(digits).replace('.', ',').replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0') + (item.suffix ?? '')
@@ -170,23 +175,27 @@ export function createScene(h) {
         // Ширина считается по итоговому числу, чтобы кегль не прыгал, пока цифры набегают.
         item = { ...item, size: Math.min(item.size, maxWidth / side * 100 / (say(item.value).length * fonts[font].glyph[0] * 0.96)) }
       }
-      const kind = item.kind === 'number' ? 'none' : !item.plate ? 'none' : item.plate === 'auto' ? look.plate : item.plate
-      const size = item.kind === 'number' ? px(item.size) : fittedBox(shown, px(item.size), maxWidth * (['none', 'underline', 'marker'].includes(kind) ? 1 : 0.84), item.h ? item.h * height / 100 : 0, font, upper, head ? 1.08 : 1.2)
+      const kind = item.kind === 'number' ? 'none' : !item.plate ? 'none' : item.plate === 'auto' ? look.plate : item.plate === 'accent' ? accentMark(look) : item.plate
+      const size = item.kind === 'number' ? px(item.size) : fittedBox(shown, px(item.size), maxWidth * (['none', 'underline', 'marker'].includes(kind) ? 1 : 0.84), item.h ? item.h * height / 100 : 0, font, upper, kind === 'underline' ? 1.24 : head ? 1.08 : 1.2)
       const fill = colorOf(look, item.plateColor ?? 'accent')
       const plate = plateStyle(look, kind, fill, size, shown, side)
       const mark = lineMark(look, kind, fill, ease((t - (item.at ?? 0) - 160) / 420))
       const align = item.align ?? 'center'
       const letters = move.enter === 'type' && item.kind === 'text' ? Math.ceil(shown.length * clamp((t - (item.at ?? 0)) / (item.enterMs ?? Math.min(1100, shown.length * 34)))) : null
+      const struck = item.strikeAt === undefined ? 0 : ease((t - item.strikeAt) / 320)
       const inner = letters === null ? shown : [h('span', { key: 'on' }, shown.slice(0, letters)), h('span', { key: 'off', style: { opacity: 0 } }, shown.slice(letters))]
       return h('div', { style: {
-        width: 'max-content', maxWidth, boxSizing: 'border-box', textAlign: align, fontFamily: family(font, look), fontSize: size,
+        position: 'relative', width: 'max-content', maxWidth, boxSizing: 'border-box', textAlign: align, fontFamily: family(font, look), fontSize: size,
         fontWeight: item.weight ?? (head ? look.headWeight : 600), fontStyle: (item.italic ?? (head && look.headItalic)) ? 'italic' : 'normal',
-        textTransform: upper ? 'uppercase' : 'none', lineHeight: head ? 1.08 : 1.2, letterSpacing: head && size > side * 0.09 ? '-0.015em' : 0,
+        textTransform: upper ? 'uppercase' : 'none', lineHeight: kind === 'underline' ? 1.24 : head ? 1.08 : 1.2, letterSpacing: head && size > side * 0.09 ? '-0.015em' : 0,
         color: colorOf(look, item.color ?? base), textWrap: 'balance', whiteSpace: item.kind === 'number' ? 'nowrap' : 'pre-line',
         fontVariantNumeric: 'lining-nums tabular-nums',
         ...(onDark && !plate && kind !== 'marker' && contrast(colorOf(look, item.color ?? base), '#000000') > 7 ? { textShadow: `0 ${px(0.25)}px ${px(1.6)}px rgba(0,0,0,.8), 0 0 ${px(0.5)}px rgba(0,0,0,.75), 0 0 ${px(4)}px rgba(0,0,0,.6)` } : {}),
         ...plate, ...(plate && item.color ? { color: colorOf(look, item.color) } : {}), ...(plate && look.tilt ? { rotate: -look.tilt + 'deg' } : {})
-      } }, mark ? h('span', { style: { ...mark, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone', ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner)
+      } }, mark ? h('span', { style: { ...mark, boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone', ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner,
+      // Зачёркивание: та же строка поверх, но видна только черта, поэтому она точно ложится на каждую строку.
+      struck > 0 && h('div', { key: 'strike', style: { position: 'absolute', inset: 0, padding: 'inherit' } }, h('span', { style: { color: 'transparent', textShadow: 'none', backgroundImage: `linear-gradient(${colorOf(look, 'accent')}, ${colorOf(look, 'accent')})`,
+        backgroundRepeat: 'no-repeat', backgroundSize: struck * 100 + '% 0.09em', backgroundPosition: '0 56%', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' } }, shown)))
     }
     if (item.kind === 'box') {
       const stroke = item.stroke ?? (item.fill ? null : base)
@@ -209,7 +218,7 @@ export function createScene(h) {
       return h('div', { style: { width: item.w * width / 100, height: item.h * height / 100, display: 'flex', gap: '4%', alignItems: 'stretch' } }, item.values.map((value, index) => {
         const grown = ease((t - (item.at ?? 0) - index * 130) / 620)
         const strong = index === (item.accentIndex ?? item.values.indexOf(max))
-        const say = Number.isInteger(value) ? String(Math.round(value * grown)) : (value * grown).toFixed(1).replace('.', ',')
+        const say = Number.isInteger(value) ? String(value) : value.toFixed(1).replace('.', ',')
         return h('div', { key: index, style: { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', fontFamily: family(look.fonts.body, look), color: colorOf(look, base), fontVariantNumeric: 'lining-nums tabular-nums' } },
           h('div', { style: { flex: 1, width: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center' } },
             h('div', { style: { fontSize: label * 1.35, fontWeight: 700, opacity: clamp(grown * 2), lineHeight: 1.3 } }, say.replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0')),
@@ -256,7 +265,8 @@ export function createScene(h) {
   }
 
   // Рисунок целиком. t — миллисекунды от начала вставки, duration — её длина.
-  function Sketch({ sketch, look, width, height, t, duration, image = () => null, Image = 'img' }) {
+  // joined — соседняя вставка стоит встык и держит ту же половину экрана.
+  function Sketch({ sketch, look, width, height, t, duration, joined, image = () => null, Image = 'img' }) {
     const side = Math.min(width, height)
     const { background } = sketch
     const full = !['none', 'dim'].includes(background)
@@ -265,9 +275,16 @@ export function createScene(h) {
     const ground = full && background !== 'paper' ? { ...look, colors: { ...look.colors, ink: contrast(look.colors.ink, fill) >= 4.5 ? look.colors.ink : readableOn(fill, look.colors) } } : look
     const opening = full ? look.motion === 'snappy' ? 160 : look.motion === 'bouncy' ? 300 : 260 : 200
     const p = ease(t / opening)
-    const gone = duration ? clamp((duration - t) / 160) : 1
-    const reveal = !full ? {} : look.motion === 'snappy' ? { clipPath: `inset(0 ${(1 - p) * 100}% 0 0)` } :
-      look.motion === 'bouncy' ? { clipPath: `circle(${p * 75}% at 50% 50%)` } : { opacity: p }
+    const beside = besideOf(sketch)
+    const panel = panelBox(height > width)
+    const share = beside ? panelShare(t, duration, look.motion, joined) : 1
+    // Цветной фон уходит склейкой: растворяясь, он просвечивал бы лицом.
+    const gone = duration && !full ? clamp((duration - t) / 160) : 1
+    // Полный экран не стоит мёртво: едва заметный наезд за всю вставку.
+    const drift = full && !beside && duration ? 1 + 0.03 * clamp(t / duration) : 1
+    const reveal = !full ? {} : beside ? { left: panel.x + '%', top: panel.y + '%', width: panel.w + '%', height: panel.h + '%', right: 'auto', bottom: 'auto', overflow: 'hidden',
+      transform: height > width ? `translateY(${(share - 1) * 100}%)` : `translateX(${(share - 1) * 100}%)` } : look.motion === 'snappy' ? { clipPath: `inset(0 ${(1 - p) * 100}% 0 0)` } :
+      look.motion === 'bouncy' ? { clipPath: `circle(${p * 75}% at 50% 50%)` } : { clipPath: `inset(0 0 ${(1 - p) * 100}% 0)` }
     const context = { look: ground, width, height, side, t, image, Image, onDark: !full }
     return h('div', { style: { position: 'absolute', inset: 0, overflow: 'hidden', opacity: gone } },
       h('div', { style: { position: 'absolute', inset: 0, ...reveal } },
@@ -276,7 +293,7 @@ export function createScene(h) {
         full && h('div', { key: 'ground', style: { position: 'absolute', inset: 0, backgroundColor: fill } }),
         full && look.texture !== 'none' && h('div', { key: 'texture', style: { position: 'absolute', inset: 0, ...textureStyle(look, side, ground.colors.ink) } }),
         background === 'dim' && h('div', { key: 'dim', style: { position: 'absolute', inset: 0, backgroundColor: `rgba(0,0,0,${0.58 * p})` } }),
-        sketch.elements.map((item, index) => {
+        h('div', { key: 'content', style: { position: 'absolute', left: 0, top: 0, width, height, ...(drift === 1 ? {} : { transform: `scale(${drift.toFixed(5)})`, transformOrigin: '50% 42%' }) } }, sketch.elements.map((item, index) => {
           if (t < (item.at ?? 0)) return null
           const move = movement(item, ground, t, side)
           if (move.opacity <= 0.001) return null
@@ -285,20 +302,22 @@ export function createScene(h) {
           const half = (item.w ?? 86) / 2
           const x = item.x + (move.shiftX ?? 0) + (align === 'left' ? -half : align === 'right' ? half : 0)
           return h('div', { key: index, style: { position: 'absolute', left: x * width / 100, top: (item.y + (move.shiftY ?? 0)) * height / 100, opacity: move.opacity,
-            transform: `translate(${align === 'left' ? 0 : align === 'right' ? -100 : -50}%, -50%) translate(${move.x.toFixed(2)}px, ${move.y.toFixed(2)}px) rotate(${move.rotate.toFixed(3)}deg) scale(${move.scale.toFixed(4)})`,
+            transform: `translate(${align === 'left' ? 0 : align === 'right' ? -100 : -50}%, ${item.valign === 'top' ? 0 : item.valign === 'bottom' ? -100 : -50}%) translate(${move.x.toFixed(2)}px, ${move.y.toFixed(2)}px) rotate(${move.rotate.toFixed(3)}deg) scale(${move.scale.toFixed(4)})`,
             transformOrigin: '50% 50%' } }, body(item, context, move))
-        })))
+        }))))
   }
 
   // Субтитр. words — [{ text, startMs, endMs }] от начала титра; paper — под титром светлая или цветная графика.
-  function Caption({ text, words, look, width, height, t, ground = null }) {
+  // share — насколько половина открыта: титр выезжает вместе с ней.
+  // beside — рядом стоит графика на половине экрана: титр уходит к ней в вертикальном кадре и к человеку в широком.
+  function Caption({ text, words, look, width, height, t, ground = null, beside = false, share = 1 }) {
     const { captions } = look
     const vertical = height > width
     const side = Math.min(width, height)
     const font = look.fonts[captions.font]
     const upper = captions.case === 'upper'
-    const maxWidth = width * (vertical ? 0.86 : 0.76)
-    const size = fitted(text, captions.size * side / 100 * (vertical ? 1 : 0.92), maxWidth, font, upper)
+    const maxWidth = width * (vertical ? 0.84 : beside ? 0.44 : 0.76)
+    const size = fitted(text, captions.size * side / 100 * (vertical ? beside ? 0.8 : 1 : beside ? 0.82 : 0.92), maxWidth, font, upper)
     const under = ground ? colorOf(look, ground) : null
     const box = captions.back === 'box'
     let color = look.colors[captions.color]
@@ -312,9 +331,9 @@ export function createScene(h) {
       { WebkitTextStroke: outline + 'px #000', paintOrder: 'stroke fill', textShadow: `0 ${size * 0.07}px ${size * 0.12}px rgba(0,0,0,.5)` } :
       { textShadow: `0 ${size * 0.03}px ${size * 0.05}px rgba(0,0,0,.55), 0 0 ${size * 0.28}px rgba(0,0,0,.6)` }
     const list = words?.length ? words : text.split(/\s+/).map(word => ({ text: word }))
-    const [top, bottom] = captionBand(vertical)
-    return h('div', { style: { position: 'absolute', left: 0, right: 0, top: (top + bottom) / 2 + '%', transform: 'translateY(-50%)', display: 'flex', justifyContent: 'center' } },
-      h('div', { style: { maxWidth, boxSizing: 'border-box', textAlign: 'center', textWrap: 'balance', fontFamily: family(font, look), fontSize: size, fontWeight: captions.weight, lineHeight: captions.active === 'box' ? 1.42 : 1.18, color,
+    const [top, bottom] = captionBand(vertical, beside)
+    return h('div', { style: { position: 'absolute', left: beside && !vertical ? '50%' : 0, right: 0, top: (top + bottom) / 2 - (beside && vertical ? (1 - share) * 50 : 0) + '%', transform: 'translateY(-50%)', display: 'flex', ...(beside && vertical && look.align === 'left' ? { justifyContent: 'flex-start', paddingLeft: '8%' } : { justifyContent: 'center' }) } },
+      h('div', { style: { maxWidth, boxSizing: 'border-box', textAlign: beside && vertical && look.align === 'left' ? 'left' : 'center', textWrap: 'balance', fontFamily: family(font, look), fontSize: size, fontWeight: captions.weight, lineHeight: captions.active === 'box' ? 1.42 : 1.18, color,
         textTransform: upper ? 'uppercase' : 'none', fontVariantNumeric: 'lining-nums', ...effect, ...enter,
         ...(box ? { backgroundColor: captionBox(look) + 'F0', padding: '0.26em 0.6em 0.32em', borderRadius: look.radius * side / 100 } : {}) } },
         list.flatMap((word, index) => {

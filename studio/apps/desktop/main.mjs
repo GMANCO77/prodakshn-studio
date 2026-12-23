@@ -157,7 +157,7 @@ async function saveSourceDraft(directory, before, projectId, engineReleaseId, as
     compositionId: 'studio-demo', sourceAssetId: asset.id, assets: [asset],
     // Формат — как снято: вертикальное видео остаётся вертикальным. Сменить можно полем format.
     look: looks[0].look, format: nearestFormat(probeResult?.displayWidth ?? probeResult?.width, probeResult?.displayHeight ?? probeResult?.height) ?? '9:16',
-    crop: 'auto', mix: { voice: true }, cut, captions: [], inserts: [], audioCues: [] }
+    crop: 'auto', camera: 'auto', mix: { voice: true }, cut, captions: [], inserts: [], audioCues: [] }
   return replaceDraft(directory, before, draft, { timing: sourceTiming })
 }
 // FFmpeg лежит в сборке рядом с FFprobe, при разработке берётся из системы.

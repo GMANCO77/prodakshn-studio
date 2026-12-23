@@ -45,40 +45,40 @@ const look = (id, title, use, value) => ({ id, title, use, look: { name: title, 
 
 export const looks = [
   look('expert', 'Эксперт', 'Врач, юрист, наставник: спокойно, чисто, доверие.', {
-    colors: { accent: '#1F5EFF', accent2: '#BFD3FF', ink: '#10203F', paper: '#EEF3FB', text: '#FFFFFF' },
-    fonts: { head: 'golos', body: 'golos' }, headWeight: 700, headCase: 'normal', align: 'left', scale: 1, headItalic: false,
+    colors: { accent: '#1F5EFF', accent2: '#BFD3FF', ink: '#10203F', paper: '#FFFFFF', text: '#FFFFFF' },
+    fonts: { head: 'spectral', body: 'golos' }, headWeight: 700, headCase: 'normal', align: 'left', scale: 1, headItalic: false,
     captions: { font: 'body', size: 6.2, weight: 700, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent2', enter: 'fade', words: 4 },
     plate: 'solid', radius: 1.6, tilt: 0, texture: 'none', line: 0.7, rough: false, motion: 'calm', frame: 'none' }),
   look('loud', 'Громкий', 'Рилсы про деньги, продажи, блог: крупно, быстро, по слову.', {
-    colors: { accent: '#FFE100', accent2: '#FF3D2E', ink: '#FFFFFF', paper: '#16130F', text: '#FFFFFF' },
-    fonts: { head: 'montserrat', body: 'montserrat' }, headWeight: 900, headCase: 'upper', align: 'center', scale: 1.1, headItalic: false,
-    captions: { font: 'head', size: 8.4, weight: 900, case: 'upper', color: 'text', back: 'outline', active: 'color', activeColor: 'accent', enter: 'pop', words: 2 },
-    plate: 'solid', radius: 0.8, tilt: 2, texture: 'none', line: 1.4, rough: false, motion: 'bouncy', frame: 'none' }),
+    colors: { accent: '#FF5A1F', accent2: '#1B1B1B', ink: '#111111', paper: '#FFFFFF', text: '#FFFFFF' },
+    fonts: { head: 'golos', body: 'golos' }, headWeight: 900, headCase: 'normal', align: 'left', scale: 1.15, headItalic: false,
+    captions: { font: 'head', size: 7.6, weight: 900, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'none', words: 3 },
+    plate: 'solid', radius: 0, tilt: 0, texture: 'none', line: 1.4, rough: false, motion: 'snappy', frame: 'none' }),
   look('journal', 'Журнал', 'История, интервью, личный бренд: дорого и неторопливо.', {
-    colors: { accent: '#8C1D2F', accent2: '#D9B8A0', ink: '#241A17', paper: '#F3ECE3', text: '#FFF9F0' },
-    fonts: { head: 'playfair', body: 'spectral' }, headWeight: 700, headCase: 'normal', align: 'center', scale: 1.05, headItalic: true,
+    colors: { accent: '#8C1D2F', accent2: '#D9B8A0', ink: '#241A17', paper: '#F7F7F8', text: '#FFFFFF' },
+    fonts: { head: 'playfair', body: 'spectral' }, headWeight: 700, headCase: 'normal', align: 'left', scale: 1.05, headItalic: true,
     captions: { font: 'body', size: 6, weight: 700, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent2', enter: 'fade', words: 5 },
-    plate: 'underline', radius: 0, tilt: 0, texture: 'paper', line: 0.35, rough: false, motion: 'calm', frame: 'none' }),
+    plate: 'underline', radius: 0, tilt: 0, texture: 'none', line: 0.35, rough: false, motion: 'calm', frame: 'none' }),
   look('tech', 'Технологии', 'Сервисы, нейросети, разборы экрана: сетка и печатная машинка.', {
-    colors: { accent: '#4DE1C1', accent2: '#6C8CFF', ink: '#E8F1F2', paper: '#0E1B24', text: '#FFFFFF' },
+    colors: { accent: '#0B8F6B', accent2: '#BFE3D8', ink: '#13212B', paper: '#EDF2F4', text: '#FFFFFF' },
     fonts: { head: 'martian', body: 'martian' }, headWeight: 700, headCase: 'normal', align: 'left', scale: 0.95, headItalic: false,
-    captions: { font: 'body', size: 4.8, weight: 700, case: 'normal', color: 'text', back: 'box', active: 'color', activeColor: 'accent', enter: 'none', words: 4 },
+    captions: { font: 'body', size: 4.8, weight: 700, case: 'normal', color: 'text', back: 'box', active: 'none', activeColor: 'accent', enter: 'none', words: 4 },
     plate: 'outline', radius: 0.5, tilt: 0, texture: 'grid', line: 0.5, rough: false, motion: 'typed', frame: 'none' }),
   look('sketchbook', 'От руки', 'Обучение, дети, объяснение сложного: рисунки маркером.', {
-    colors: { accent: '#FFB703', accent2: '#2A7DE1', ink: '#1F2A37', paper: '#FFFDF6', text: '#FFFFFF' },
+    colors: { accent: '#FFB703', accent2: '#2A7DE1', ink: '#1F2A37', paper: '#FFFFFF', text: '#FFFFFF' },
     fonts: { head: 'caveat', body: 'caveat' }, headWeight: 700, headCase: 'normal', align: 'center', scale: 1.25, headItalic: false,
-    captions: { font: 'body', size: 8.6, weight: 700, case: 'normal', color: 'text', back: 'shadow', active: 'color', activeColor: 'accent', enter: 'fade', words: 4 },
+    captions: { font: 'body', size: 8.6, weight: 700, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'fade', words: 4 },
     plate: 'marker', radius: 0, tilt: 1.5, texture: 'dots', line: 0.9, rough: true, motion: 'calm', frame: 'none' }),
   look('poster', 'Плакат', 'Спорт, события, мнение: узкие буквы и резкие смены.', {
-    colors: { accent: '#E5261F', accent2: '#1A1A1A', ink: '#1A1A1A', paper: '#EFEAE0', text: '#FFFFFF' },
+    colors: { accent: '#E5261F', accent2: '#1A1A1A', ink: '#1A1A1A', paper: '#E3E4E4', text: '#FFFFFF' },
     fonts: { head: 'oswald', body: 'oswald' }, headWeight: 700, headCase: 'upper', align: 'left', scale: 1.4, headItalic: false,
     captions: { font: 'head', size: 8, weight: 700, case: 'upper', color: 'text', back: 'none', active: 'box', activeColor: 'accent', enter: 'none', words: 3 },
     plate: 'solid', radius: 0, tilt: 3, texture: 'grain', line: 1.2, rough: false, motion: 'snappy', frame: 'none' }),
   look('soft', 'Мягкий', 'Красота, психология, семья: тёплые цвета и круглые формы.', {
     colors: { accent: '#F2A7B5', accent2: '#8E5B7A', ink: '#4A2B40', paper: '#FFF1F0', text: '#FFFFFF' },
-    fonts: { head: 'golos', body: 'golos' }, headWeight: 700, headCase: 'normal', align: 'center', scale: 1, headItalic: false,
+    fonts: { head: 'golos', body: 'golos' }, headWeight: 700, headCase: 'normal', align: 'left', scale: 1, headItalic: false,
     captions: { font: 'body', size: 6, weight: 700, case: 'normal', color: 'ink', back: 'box', active: 'none', activeColor: 'accent2', enter: 'rise', words: 4 },
-    plate: 'pill', radius: 5, tilt: 0, texture: 'none', line: 0.8, rough: false, motion: 'bouncy', frame: 'none' }),
+    plate: 'pill', radius: 5, tilt: 0, texture: 'none', line: 0.8, rough: false, motion: 'calm', frame: 'none' }),
   look('cinema', 'Кино', 'Путешествия, атмосфера, рассказ: полосы сверху и снизу, мало графики.', {
     colors: { accent: '#D8B27A', accent2: '#7D8F8A', ink: '#F4EBDD', paper: '#161412', text: '#F4EBDD' },
     fonts: { head: 'spectral', body: 'spectral' }, headWeight: 400, headCase: 'normal', align: 'center', scale: 0.9, headItalic: true,
@@ -183,6 +183,12 @@ export function lookWarnings(value) {
   if (contrast(value.colors.ink, value.colors.paper) < 4.5) found.push('буквы (ink) плохо видны на фоне графики (paper)')
   if (contrast(value.colors.accent, value.colors.paper) < 1.3) found.push('цвет accent сливается с фоном графики paper: значки и плашки не видны')
   const { captions, colors } = value
+  // База/знания/ai-tells.md: приёмы, по которым узнают шаблон.
+  if (value.fonts.head === 'montserrat') found.push('Montserrat в заголовках — шрифт «как у всех»: возьми spectral, playfair, oswald или golos')
+  if (captions.case === 'upper' && captions.back === 'outline' && captions.active === 'color') found.push('субтитры как в шаблоне приложений: заглавные, обводка и цветное слово. Убери хотя бы обводку')
+  const [r, g, b] = [1, 3, 5].map(at => parseInt(colors.paper.slice(at, at + 2), 16))
+  if (r > 225 && g <= r && g - b >= 5 && r - b < 45) found.push('кремовый фон — первая примета шаблона от нейросети: если это не цвет клиента, возьми белый, серый или светлый оттенок его цвета')
+  if (luminance(colors.paper) < 0.03 && contrast(colors.accent, colors.paper) > 11) found.push('кислотный цвет на чёрном выглядит шаблоном: возьми светлый paper или спокойнее accent')
   if (captions.back === 'box') {
     if (contrast(colors[captions.color], captionBox(value)) < 4.5) found.push('субтитры плохо видны на своей подложке')
   } else if (luminance(colors[captions.color]) < 0.4) found.push('тёмные субтитры без подложки потеряются на видео: поставь captions.back "box"')

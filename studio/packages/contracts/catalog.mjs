@@ -22,6 +22,7 @@ export function catalogText(styleId, look) {
   const show = id => !styles.some(style => style.id === styleId) || styleId === id
   blocks.push(['Графика в любом стиле, без фото (поля и пример — команда graphic <код>):',
     ...graphics.map(item => item.id + ' · ' + item.title + ' · ' + item.use),
+    'Обычно графика встаёт рядом с человеком. place "full" — весь экран, раз за ролик, для главной мысли.',
     'Нужного нет — нарисуй сам: команда drawing.'].join('\n'))
   if (show('vox')) {
     blocks.push(['Быстрые вставки (presetId · название · для чего · поле text):',
@@ -48,15 +49,15 @@ export function stylesText(clients = [], current) {
   ].join('\n')
 }
 
-const lineTypes = { text: 'текст', lines: 'список строк', number: 'число', series: 'список чисел' }
-const limits = field => field.type === 'text' ? ' до ' + field.max + ' символов' : field.type === 'lines' ? ' ' + field.min + '–' + field.max + ', каждая до ' + field.length : field.type === 'series' ? ' ' + field.min + '–' + field.max : ''
+const lineTypes = { text: 'текст', lines: 'список строк', number: 'число', series: 'список чисел', choice: 'выбор' }
+const limits = field => field.type === 'choice' ? ' ' + field.options.join(' или ') + ', обычно ' + field.options[0] : field.type === 'text' ? ' до ' + field.max + ' символов' : field.type === 'lines' ? ' ' + field.min + '–' + field.max + ', каждая до ' + field.length : field.type === 'series' ? ' ' + field.min + '–' + field.max : ''
 const compact = elements => elements.map(item => '  ' + JSON.stringify(item)).join(',\n')
 
 export function graphicText(code, { look, styleId, vertical = true, own = [] } = {}) {
   const key = String(code ?? '').trim().toLowerCase()
   const mine = own.find(sketch => sketch.name.toLowerCase() === key)
   if (mine) return 'Своя графика клиента «' + mine.name + '». Вставь и поменяй текст:\n{"presetId":"sketch","anchor":"timeline","startMs":…,"endMs":…,"text":"…","assetId":null,"sketch":{"name":' +
-    JSON.stringify(mine.name) + ',"background":' + JSON.stringify(mine.background) + ',"elements":[\n' + compact(mine.elements) + '\n]}}'
+    JSON.stringify(mine.name) + ',"background":' + JSON.stringify(mine.background) + (mine.place ? ',"place":' + JSON.stringify(mine.place) : '') + ',"elements":[\n' + compact(mine.elements) + '\n]}}'
   const item = findGraphic(key) ?? findGraphic('g-' + key)
   if (!item) throw new StudioError(404, 'Графика не найдена: ' + code + '. Список — команда catalog.')
   const sketch = graphicSketch(item, vertical, lookOf({ look, styleId }))
@@ -64,28 +65,31 @@ export function graphicText(code, { look, styleId, vertical = true, own = [] } =
     ...item.fields.map(field => '- ' + field.key + ' (' + lineTypes[field.type] + limits(field) + ', ' + (field.required ? 'обязательно' : 'можно пропустить') + ') — ' + field.label),
     'Вставка: ' + JSON.stringify({ presetId: item.id, anchor: 'timeline', startMs: 0, endMs: item.durationMs, text: item.title, assetId: null, parameters: item.example }),
     '', 'Хочешь другую композицию — возьми как заготовку своего рисунка (presetId "sketch", поле sketch):',
-    '{"background":' + JSON.stringify(sketch.background) + ',"elements":[\n' + compact(sketch.elements) + '\n]}'].join('\n')
+    '{"background":' + JSON.stringify(sketch.background) + (sketch.place ? ',"place":' + JSON.stringify(sketch.place) : '') + ',"elements":[\n' + compact(sketch.elements) + '\n]}'].join('\n')
 }
 
 export function drawingText(vertical = true) {
   const [top, bottom] = captionBand(vertical)
-  return ['Рисунок — вставка presetId "sketch" с полем sketch: {"name","background","elements":[…]}. До 40 элементов.',
-    'background: none (поверх видео), dim (видео темнее), paper, ink, accent, accent2 — весь экран.',
+  const [nearTop, nearBottom] = captionBand(vertical, true)
+  return ['Рисунок — вставка presetId "sketch" с полем sketch: {"name","background","place","elements":[…]}. До 40 элементов.',
+    'place: beside — графика на половине экрана, человек виден рядом. Бери её почти всегда. Рисуй ' + (vertical ? 'в верхней половине: x 8–90, y 12–41' : 'в левой половине: x 4–46, y 10–90') + '.',
+    'place: full — весь экран без человека, одна такая вставка на ролик. background: paper, ink, accent, accent2; none — поверх видео, dim — видео темнее (им place не нужен).',
     'Кадр ' + (vertical ? 'вертикальный' : 'горизонтальный') + '. x и w — % ширины, y и h — % высоты, (x, y) — центр. size, line, radius — % короткой стороны.',
-    'Место субтитров: y ' + top + '–' + bottom + ', туда текст не ставь.' + (vertical ? ' Ниже 80 и правее 86 — кнопки соцсети.' : ''),
+    'Место субтитров: y ' + top + '–' + bottom + (vertical ? ', при beside — y ' + nearTop + '–' + nearBottom : '') + ', туда текст не ставь.' + (vertical ? ' Выше 11, ниже 75 и правее 86 — кнопки соцсети.' : ''),
     'Цвета: ' + sketchColors.join(', ') + ' — берутся из стиля, поэтому рисунок подойдёт клиенту. onaccent — буквы на accent. Свой цвет #RRGGBB — только если без него никак.',
     'Общие поля: at (мс появления), out (мс ухода), enter (' + enters.join(', ') + '), enterMs, rotate, opacity, loop (' + loops.join(', ') + '), sound (' + sounds.join(', ') + '),',
     'to — движение: {"x","y","scale","rotate","opacity","at","ms"}, любые поля можно пропустить.',
     'Элементы:', ...Object.entries(kinds).map(([kind, fields]) => '- ' + kind + ': ' + fields.join(', ')),
-    'text: size от 4, крупно 9–16; h — сколько высоты можно занять, длинный текст сам ужмётся; font head или body; plate auto — плашка стиля. line: points [[x,y],…], arrow, curve, dashed, рисуется сама.',
-    'path: d — контур SVG в поле 100×100, так рисуй предметы: чашку, дом, машину. Займи поле целиком, контурам одного предмета ставь одинаковые x, y, size; главный предмет — size 45–70 на своём фоне (background paper или accent): поверх видео он мелкий и спорит с лицом. icon.name: ' + Object.keys(icons).join(', ') + '.',
-    'Как рисовать хорошо: одна мысль на экран; 3–8 элементов; главное крупно; появление по очереди под слова, шаг 250–600 мс; предмет собирай из 2–5 контуров; 1–2 звука на вставку.',
+    'text: size от 4, крупно 9–16; h — сколько высоты можно занять, длинный текст сам ужмётся; font head или body; plate auto — плашка стиля, accent — маркер или черта; valign top/bottom — к какому краю прижать; strikeAt — в какую мс зачеркнуть (было → стало). line: points [[x,y],…], arrow, curve, dashed, рисуется сама.',
+    'path: d — контур SVG в поле 100×100, так рисуй предметы: чашку, дом, машину. Займи поле целиком, контурам одного предмета ставь одинаковые x, y, size; главный предмет — size 40–55 при beside и 45–70 на весь экран: поверх видео он мелкий и спорит с лицом. icon.name: ' + Object.keys(icons).join(', ') + '.',
+    'Как рисовать хорошо: одна мысль на экран; 3–8 элементов; главное крупно; появление по очереди под слова, шаг 250–600 мс; предмет собирай из 2–5 контуров; 1 звук на вставку.',
+    'Покажи действие, а не подпись: чашка наполняется, старое зачёркивается, путь прокладывается. Встал — замри: loop не нужен. Не повторяй надписью то, что уже в субтитре.',
     'Пример — чашка с паром:',
-    JSON.stringify({ name: 'Чашка', background: 'paper', elements: [
-      { kind: 'path', d: 'M18 38 H70 V62 C70 80 58 88 44 88 C30 88 18 80 18 62 Z', x: 50, y: 36, size: 46, fill: 'accent', at: 80, enter: 'pop', sound: 'pop' },
-      { kind: 'path', d: 'M70 46 C90 44 90 70 68 68', x: 50, y: 36, size: 46, stroke: 'accent', line: 2.6, at: 260 },
-      { kind: 'path', d: 'M34 30 C28 22 40 18 34 8 M52 30 C46 22 58 18 52 8', x: 50, y: 36, size: 46, stroke: 'ink', line: 1.2, at: 480, loop: 'float' },
-      { kind: 'text', text: 'Кофе за 3 минуты', x: 50, y: 58, w: 84, size: 9, at: 620 }] })
+    JSON.stringify({ name: 'Чашка', background: 'paper', place: 'beside', elements: [
+      { kind: 'path', d: 'M18 38 H70 V62 C70 80 58 88 44 88 C30 88 18 80 18 62 Z', x: vertical ? 50 : 25, y: vertical ? 23 : 40, size: 42, fill: 'accent', at: 80, enter: 'rise', sound: 'pop' },
+      { kind: 'path', d: 'M70 46 C90 44 90 70 68 68', x: vertical ? 50 : 25, y: vertical ? 23 : 40, size: 42, stroke: 'accent', line: 2.6, at: 260 },
+      { kind: 'path', d: 'M34 30 C28 22 40 18 34 8 M52 30 C46 22 58 18 52 8', x: vertical ? 50 : 25, y: vertical ? 23 : 40, size: 42, stroke: 'ink', line: 1.2, at: 480 },
+      { kind: 'text', text: 'Кофе за 3 минуты', x: vertical ? 50 : 25, y: vertical ? 38 : 74, w: vertical ? 84 : 40, h: vertical ? 6 : 16, size: 9, at: 620 }] })
   ].join('\n')
 }
 

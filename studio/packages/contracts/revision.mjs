@@ -126,7 +126,7 @@ function mixValue(value, assets) {
 export function revision(value) {
   const data = object(value, 'монтажная карта')
   const fields = ['schemaVersion', 'projectId', 'parentRevisionId', 'engineReleaseId', 'compositionId',
-    'sourceAssetId', 'transcriptAssetId', 'assets', 'cut', 'captions', 'inserts', 'audioCues', 'styleId', 'look', 'format', 'crop', 'mix']
+    'sourceAssetId', 'transcriptAssetId', 'assets', 'cut', 'captions', 'inserts', 'audioCues', 'styleId', 'look', 'format', 'crop', 'mix', 'camera']
   if (data.schemaVersion !== 1 || Object.keys(data).some(key => !fields.includes(key))) invalid('схема версии')
   if (!['studio-demo', 'studio-vox'].includes(data.compositionId)) invalid('композиция')
   if (data.styleId !== undefined && !styles.some(style => style.id === data.styleId)) invalid('стиль')
@@ -134,6 +134,7 @@ export function revision(value) {
   const look = data.look === undefined ? undefined : lookValue(data.look)
   if (data.format !== undefined && !Object.hasOwn(formats, data.format)) invalid('format: выбери ' + Object.keys(formats).join(', '))
   if (data.crop !== undefined && data.crop !== 'auto') numeric(data.crop, 'crop: "auto" или число 0–100', 0, 100)
+  if (data.camera !== undefined && !['auto', 'still'].includes(data.camera)) invalid('camera: auto (живая камера на лице) или still')
   const assets = array(data.assets, 'медиа', 100, 1).map(item => {
     const asset = object(item, 'медиа')
     return {
@@ -170,6 +171,7 @@ export function revision(value) {
     ...(look ? { look } : {}),
     ...(data.format === undefined ? {} : { format: data.format }),
     ...(data.crop === undefined ? {} : { crop: data.crop }),
+    ...(data.camera === undefined ? {} : { camera: data.camera }),
     ...(data.mix === undefined ? {} : { mix: mixValue(data.mix, assetIds) }),
     sourceAssetId: resolveAsset(data.sourceAssetId),
     transcriptAssetId: data.transcriptAssetId == null ? null : resolveAsset(data.transcriptAssetId),
