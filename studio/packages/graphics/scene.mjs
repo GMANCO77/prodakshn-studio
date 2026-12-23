@@ -314,14 +314,14 @@ export function createScene(h) {
     const list = words?.length ? words : text.split(/\s+/).map(word => ({ text: word }))
     const [top, bottom] = captionBand(vertical)
     return h('div', { style: { position: 'absolute', left: 0, right: 0, top: (top + bottom) / 2 + '%', transform: 'translateY(-50%)', display: 'flex', justifyContent: 'center' } },
-      h('div', { style: { maxWidth, boxSizing: 'border-box', textAlign: 'center', textWrap: 'balance', fontFamily: family(font, look), fontSize: size, fontWeight: captions.weight, lineHeight: 1.18, color,
+      h('div', { style: { maxWidth, boxSizing: 'border-box', textAlign: 'center', textWrap: 'balance', fontFamily: family(font, look), fontSize: size, fontWeight: captions.weight, lineHeight: captions.active === 'box' ? 1.42 : 1.18, color,
         textTransform: upper ? 'uppercase' : 'none', fontVariantNumeric: 'lining-nums', ...effect, ...enter,
         ...(box ? { backgroundColor: captionBox(look) + 'F0', padding: '0.26em 0.6em 0.32em', borderRadius: look.radius * side / 100 } : {}) } },
         list.flatMap((word, index) => {
           const said = word.startMs !== undefined && t >= word.startMs && t < (list[index + 1]?.startMs ?? word.endMs + 400)
           const style = !said || captions.active === 'none' ? {} : captions.active === 'color' ? (under && contrast(active, under) < 3 ? {} : { color: active }) :
             captions.active === 'scale' ? { display: 'inline-block', transform: 'scale(1.1)' } :
-              { backgroundColor: active, color: readableOn(active, look.colors), boxShadow: `0 0 0 ${size * 0.12}px ${active}`, borderRadius: Math.min(look.radius * side / 100, size * 0.2) }
+              { backgroundColor: active, color: readableOn(active, look.colors), boxShadow: `${size * 0.13}px 0 0 ${active}, ${-size * 0.13}px 0 0 ${active}`, borderRadius: Math.min(look.radius * side / 100, size * 0.2) }
           return [index ? ' ' : null, h('span', { key: index, style }, word.text)]
         })))
   }
