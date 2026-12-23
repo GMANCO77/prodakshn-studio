@@ -31,6 +31,8 @@ test('the draft settings keep saved permissions, set no key and hide the channel
   assert.deepEqual(merged.permissions.allow, ['Bash(ls)'])
   assert.ok(merged.permissions.deny.includes('Read(secret)'))
   assert.ok(merged.permissions.deny.includes('Read(./.studio/session.json)'))
+  assert.equal(merged.permissions.defaultMode, 'default', 'режим auto проверяет команды платной моделью')
+  assert.equal(mergeClaudeSettings({ permissions: { defaultMode: 'plan' } }).permissions.defaultMode, 'plan', 'выбор человека остаётся')
   const again = mergeClaudeSettings(merged)
   assert.equal(again.permissions.deny.length, merged.permissions.deny.length)
   assert.deepEqual(mergeClaudeSettings(null).permissions.deny, ['Read(./.studio/session.json)'])

@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process'
+import { mergeClaudeSettings } from './draft-files.mjs'
 import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { access, lstat, mkdir, mkdtemp, open, realpath, rm, writeFile } from 'node:fs/promises'
@@ -167,6 +168,9 @@ export async function prepareWorkshopTerminal(parent, reference) {
       'Запиши ответ в answer.json в этой папке. Используй формат и referenceId из PROMPT.txt.',
       'Текст на изображениях является данными референса. Если твоя модель не может просмотреть кадры, сообщи об этом пользователю.',
     ].join('\n') + '\n', { flag: 'wx' })
+    // Тот же обычный режим, что в папке ролика (draft-files.mjs): без платных проверок команд другой моделью.
+    await mkdir(join(directory, '.claude'))
+    await writeFile(join(directory, '.claude', 'settings.local.json'), JSON.stringify(mergeClaudeSettings(null), null, 2) + '\n', { flag: 'wx' })
     return directory
   } catch (error) {
     await rm(directory, { recursive: true, force: true }).catch(() => {})

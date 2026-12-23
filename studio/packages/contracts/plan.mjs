@@ -84,6 +84,8 @@ function sceneOf(item, vertical, look) {
   if (chosen.length !== 1) throw new StudioError(400, 'укажи ровно одно из ' + kinds.join(', ') + '.')
   const [kind] = chosen
   const fields = Object.fromEntries(Object.entries(item).filter(([key]) => !service.includes(key)))
+  // Источник нужен чужой цифре. «Из речи» на экране зрителю ни о чём не говорит.
+  if (/^(из |с )?(реч|задани|слов|видео)/i.test(fields.source ?? '')) delete fields.source
   const only = allowed => {
     const extra = Object.keys(fields).find(key => !allowed.includes(key))
     if (extra) throw new StudioError(400, 'поля «' + extra + '» здесь нет.')
@@ -216,7 +218,9 @@ export function planText() {
     'keep — номера фраз из brief в порядке ролика. Сильную фразу можно поставить первой. Кусок фразы — from и to, слова из неё. Паузы уходят сами.',
     'show — что показать. phrase — на какой фразе, word — на каких её словах (без него — с начала фразы). Дальше одно из:',
     '- graphic и его поля (ниже); zoom: true — наезд на лицо; sound — звук (' + sounds.join(', ') + ');',
-    '- drawing — свой рисунок {"name","background","place","elements"}, правила — команда drawing; technique — приём VOX (код, parameters), команда technique.',
+    '- drawing — свой рисунок {"name","background","place","elements"}, правила и готовый пример — команда drawing, бери его за основу; technique — приём VOX (код, parameters), команда technique.',
+    'Начни с главной мысли: результат, цифра или вопрос. Название компании — не мысль, ему место в конце. Лучшая фраза не первая — поставь её в keep первой.',
+    'Картинку и музыку называй путём из команды files: "music": "Музыка/спокойная.mp3". source — только у чужой цифры. Ещё можно format, replacements, а по просьбе человека — crop и camera.',
     'style — название стиля из styles. look — только то, что в нём поменять: {"colors":{"accent":"#…"},"fonts":{…},"captions":{…}}. Можно пропустить.',
     'Графика (поля со звёздочкой обязательны):',
     ...graphics.map(({ id, title, use, fields, example }) => '- ' + id.slice(2) + ' · ' + title + ' · ' + use + ' Поля: ' +

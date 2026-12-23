@@ -158,8 +158,8 @@ test('transcript prints timed lines or says it is not there yet', async () => {
   const t = await setup()
   try {
     await speak(t.mediaRoot)
-    assert.equal(await t.run('transcript', []), '[0.00–0.70] Привет это\n[12.25–12.90] Москва')
-    assert.equal(await t.run('transcript', ['10', '20']), '[12.25–12.90] Москва')
+    assert.equal(await t.run('transcript', []), '1 [0.00–0.70] Привет это\n2 [12.25–12.90] Москва')
+    assert.equal(await t.run('transcript', ['10', '20']), '2 [12.25–12.90] Москва')
     assert.equal(await t.run('transcript', ['0', '1', 'слова']), '[0.00–0.40] Привет\n[0.50–0.70] это')
     await assert.rejects(t.run('transcript', ['20', '10']), CommandError)
   } finally { await t.done() }

@@ -32,12 +32,14 @@ export function launcherCmd(nodeLike) {
 }
 
 // Разрешения и настройки, которые человек уже выдал Claude в этой папке, сохраняются.
+// Режим — обычный: о незнакомой команде Claude Code спрашивает человека. В режиме auto её проверяет Claude Sonnet, и
+// платит за это тот же счёт: до 2026-12-23 проверки стоили 0,84 $, а сам MiniMax — 0,13 $.
 export function mergeClaudeSettings(current) {
   const base = current && typeof current === 'object' && !Array.isArray(current) ? { ...current } : {}
   if (typeof base.apiKeyHelper === 'string' && legacyHelper.test(base.apiKeyHelper)) delete base.apiKeyHelper
   const permissions = base.permissions && typeof base.permissions === 'object' && !Array.isArray(base.permissions) ? base.permissions : {}
   const deny = (Array.isArray(permissions.deny) ? permissions.deny : []).filter(rule => !legacyDenied.includes(rule))
-  return { ...base, permissions: { ...permissions, deny: [...deny, ...denied.filter(rule => !deny.includes(rule))] } }
+  return { ...base, permissions: { defaultMode: 'default', ...permissions, deny: [...deny, ...denied.filter(rule => !deny.includes(rule))] } }
 }
 
 async function writeQuietly(file, text) {
@@ -96,7 +98,7 @@ export function guideMarkdown() {
 3. Стиля клиента нет — \`styles\`: выбери готовый по теме, цвета бренда поменяй полем \`look\` в плане.
 4. Запиши \`studio-plan.json\` одним разом: какие фразы оставить и что показать на каждой.
 5. \`montage\` — программа сама ставит секунды, режет паузы и разводит вставки. Ошибки исправь в плане. Советы учти одним заходом.
-6. \`build\` — сохраняет версию и собирает превью. Потом \`frames preview\`: он дождётся сборки. Открой картинку, посмотри, что лицо не закрыто и текст читается. Нашёл ошибку — исправь план, \`montage\`, \`build\`.
+6. \`build\` — сохраняет версию и собирает превью. Потом \`frames preview\`: он дождётся сборки. Открой картинку: текст читается, графика к месту. Есть явная ошибка — одна доработка: план, \`montage\`, \`build\`. Дальше решает человек.
 7. Скажи номер версии и коротко, что сделал.
 
 Не считай секунды и не перебирай варианты в уме: первая версия за несколько минут полезнее идеальной через полчаса. Сомневаешься между двумя — бери первый и собирай, поправить можно после превью.
@@ -107,7 +109,8 @@ export function guideMarkdown() {
 - Задание обязательно: метки и пожелания из него не двигай, не отменяй и не заменяй своими. Оно важнее советов программы.
 - Человек попросил правку — меняй только её. Правишь оформление — \`keep\` не трогай. Длительность задаёт человек: \`duration set <секунды>\`.
 - Субтитры сборщик ставит сам по расшифровке. Ошибку в слове исправь в карте, \`cut.replacements\`: \`{"как услышано": "как писать"}\`.
-- Картинки и звуки бери только из общей папки: \`files [папка]\`, потом \`add-file <путь>\` — печатает id.
+- Картинки и музыку бери только из общей папки: \`files [папка]\`. В плане называй их путём, для карты \`add-file <путь>\` печатает id.
+- Надписи обходят лицо сами, человек стоит по центру сам: \`crop\` и \`camera\` не трогай, пока не попросят.
 - Команда пишет, что студия закрыта, — попроси открыть Продакшн Студио и войти.
 
 ## Стиль клиента

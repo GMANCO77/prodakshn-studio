@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
+import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { catalogText, drawingText, explainRevision, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchValue, sketchWarnings,
+import { catalogText, drawingText, explainRevision, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchPreset, sketchValue, sketchWarnings,
   StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
@@ -100,7 +100,10 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
   }
 
   async function addFile(args) {
-    const input = args.join(' ').trim()
+    const { asset } = await fileAsset(args.join(' ').trim())
+    return 'Добавлено: ' + asset.id + ' · ' + asset.path
+  }
+  async function fileAsset(input) {
     const { root, path } = await resolveMedia(input)
     const info = await stat(path)
     const kind = kindOf(path)
@@ -112,10 +115,10 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const card = await draft()
     const assets = Array.isArray(card.assets) ? card.assets : []
     const existing = assets.find(item => item?.path === asset.path && item?.sha256 === asset.sha256)
-    if (existing) return 'Добавлено: ' + existing.id + ' · ' + existing.path
+    if (existing) return { asset: existing }
     await rememberAssets(draftDir, [asset])
     await writeObject(draftDir, 'studio-revision.json', { ...card, assets: [...assets, asset] })
-    return 'Добавлено: ' + asset.id + ' · ' + asset.path
+    return { asset }
   }
 
   async function files(args) {
@@ -243,7 +246,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const card = await withDraftLock(draftDir, draft)
     let file
     let duration
-    let name = 'source-' + card.sourceAssetId
+    // Имя короткое нарочно: длинные id нейросеть переписывает с ошибкой и потом не находит картинку.
+    let name = 'source-' + String(card.sourceAssetId).slice(0, 4)
     let title = 'Исходник'
     if (kind === 'source') {
       const source = card.assets?.find(item => item?.id === card.sourceAssetId)
@@ -255,13 +259,13 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       const latest = await latestPreview()
       file = await previewFile(latest)
       duration = latest.preview.duration_ms / 1000
-      name = 'preview-' + latest.preview.id
+      name = 'preview-' + latest.title.replace(/\D+/g, '') + '-' + String(latest.preview.id).slice(0, 4)
       title = latest.title
     }
     const to = Math.min(wanted ?? duration, duration)
     if (!(to > from)) throw new CommandError('Видео короче: его длительность ' + seconds(duration) + ' с.')
     const times = frameTimes(from, to)
-    const sheet = name + '-' + Math.round(from * 100) + '-' + Math.round(to * 100) + '.jpg'
+    const sheet = name + '-' + Math.round(from * 10) + '-' + Math.round(to * 10) + '.jpg'
     await frameSheet(ffmpeg, file, times, join(draftDir, '.studio', 'frames'), sheet).catch(() => {
       throw new CommandError('Кадры не получились: видео не читается на этом компьютере.')
     })
@@ -424,6 +428,9 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
 
   const planFile = 'studio-plan.json'
   const montageFile = 'montage.json'
+  const askedFile = 'montage-asked.json'
+  const passed = ['format', 'crop', 'camera'] // уходят в карту как есть
+  const planFields = ['keep', 'show', 'style', 'look', 'music', 'replacements', ...passed]
   // Что montage поставил в карту. Если человек потом поправил её руками, молча затирать нельзя.
   const laid = card => createHash('sha256').update(JSON.stringify([card.cut?.segments, card.inserts, card.audioCues])).digest('hex')
   const lastMontage = () => readObject(join(draftDir, '.studio'), montageFile, true).catch(() => null)
@@ -441,14 +448,23 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     return lookValue(look)
   }
 
+  // Картинку и музыку в плане называют путём в общей папке: программа сама добавит файл в карту и подставит id.
+  async function withFiles(value) {
+    if (typeof value === 'string') return /^[^\n]+\/[^\n]+\.(png|jpe?g|webp|mp3|wav|m4a)$/i.test(value) ? (await fileAsset(value)).asset.id : value
+    if (!value || typeof value !== 'object') return value
+    const result = Array.isArray(value) ? [] : {}
+    for (const [key, item] of Object.entries(value)) result[key] = await withFiles(item)
+    return result
+  }
+
   async function montage(args) {
-    const { card } = await currentDraft()
+    let { card } = await currentDraft()
     const plan = await readObject(draftDir, planFile, true).catch(error => {
       throw new CommandError('План не читается: ' + error.message.replace(/\.$/, '') + '. Запиши ' + planFile + ' заново целиком.')
     })
     if (!plan) throw new CommandError('Плана нет: запиши ' + planFile + '. Как — команда plan.')
-    const extra = Object.keys(plan).find(key => !['keep', 'show', 'style', 'look'].includes(key))
-    if (extra) throw new CommandError('В плане нет поля «' + extra + '». Есть: keep, show, style, look.')
+    const extra = Object.keys(plan).find(key => !planFields.includes(key))
+    if (extra) throw new CommandError('В плане нет поля «' + extra + '». Есть: ' + planFields.join(', ') + '.')
     const before = await lastMontage()
     if (args[0] !== 'заново' && (before ? before.laid !== laid(card) : card.inserts?.length > 0)) {
       throw new CommandError('Карту правили не через план: montage сотрёт эти правки. Правь studio-revision.json напрямую, а если человек просил собрать всё сначала — montage заново.')
@@ -456,6 +472,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const speech = await findTranscript(card, mediaRoot)
     if (!speech?.words.length) throw new CommandError('Расшифровки нет, а план строится по фразам. Повтори через минуту-две или правь cut и inserts в карте.')
     const timing = await readObject(draftDir, sourceTimingFile, true).catch(() => null)
+    const files = await withFiles({ show: plan.show, music: plan.music })
+    card = await draft() // файлы плана уже в карте
     let next
     let result
     try {
@@ -464,28 +482,37 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       const older = ['vox', 'demo'].includes(name.toLowerCase()) ? name.toLowerCase() : null
       const look = older ? undefined : plannedLook(plan, name, card, shelf)
       const own = look && findOnShelf(shelf, look.name)?.graphics
-      const show = Array.isArray(plan.show) ? plan.show.map(item => {
+      const show = Array.isArray(files.show) ? files.show.map(item => {
         if (typeof item?.drawing !== 'string') return item
         const drawing = own?.find(sketch => plain(sketch.name) === plain(item.drawing))
         if (!drawing) throw new CommandError('Рисунка «' + item.drawing + '» у клиента нет.' + (own?.length ? ' Есть: ' + own.map(sketch => sketch.name).join(', ') + '.' : ''))
         return { ...item, drawing }
-      }) : plan.show
-      result = layoutPlan({ ...plan, show }, { phrases: phrasesOf(speech.words), vertical: isVertical(card), look,
+      }) : files.show
+      result = layoutPlan({ ...plan, show }, { phrases: phrasesOf(speech.words), vertical: isVertical({ ...card, ...(plan.format ? { format: plan.format } : {}) }), look,
         sourceSeconds: timing?.sourceAssetId === card.sourceAssetId && timing.sourceDurationMs > 0 ? timing.sourceDurationMs / 1000 : Infinity })
       const { styleId, look: _look, ...rest } = card
       next = { ...rest, ...(look ? { look } : older || styleId ? { styleId: older ?? styleId } : {}),
-        cut: { ...card.cut, segments: result.segments }, inserts: result.inserts, audioCues: result.audioCues }
+        ...Object.fromEntries(passed.filter(key => plan[key] !== undefined).map(key => [key, plan[key]])),
+        ...(files.music ? { mix: { voice: true, ...card.mix, music: { ...card.mix?.music, assetId: files.music } } } : {}),
+        cut: { ...card.cut, segments: result.segments, ...(plan.replacements ? { replacements: { ...card.cut?.replacements, ...plan.replacements } } : {}) }, inserts: result.inserts, audioCues: result.audioCues }
     } catch (error) {
       if (error instanceof StudioError) throw new CommandError(error.message)
       throw error
     }
     const checked = explainRevision(next)
     if (!checked.ok) throw new CommandError(checked.text)
-    await writeObject(draftDir, 'studio-revision.json', next)
     await mkdir(join(draftDir, '.studio'), { recursive: true })
+    const advice = designAdvice(checked.revision)
+    // Свой рисунок с ошибкой возвращаем один раз: на совет в конце удачного ответа нейросеть не смотрит. Второй раз решает она.
+    const poor = advice.filter(line => line.includes('(' + sketchPreset + ')'))
+    if (poor.length && !await readObject(join(draftDir, '.studio'), askedFile, true).catch(() => null)) {
+      await writeObject(join(draftDir, '.studio'), askedFile, { asked: poor.length })
+      throw new CommandError('Рисунок пока слабый, поправь его в плане и повтори montage:\n' + poor.map(line => '- ' + line).join('\n'))
+    }
+    await writeObject(draftDir, 'studio-revision.json', next)
+    await rm(join(draftDir, '.studio', askedFile), { force: true })
     await writeObject(join(draftDir, '.studio'), montageFile, { laid: laid(next), scenes: scenesOf(plan, result) })
     const goal = (await readObject(draftDir, durationFile, true).catch(() => null))?.targetDurationMs
-    const advice = designAdvice(checked.revision)
     const at = ms => seconds(Math.round(ms / 100) / 10)
     return ['Смонтировано: ' + at(result.totalMs) + ' с.' + (goal && Math.abs(goal - result.totalMs) > 500 ? ' Цель была ' + at(goal) + ' с.' : ''),
       ...[...result.spoken.map(({ startMs, phrase, text }) => [startMs, at(startMs) + ' с · фраза ' + phrase + ': ' + text]),
@@ -545,6 +572,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       const card = await draft().catch(() => null)
       return catalogText(card?.styleId, card?.look)
     },
+    help: async () => 'Команды: ' + names + '. Порядок работы — в CLAUDE.md.',
     montage,
     plan: async () => planText(),
     styles, style, graphic, 'style-save': styleSave, 'style-note': styleNote,
