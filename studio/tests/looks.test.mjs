@@ -152,7 +152,7 @@ test('a version keeps its style, format, sound and drawings; old versions stay a
   for (const key of ['look', 'format', 'crop', 'mix', 'camera']) assert.ok(!Object.hasOwn(revision(card), key), key)
   assert.throws(() => revision({ ...card, look: looks[0].look, styleId: 'vox' }), /оставь что-то одно/)
   assert.throws(() => revision({ ...card, format: '3:2' }), /format/)
-  assert.throws(() => revision({ ...card, camera: 'fast' }), /camera/)
+  assert.throws(() => revision({ ...card, camera: 'wild' }), /camera/)
   assert.throws(() => revision({ ...card, mix: { music: { assetId: source.id } } }), /mp3, wav или m4a/)
   assert.throws(() => revision({ ...card, inserts: [{ presetId: 'g-bars', text: 'x', startMs: 0, endMs: 900, parameters: { values: [1, 2], labels: ['a', 'b', 'c'] } }] }), /подписей столько же/)
   assert.throws(() => graphicParameters(graphics[1], { items: 'один' }), /список от 2 до 5 строк/)

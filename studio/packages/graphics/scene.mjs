@@ -85,6 +85,7 @@ export function createScene(h) {
   function enterOf(item, look) {
     if (item.enter && item.enter !== 'auto') return item.enter
     if (['line', 'path', 'icon', 'ring'].includes(item.kind)) return 'draw'
+    if (item.kind === 'sticker') return 'throw'
     if (item.kind === 'text' && look.motion === 'typed') return 'type'
     if (item.kind === 'number' || item.kind === 'bars') return 'fade'
     return fallback(look)
@@ -92,7 +93,7 @@ export function createScene(h) {
 
   function movement(item, look, t, side) {
     const enter = enterOf(item, look)
-    const lasts = item.enterMs ?? (enter === 'draw' ? Math.max(420, speed[look.motion]) : speed[look.motion])
+    const lasts = item.enterMs ?? (enter === 'throw' ? 420 : enter === 'draw' ? Math.max(420, speed[look.motion]) : speed[look.motion])
     const raw = (t - (item.at ?? 0)) / lasts
     const p = look.motion === 'bouncy' ? back(raw) : ease(raw)
     const state = { x: 0, y: 0, scale: 1, rotate: item.rotate ?? 0, opacity: item.opacity ?? 1, progress: clamp(raw), eased: inOut(raw) }
@@ -100,6 +101,14 @@ export function createScene(h) {
     if (enter === 'fade') state.opacity *= clamp(raw)
     else if (enter === 'pop') { state.scale = 0.35 + 0.65 * (look.motion === 'bouncy' ? p : back(raw)); state.opacity *= quick }
     else if (enter === 'grow') state.scale = Math.max(0.001, p)
+    else if (enter === 'throw') {
+      // Картинку выкидывают снизу: вылетает с поворотом, проскакивает место и садится.
+      const k = back(raw)
+      state.y = side * 0.55 * (1 - k)
+      state.scale = 0.55 + 0.45 * k
+      state.rotate += (item.x > 50 ? 26 : -26) * (1 - k)
+      state.opacity *= clamp(raw * 5)
+    }
     else if (['rise', 'drop', 'left', 'right'].includes(enter)) {
       const far = side * (look.motion === 'calm' ? 0.045 : 0.16) * (1 - p)
       if (enter === 'rise') state.y = far
@@ -197,6 +206,10 @@ export function createScene(h) {
       return h('div', { style: { width: px(item.size), height: px(item.size), boxSizing: 'border-box', borderRadius: '50%',
         ...(item.fill ? { backgroundColor: colorOf(look, item.fill) } : {}), ...(stroke ? { border: thick(item.line) + 'px solid ' + colorOf(look, stroke) } : {}), ...rough } })
     }
+    if (item.kind === 'sticker') {
+      const src = context.sticker(item.name)
+      return src ? h(context.Image, { src, style: { display: 'block', width: px(item.size), height: px(item.size), objectFit: 'contain', filter: `drop-shadow(0 ${px(0.8)}px ${px(1.2)}px rgba(0,0,0,.35))` } }) : null
+    }
     if (item.kind === 'image') {
       const src = image(item.asset)
       return src ? h(context.Image, { src, style: { display: 'block', width: item.w * width / 100, height: item.h * height / 100, objectFit: item.fit ?? 'cover', borderRadius: px(item.radius ?? look.radius),
@@ -258,7 +271,7 @@ export function createScene(h) {
 
   // Рисунок целиком. t — миллисекунды от начала вставки, duration — её длина.
   // joined — соседняя вставка стоит встык и держит ту же половину экрана.
-  function Sketch({ sketch, look, width, height, t, duration, joined, image = () => null, Image = 'img' }) {
+  function Sketch({ sketch, look, width, height, t, duration, joined, image = () => null, sticker = () => null, Image = 'img' }) {
     const side = Math.min(width, height)
     const { background } = sketch
     const full = !onVideo(background)
@@ -277,7 +290,7 @@ export function createScene(h) {
     const reveal = !full ? {} : beside ? { left: panel.x + '%', top: panel.y + '%', width: panel.w + '%', height: panel.h + '%', right: 'auto', bottom: 'auto', overflow: 'hidden',
       transform: height > width ? `translateY(${(share - 1) * 100}%)` : `translateX(${(share - 1) * 100}%)` } : look.motion === 'snappy' ? { clipPath: `inset(0 ${(1 - p) * 100}% 0 0)` } :
       look.motion === 'bouncy' ? { clipPath: `circle(${p * 75}% at 50% 50%)` } : { clipPath: `inset(0 0 ${(1 - p) * 100}% 0)` }
-    const context = { look: ground, width, height, side, t, image, Image, onDark: !full }
+    const context = { look: ground, width, height, side, t, image, sticker, Image, onDark: !full }
     return h('div', { style: { position: 'absolute', inset: 0, overflow: 'hidden', opacity: gone } },
       h('div', { style: { position: 'absolute', inset: 0, ...reveal } },
         look.rough && h('svg', { key: 'filter', width: 0, height: 0, style: { position: 'absolute' } }, h('filter', { id: 'studio-rough', x: '-10%', y: '-10%', width: '120%', height: '120%' },

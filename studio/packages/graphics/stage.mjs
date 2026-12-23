@@ -43,6 +43,81 @@ export function cameraScale(joints, now) {
   return (close ? 1.12 : 1) * (1 + 0.035 * clamp((now - start) / 6000))
 }
 
+// Быстрый монтаж: план меняется каждые 1–2 секунды — общий, крупно, со сдвигом вбок, резкий наезд.
+// joints — стыки нарезки, beats — начала слов, busy — вставки [{ from, to, kind }]: cover (графика занимает кадр или его половину,
+// или свой наезд: план не трогаем) и text (надпись или картинка поверх видео: лицо не увеличиваем, чтобы не залезло под неё).
+const plans = [{ scale: 1.04, x: 0 }, { scale: 1.34, x: 0 }, { scale: 1.17, x: -0.05 }, { scale: 1.42, x: 0, snap: true }, { scale: 1, x: 0 }, { scale: 1.24, x: 0.055 }, { scale: 1.06, x: 0 }, { scale: 1.38, x: 0, snap: true }]
+const quietPlans = [{ scale: 1.02, x: 0 }, { scale: 1.11, x: 0 }]
+export function fastShots({ joints = [], beats = [], busy = [], total }) {
+  const at = moment => busy.find(({ from, to }) => from <= moment + 1 && moment + 1 < to)
+  const marks = [0, ...busy.flatMap(({ from, to }) => [from, to]).filter(value => value > 0 && value < total), total].sort((a, b) => a - b)
+  const shots = []
+  let turn = 0
+  let quiet = 0
+  const add = (moment, kind) => {
+    const plan = kind === 'cover' ? { scale: 1, x: 0 } : kind === 'text' ? quietPlans[quiet++ % 2] : plans[turn++ % plans.length]
+    shots.push({ at: Math.round(moment), ...plan })
+  }
+  marks.slice(1).forEach((end, index) => {
+    const start = marks[index]
+    if (end - start < 1) return
+    const kind = at(start)?.kind
+    // Полсекунды человека между двумя вставками — не отдельный план.
+    add(start, kind)
+    if (kind === 'cover') return
+    let last = start
+    while (end - last > 1900) {
+      const latest = Math.min(last + 1800, end - 600)
+      const next = joints.find(moment => moment >= last + 600 && moment <= latest) ??
+        beats.filter(moment => moment >= last + 900 && moment <= latest).sort((a, b) => Math.abs(a - last - 1300) - Math.abs(b - last - 1300))[0] ?? Math.min(last + 1400, latest)
+      add(next, kind)
+      last = next
+    }
+  })
+  return shots
+}
+// План в момент now. Внутри плана — медленный наезд; snap — рывок от прошлого плана за 0,13 с вместо склейки.
+export function fastCamera(shots, now, face = { x: 0.5, y: 0.4 }) {
+  let index = 0
+  while (index + 1 < shots.length && shots[index + 1].at <= now) index++
+  const shot = shots[index]
+  const before = shots[index - 1]
+  const k = shot.snap && before ? 1 - (1 - clamp((now - shot.at) / 130)) ** 3 : 1
+  const mix = key => before ? before[key] + (shot[key] - before[key]) * k : shot[key]
+  const scale = mix('scale') * (1 + 0.035 * clamp((now - shot.at) / 1800))
+  // Сдвиг не открывает край кадра.
+  return { scale, x: clamp(mix('x'), -(1 - face.x) * (scale - 1), face.x * (scale - 1)) }
+}
+
+// Остаётся ли под надписями место для субтитра: полоса внизу кадра свободна.
+export function captionFits(sketch, vertical) {
+  const [top, bottom] = vertical ? [63, 74] : [80, 95.5]
+  const unit = vertical ? 0.5625 : 1
+  return !sketch.elements.some(item => {
+    if (!['text', 'number'].includes(item.kind)) return false
+    const half = (item.h ?? item.size * unit * (item.kind === 'number' ? 1.1 : 1.9)) / 2
+    return item.y + half > top && item.y - half < bottom
+  })
+}
+
+// Картинка-наклейка встаёт сбоку от лица; не помещается целиком — уменьшается.
+export function clearStickers(sketch, faces, vertical) {
+  const boxes = faces?.boxes ?? []
+  if (!boxes.length || !onVideo(sketch.background)) return sketch
+  const [left, right] = [Math.min(...boxes.map(([x, , w]) => x - w * 0.35)) * 100, Math.max(...boxes.map(([x, , w]) => x + w * 1.35)) * 100]
+  return { ...sketch, elements: sketch.elements.map(item => {
+    if (item.kind !== 'sticker' && !(item.kind === 'image' && item.fit === 'contain')) return item
+    const wide = value => item.kind === 'image' ? item.w : value * (vertical ? 1 : 0.5625)
+    if (vertical) return item // в вертикальном кадре по бокам места нет: картинка стоит у плеча
+    const space = side => side ? 100 - right : left
+    const onRight = space(item.x > 50) >= 18 ? item.x > 50 : space(true) > space(false)
+    const room = space(onRight) - 3
+    const k = Math.max(0.6, Math.min(1, room / wide(item.size)))
+    const half = wide(item.size) * k / 2
+    return { ...item, ...(item.kind === 'image' ? { w: item.w * k, h: item.h * k } : { size: item.size * k }), x: onRight ? Math.min(98.5 - half, (right + 100) / 2) : Math.max(1.5 + half, left / 2) }
+  }) }
+}
+
 // Надписи поверх видео не ложатся на лицо. В вертикальном кадре — в полосу под подбородком (до субтитров) или над
 // головой, в широком — в колонку сбоку от лица. Не помещаются — вся группа ужимается вместе.
 export function clearOfFace(sketch, faces, vertical, bandTop) {

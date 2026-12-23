@@ -4,7 +4,7 @@ import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { catalogText, darkOnVideo, drawingText, explainRevision, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchPreset, sketchValue, sketchWarnings,
-  StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, withCurrentEngine } from './contracts.mjs'
+  StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, wantsFast, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
 import { rememberAssets } from './draft-assets.mjs'
@@ -457,7 +457,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
   const montageFile = 'montage.json'
   const askedFile = 'montage-asked.json'
   const passed = ['format', 'crop', 'camera'] // уходят в карту как есть
-  const planFields = ['keep', 'show', 'style', 'look', 'music', 'replacements', ...passed]
+  const planFields = ['keep', 'show', 'style', 'look', 'music', 'replacements', 'pace', ...passed]
   // Что montage поставил в карту. Если человек потом поправил её руками, молча затирать нельзя.
   const laid = card => createHash('sha256').update(JSON.stringify([card.cut?.segments, card.inserts, card.audioCues])).digest('hex')
   const lastMontage = () => readObject(join(draftDir, '.studio'), montageFile, true).catch(() => null)
@@ -497,6 +497,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     if (args[0] !== 'заново' && (before ? before.laid !== laid(card) : card.inserts?.length > 0)) {
       throw new CommandError('Карту правили не через план: montage сотрёт эти правки. Правь studio-revision.json напрямую, а если человек просил собрать всё сначала — montage заново.')
     }
+    // Темп задаёт задание человека, даже если нейросеть забыла про поле pace.
+    if (plan.pace === undefined && wantsFast((await call('state').catch(() => null))?.projects?.find(item => item.id === projectId)?.brief)) plan.pace = 'fast'
     const speech = await findTranscript(card, mediaRoot)
     if (!speech?.words.length) throw new CommandError('Расшифровки нет, а план строится по фразам. Повтори через минуту-две или правь cut и inserts в карте.')
     const timing = await readObject(draftDir, sourceTimingFile, true).catch(() => null)
@@ -525,6 +527,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
         sourceSeconds: timing?.sourceAssetId === card.sourceAssetId && timing.sourceDurationMs > 0 ? timing.sourceDurationMs / 1000 : Infinity })
       const { styleId, look: _look, ...rest } = card
       next = { ...rest, ...(look ? { look } : older || styleId ? { styleId: older ?? styleId } : {}),
+        // Быстрый темп — это и камера. Вернули спокойный — камера снова медленная.
+        ...(plan.pace === 'fast' ? { camera: 'fast' } : rest.camera === 'fast' ? { camera: 'auto' } : {}),
         ...Object.fromEntries(passed.filter(key => plan[key] !== undefined).map(key => [key, plan[key]])),
         ...(files.music ? { mix: { voice: true, ...card.mix, music: { ...card.mix?.music, assetId: files.music } } } : {}),
         cut: { ...card.cut, segments: result.segments, ...(plan.replacements ? { replacements: { ...card.cut?.replacements, ...plan.replacements } } : {}) }, inserts: result.inserts, audioCues: result.audioCues }

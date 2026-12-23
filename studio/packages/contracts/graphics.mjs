@@ -35,7 +35,7 @@ const unit = value => /^[\p{L}₽$€]/u.test(value) ? '\u00a0' + value : value
 const origin = (p, s, left, at) => p.source ? [{ kind: 'text', text: p.source, x: s.cx, y: s.y1, w: s.w, h: s.tall(0.1), valign: 'bottom', ...left, size: 4.2, font: 'body', weight: 500, opacity: 0.75, at, enter: 'fade' }] : []
 
 export const graphics = [
-  graphic('title', 'Заголовок', 'Начало ролика или новой части: то, что говорят, одной фразой крупно прямо на видео. Субтитр на это время прячется.', 2600,
+  graphic('title', 'Заголовок', 'Начало ролика или новой части: то, что говорят, одной фразой крупно прямо на видео. В вертикальном кадре субтитр на это время прячется.', 2600,
     [text('text', 'Заголовок', 60), text('sub', 'Строка под ним', 40, false)],
     { text: 'Три ошибки при покупке квартиры', sub: 'и как их не сделать' },
     (p, { vertical, scale }) => ({ background: 'shade', elements: [

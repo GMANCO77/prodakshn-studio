@@ -134,7 +134,7 @@ export function revision(value) {
   const look = data.look === undefined ? undefined : lookValue(data.look)
   if (data.format !== undefined && !Object.hasOwn(formats, data.format)) invalid('format: выбери ' + Object.keys(formats).join(', '))
   if (data.crop !== undefined && data.crop !== 'auto') numeric(data.crop, 'crop: "auto" или число 0–100', 0, 100)
-  if (data.camera !== undefined && !['auto', 'still'].includes(data.camera)) invalid('camera: auto (живая камера на лице) или still')
+  if (data.camera !== undefined && !['auto', 'still', 'fast'].includes(data.camera)) invalid('camera: auto (живая камера на лице), fast (план меняется каждые 1–2 секунды) или still')
   const assets = array(data.assets, 'медиа', 100, 1).map(item => {
     const asset = object(item, 'медиа')
     return {

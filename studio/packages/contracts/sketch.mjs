@@ -12,9 +12,16 @@ export const sketchColors = [...colorTokens, 'onaccent', 'onaccent2']
 export const sketchPreset = 'sketch'
 const covers = background => !['none', 'dim', 'shade'].includes(background)
 export const backgrounds = ['none', 'dim', 'shade', 'paper', 'ink', 'accent', 'accent2']
-export const enters = ['auto', 'none', 'fade', 'pop', 'rise', 'drop', 'left', 'right', 'grow', 'draw', 'type']
+export const enters = ['auto', 'none', 'fade', 'pop', 'rise', 'drop', 'left', 'right', 'grow', 'draw', 'type', 'throw']
 export const loops = ['none', 'float', 'pulse', 'spin', 'shake']
 export const sounds = ['pop', 'click', 'tick', 'whoosh', 'swish', 'riser', 'thud', 'stamp', 'rustle', 'ding', 'shutter']
+
+// Готовые картинки-наклейки с прозрачным фоном: editor/public/looks/stickers/<имя>.png. Картины — общественное достояние,
+// предметы нарисованы для студии; источники — База/вырезки/каталог.md.
+export const stickers = {
+  'laugh-point': 'показывает пальцем и смеётся', yawn: 'орёт, зевает', shock: 'схватился за голову', medusa: 'кричит в ужасе', scream: 'страх', smirk: 'хитрая улыбка', duchess: 'осуждение',
+  glove: 'удар, драка', boom: 'взрыв, сюрприз', shield: 'защита', brain: 'запомни', eyes: 'смотри', clock: 'время', money: 'деньги', trophy: 'победа', fire: 'круто', bulb: 'идея'
+}
 
 // Значки 24×24, рисуются линией.
 export const icons = {
@@ -49,7 +56,8 @@ export const kinds = {
   path: ['d', 'size', 'fill', 'stroke', 'line'],
   icon: ['name', 'size', 'color', 'line'],
   bars: ['w', 'h', 'values', 'labels', 'color', 'accentIndex', 'size'],
-  image: ['asset', 'w', 'h', 'fit', 'radius', 'border']
+  image: ['asset', 'w', 'h', 'fit', 'radius', 'border'],
+  sticker: ['name', 'size']
 }
 
 function check(where) {
@@ -147,6 +155,7 @@ function element(value, index, asset) {
     result.d = value.d.trim()
   }
   if (kind === 'icon') result.name = choice(value.name, 'name', Object.keys(icons))
+  if (kind === 'sticker') result.name = choice(value.name, 'name', Object.keys(stickers))
   if (kind === 'bars') {
     if (!Array.isArray(value.values) || value.values.length < 2 || value.values.length > 8) say('values', 'от 2 до 8 чисел.')
     result.values = value.values.map(v => amount(v, 'values', 0, 1e9))
@@ -240,7 +249,7 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
   const [bandTop, bottom] = captionBand(vertical, half)
   // У субтитра на плашке есть поля: рядом с человеком двухстрочный выступает над своей полосой примерно на процент.
   const top = beside && vertical && look?.captions?.back === 'box' ? bandTop - 1 : bandTop
-  if (sketch.background === 'shade') captions = false // на это время субтитр прячется
+  if (sketch.background === 'shade' && vertical) captions = false // в вертикальном кадре под фразой нет места, субтитр прячется
   // Половина экрана под графику: сверху в вертикальном кадре, слева в широком. Остальное занимает человек.
   const [edgeX, edgeY] = beside ? vertical ? [100, half] : [half, 100] : [100, 100]
   // Предмет без единого слова и числа — значок: зрителю он ничего не говорит.
@@ -307,7 +316,7 @@ export function sketchWarnings(sketch, { durationMs, vertical, captions = true, 
   }
   // Фигуры: цвет как у фона не видно, а в половине экрана всё, что за её краем, обрежется.
   sketch.elements.forEach((item, index) => {
-    if (['text', 'number', 'image', 'bars'].includes(item.kind)) return
+    if (['text', 'number', 'image', 'bars', 'sticker'].includes(item.kind)) return
     const name = 'элемент ' + (index + 1) + ' (' + item.kind + ')'
     const paints = [item.fill, item.stroke, item.color].filter(Boolean).map(paint).filter(Boolean)
     const under = look && covers(sketch.background) ? paint(sketch.background) : null

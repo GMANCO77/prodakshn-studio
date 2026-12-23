@@ -18,4 +18,4 @@ export const { reelWarnings, sketchPreset, sketchValue, sketchWarnings } = await
 export const { findGraphic, graphics, sketchOf } = await load('graphics.mjs')
 export const { catalogText, drawingText, graphicText, stylesText, techniqueText } = await load('catalog.mjs')
 export const { explainRevision } = await load('explain.mjs')
-export const { layoutPlan, planText } = await load('plan.mjs')
+export const { layoutPlan, planText, wantsFast } = await load('plan.mjs')

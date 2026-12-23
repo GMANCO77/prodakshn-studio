@@ -7,6 +7,8 @@ import { clearOfFace, footageShift, halfOf, onVideo, panelShare } from '../graph
 const scene = createScene(createElement)
 const urls = import.meta.glob(['../../../editor/public/looks/fonts/*.woff2', '../../../editor/public/fonts/Montserrat.ttf',
   '../../../editor/public/styles/vox/fonts/{Oswald,PlayfairDisplay,PlayfairDisplay-Italic,Caveat,OldStandard-Regular,OldStandard-Bold,OldStandard-Italic}.ttf'], { eager: true, query: '?url', import: 'default' })
+const pictures = import.meta.glob('../../../editor/public/looks/stickers/*.png', { eager: true, query: '?url', import: 'default' })
+const sticker = name => pictures['../../../editor/public/looks/stickers/' + name + '.png'] ?? null
 const requested = new Set()
 export function useLookFonts(look) {
   useEffect(() => {
@@ -70,7 +72,7 @@ export function ScenePreview({ look, sketch, caption, duration, format = '9:16',
     onPointerEnter={() => setRun(value => value + 1)}>
     {width > 0 && <div aria-hidden="true" style={{ position: 'absolute', left: 0, top: 0, width: stageW, height: stageH, transformOrigin: '0 0', transform: `scale(${width / stageW})` }}>
       {open && <div className="scene-person" style={beside ? { transform: `translate(${shift.x * share * 100}%, ${shift.y * share * 100}%)` } : undefined}><i /><b /></div>}
-      {sketch && <scene.Sketch sketch={sketch} look={look} width={stageW} height={stageH} t={time} duration={beside ? duration : undefined} />}
+      {sketch && <scene.Sketch sketch={sketch} look={look} sticker={sticker} width={stageW} height={stageH} t={time} duration={beside ? duration : undefined} />}
       <scene.Frame look={look} width={stageW} height={stageH} />
       {caption && <scene.Caption text={caption} words={words} look={look} width={stageW} height={stageH} t={time}
         ground={open && !(beside && h > w) ? null : sketch.background} half={half} share={share} />}

@@ -8,3 +8,8 @@ export function panelShare(t: number, duration: number, motion: string, joined?:
 export function footageShift(faces: Faces, vertical: boolean, half?: number): { x: number; y: number };
 export function cameraScale(joints: number[], now: number): number;
 export function clearOfFace(sketch: SketchData, faces: Faces, vertical: boolean, bandTop: number): SketchData;
+export type Shot = { at: number; scale: number; x: number; snap?: boolean };
+export function fastShots(options: { joints?: number[]; beats?: number[]; busy?: { from: number; to: number; kind: "cover" | "text" }[]; total: number }): Shot[];
+export function fastCamera(shots: Shot[], now: number, face?: { x: number; y: number }): { scale: number; x: number };
+export function captionFits(sketch: SketchData, vertical: boolean): boolean;
+export function clearStickers(sketch: SketchData, faces: Faces, vertical: boolean): SketchData;
