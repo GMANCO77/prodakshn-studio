@@ -156,6 +156,21 @@ test('a weak drawing comes back once, the second time the author decides', async
   } finally { await s.done() }
 })
 
+test('two versions per task, then the person decides; a request from the person starts over', async () => {
+  const s = await studio()
+  try {
+    const reel = async (value, ...args) => {
+      await s.write('studio-plan.json', { keep: [1, 2], show: [{ phrase: 2, word: 'в три раза', graphic: 'count', value }] })
+      await s.run('montage')
+      return s.run('build', args)
+    }
+    assert.doesNotMatch(await reel(3), /вторая версия/)
+    assert.match(await reel(4), /вторая версия по заданию/)
+    await assert.rejects(reel(5), /дальше решает человек/)
+    assert.doesNotMatch(await reel(5, 'по', 'просьбе'), /вторая версия/)
+  } finally { await s.done() }
+})
+
 test('a built reel becomes the pattern for the next one of the same client', async () => {
   const s = await studio()
   const next = await studio('Новый рилс, клиент — Кофейня Зерно!', '11111111-2222-4333-8444-555555555555', s.media)

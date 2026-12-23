@@ -537,7 +537,23 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       reel: { projectId, title, seconds: timelineDurationMs(card.cut.segments) / 1000, scenes: done.scenes } })
   }
 
-  async function build() {
+  // Нейросеть готова доводить ролик без конца: в пробе 2026-12-23 она собрала четыре версии подряд, хотя человек ждал первую.
+  // Поэтому на одно задание — две версии. Новая правка или новое задание в студии начинает счёт заново.
+  async function ownBuilds(state, args, snapshot) {
+    const project = state.projects?.find(item => item.id === projectId)
+    const mine = new Set((state.revisions ?? []).filter(item => item.project_id === projectId).map(item => item.id))
+    const asked = (state.comments ?? []).filter(item => mine.has(item.revision_id)).map(item => item.id)
+    const task = createHash('sha256').update(JSON.stringify([project?.brief ?? '', asked])).digest('hex')
+    const saved = await readObject(join(draftDir, '.studio'), 'builds.json', true).catch(() => null)
+    const known = saved?.task === task && Array.isArray(saved.snapshots) && !/просьб/i.test(args.join(' ')) ? saved.snapshots : []
+    if (known.length >= 2 && !known.includes(snapshot)) {
+      throw new CommandError('Две версии по этому заданию уже есть, дальше решает человек. Сохрани стиль клиента (style-save), если ещё не сохранил, ' +
+        'и напиши человеку итог. Если он сам попросил правку в чате — build по просьбе.')
+    }
+    return { task, snapshots: [...new Set([...known, snapshot])] }
+  }
+
+  async function build(args = []) {
     const local = await currentDraft()
     const checked = explainRevision(local.card)
     if (!checked.ok) throw new CommandError(checked.text)
@@ -551,6 +567,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     }
     const snapshot = createHash('sha256').update(JSON.stringify(next)).digest('hex')
     await mkdir(join(draftDir, '.studio'), { recursive: true })
+    const builds = await ownBuilds(state, args, snapshot)
     const saved = await readObject(join(draftDir, '.studio'), 'operation.json', true).catch(() => null)
     const operation = saved?.snapshot === snapshot && typeof saved.id === 'string' ? saved : { snapshot, id: randomUUID() }
     await writeObject(join(draftDir, '.studio'), 'operation.json', operation)
@@ -560,11 +577,13 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     } })
     // The POST is already committed. Never report it as failed because a local edit arrived meanwhile.
     await rememberBuild(draftDir, local, approved).catch(() => {})
+    await writeObject(join(draftDir, '.studio'), 'builds.json', builds).catch(() => {})
     await rememberReel(local.card, state.projects?.find(item => item.id === projectId)?.title ?? 'Ролик').catch(() => {})
     const fresh = await call('state').catch(() => null)
     const versions = (fresh?.revisions ?? []).filter(item => item.project_id === projectId)
     const index = versions.findIndex(item => item.id === result?.revisionId)
-    return index < 0 ? 'Версия сохранена. Сборка в очереди.' : 'Сохранено как «Версия ' + (versions.length - index) + '». Сборка в очереди.'
+    const text = index < 0 ? 'Версия сохранена. Сборка в очереди.' : 'Сохранено как «Версия ' + (versions.length - index) + '». Сборка в очереди.'
+    return builds.snapshots.length < 2 ? text : text + '\nЭто вторая версия по заданию: сохрани стиль клиента (style-save) и напиши человеку итог.'
   }
 
   const commands = {
