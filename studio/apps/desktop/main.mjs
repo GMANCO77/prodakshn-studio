@@ -15,6 +15,7 @@ import { sourceAsset, sourceExtensions } from './contracts.mjs'
 import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { initialSourceTiming, editBaseline } from './duration.mjs'
 import { authorizeBuild, draftSnapshot, replaceDraft, rememberBuild } from './draft-state.mjs'
+import { draftWithTranscript } from './transcript.mjs'
 import { syncSharedDraft } from './draft-sync.mjs'
 import { probeDesktopSource } from './media-probe.mjs'
 import { desktopBuild } from './build-info.mjs'
@@ -155,6 +156,10 @@ async function saveSourceDraft(directory, before, projectId, engineReleaseId, as
     cut, captions: [], inserts: [], audioCues: [] }
   return replaceDraft(directory, before, draft, { timing: sourceTiming })
 }
+// FFmpeg лежит в сборке рядом с FFprobe, при разработке берётся из системы.
+const ffmpegPath = () => app.isPackaged ?
+  join(process.resourcesPath, 'ffprobe', process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg') :
+  process.env.STUDIO_WORKSHOP_FFMPEG_PATH ?? 'ffmpeg'
 const inspectVideo = file => probeDesktopSource(file, { packaged: app.isPackaged, resources: process.resourcesPath })
 
 async function chooseSource(projectId, engineReleaseId) {
@@ -452,7 +457,7 @@ function commandChannel() {
     const studioApi = apiForSession()
     const media = typeof settings.media === 'string' ? settings.media : null
     const commands = createCommands({ confirmBuild, draftDir: await draftFolder(projectId), mediaRoot: media, projectId: projectId.toLowerCase(),
-      api: studioApi })
+      api: studioApi, ffmpeg: ffmpegPath() })
     return commands(name, args)
   }).catch(error => {
     loopback = null
@@ -479,7 +484,8 @@ async function confirmBuild() {
 }
 bind('load-draft', async (projectId, optional) => {
   const directory = await draftFolder(projectId)
-  const { card } = await withDraftLock(directory, () => draftSnapshot(directory))
+  const media = typeof settings.media === 'string' ? settings.media : null
+  const { card } = await withDraftLock(directory, () => draftWithTranscript(directory, media))
   if (!card && optional !== true) throw new Error('Сначала добавь исходник или открой сохранённую версию.')
   return card
 })

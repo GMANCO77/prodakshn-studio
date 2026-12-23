@@ -54,7 +54,7 @@ export function versionDetails(data, revisionId) {
   }
 }
 
-const sourcePhrases = { ready: 'исходник готов', checking: 'проверяет исходник', waiting: 'ждёт файл из Google Drive',
+const sourcePhrases = { ready: 'исходник готов', checking: 'проверяет исходник и расшифровывает речь', waiting: 'ждёт файл из Google Drive',
   changed: 'файл отличается, проверь его в общей папке', unavailable: 'не смог прочитать файл, проверь Google Drive на этом компьютере' }
 
 // Прежний сервер присылает одну отметку на всех, новый — по каждому сборщику.
@@ -186,7 +186,7 @@ export function nextStep({ desktop, hasSource, selected, details, wrongEngine, p
   if (finalJob?.state === 'failed') return { ...failed('Финал', finalJob), action: 'buildFinal', label: 'Повторить сборку финала' }
   if (notes.length) {
     const count = notes.length + ' ' + plural(notes.length, 'правка', 'правки', 'правок')
-    return desktop ? { tone: 'todo', title: count + ' к этой версии', text: 'Внеси их в Claude Code и сохрани новую версию.',
+    return desktop ? { tone: 'todo', title: count + ' к этой версии', text: 'Открой Claude Code и напиши «внеси правки»: он увидит их сам.',
       action: 'openClaude', label: 'Открыть в Claude Code' } :
       { tone: 'todo', title: count + ' к этой версии', text: 'Внести их можно в программе на компьютере.', action: null }
   }

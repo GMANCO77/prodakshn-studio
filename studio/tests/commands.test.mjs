@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import { CommandError, createCommands, NotSignedIn, readObject, writeObject } from '../apps/desktop/commands.mjs'
+import { transcriptPath } from '../packages/contracts/transcript.mjs'
 import { durationFile, sourceTimingFile } from '../apps/desktop/duration.mjs'
 
 const projectId = '8aee103a-ddc3-40ea-bde8-9902fc86a127'
 const sourceId = '791ef3fa-e37d-4b22-a206-b645c7560c70'
-const transcriptId = '4b1d6c1e-2f43-4a8e-9a43-3d8f7c2a9b10'
 const revisionId = '0d6f5a2e-9c1b-4f7e-8a3d-6b2c1e9f4a70'
 const draft = {
   schemaVersion: 1, projectId, parentRevisionId: null, engineReleaseId: 'a'.repeat(40),
@@ -43,6 +44,13 @@ async function setup({ card = draft, brief = 'Субтитры снизу, ст�
   const run = createCommands({ draftDir, mediaRoot, projectId, api: fakeApi })
   const readDraft = async () => JSON.parse(await readFile(join(draftDir, 'studio-revision.json'), 'utf8'))
   return { root, draftDir, mediaRoot, run, posts, readDraft, done: () => rm(root, { recursive: true, force: true }) }
+}
+
+async function speak(mediaRoot, change) {
+  const file = join(mediaRoot, ...transcriptPath(projectId, sourceId).split('/'))
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, JSON.stringify({ schemaVersion: 1, sourceSha256: 'd'.repeat(64), language: 'ru', duration: 13, words: [
+    { word: 'Привет', start: 0, end: 0.4 }, { word: 'это', start: 0.5, end: 0.7 }, { word: 'Москва', start: 12.25, end: 12.9 }], ...change }))
 }
 
 test('checks draft reads and writes against the canonical directory behind a filesystem alias', async t => {
@@ -146,15 +154,79 @@ test('transcript prints timed lines or says it is not there yet', async () => {
   try {
     assert.match(await s.run('transcript', []), /^Расшифровки пока нет/)
   } finally { await s.done() }
-  const t = await setup({ card: { ...draft, transcriptAssetId: transcriptId,
-    assets: [...draft.assets, { id: transcriptId, path: 'Исходники/служебный.words.json', sha256: 'e'.repeat(64), size: 10 }] } })
+  const t = await setup()
   try {
-    await mkdir(join(t.mediaRoot, 'Исходники'))
-    await writeFile(join(t.mediaRoot, 'Исходники', 'служебный.words.json'), JSON.stringify({ words: [
-      { word: 'Привет', start: 0, end: 0.4 }, { word: 'это', start: 0.5, end: 0.7 }, { word: 'Москва', start: 12.25, end: 12.9 }] }))
-    assert.equal(await t.run('transcript', []), '[0.0] Привет это\n[12.3] Москва')
-    assert.equal(await t.run('transcript', ['10', '20']), '[12.3] Москва')
+    await speak(t.mediaRoot)
+    assert.equal(await t.run('transcript', []), '[0.00–0.70] Привет это\n[12.25–12.90] Москва')
+    assert.equal(await t.run('transcript', ['10', '20']), '[12.25–12.90] Москва')
+    assert.equal(await t.run('transcript', ['0', '1', 'слова']), '[0.00–0.40] Привет\n[0.50–0.70] это')
+    await assert.rejects(t.run('transcript', ['20', '10']), CommandError)
   } finally { await t.done() }
+})
+
+test('the transcript joins the draft once, and switched off subtitles stay off', async () => {
+  const s = await setup()
+  try {
+    await s.run('check')
+    assert.deepEqual(await s.readDraft(), draft) // пока расшифровки нет, черновик не меняется
+    await speak(s.mediaRoot, { sourceSha256: 'e'.repeat(64) })
+    await s.run('check')
+    assert.deepEqual(await s.readDraft(), draft) // расшифровка другого файла не подходит
+    await speak(s.mediaRoot)
+    assert.match(await s.run('check'), /Субтитры сборщик поставит сам/)
+    const card = await s.readDraft()
+    assert.equal(card.assets.length, 2)
+    assert.equal(card.assets[1].id, card.transcriptAssetId)
+    assert.equal(card.assets[1].path, transcriptPath(projectId, sourceId))
+    assert.match(await s.run('brief'), /слов 3\. Субтитры сборщик поставит сам/)
+    await writeFile(join(s.draftDir, 'studio-revision.json'), JSON.stringify({ ...card, transcriptAssetId: null }))
+    assert.match(await s.run('brief'), /Субтитры выключены/)
+    assert.equal((await s.readDraft()).transcriptAssetId, null)
+    await s.run('build')
+    assert.equal(s.posts[0].revision.assets.length, 2)
+  } finally { await s.done() }
+})
+
+test('notes bring the comments of the newest version with source seconds', async () => {
+  const cut = { segments: [{ start: 5, end: 7 }, { start: 20, end: 24 }] }
+  const state = { projects: [{ id: projectId, title: 'Замер', brief: 'x' }], workers,
+    revisions: [{ id: revisionId, project_id: projectId }, { id: 'old', project_id: projectId }],
+    comments: [{ revision_id: revisionId, time_ms: 3500, text: 'Убери паузу', author_name: 'Редактор' },
+      { revision_id: revisionId, time_ms: 1000, text: 'Крупнее цифру', author_name: 'Автор' },
+      { revision_id: 'old', time_ms: 0, text: 'Старая правка' }] }
+  const s = await setup({ api: async path => path === 'state' ? state : { revision: { cut } } })
+  try {
+    assert.equal(await s.run('notes'), 'Версия 2, правки по секундам готового ролика:\n' +
+      '- 1 с (в исходнике 6 с), Автор: Крупнее цифру\n- 3,5 с (в исходнике 21,5 с), Редактор: Убери паузу')
+    assert.match(await s.run('brief'), /Правки: 2, Версия 2\. Прочитай их командой notes/)
+    state.comments = []
+    assert.equal(await s.run('notes'), 'Правок к последней версии нет.')
+  } finally { await s.done() }
+})
+
+test('frames shows the source and the newest preview as one picture', async t => {
+  if (spawnSync('ffmpeg', ['-version']).error) return t.skip('FFmpeg is not installed')
+  const artifactId = '1f0c2f5e-7a59-4f0e-8f0a-4c7f0b1f9d11'
+  const state = { projects: [{ id: projectId, title: 'Замер' }], workers, revisions: [{ id: revisionId, project_id: projectId }] }
+  const s = await setup({ api: async path => path === 'state' ? state : { url: 'https://storage.example/preview.mp4' } })
+  try {
+    await mkdir(join(s.mediaRoot, 'Исходники'))
+    const video = join(s.mediaRoot, 'Исходники', 'служебный.mp4')
+    const made = spawnSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=360x640:rate=25:duration=2', '-c:v', 'mpeg4', video])
+    assert.equal(made.status, 0, String(made.stderr))
+    const answer = await s.run('frames', ['source'])
+    assert.match(answer, /ряд 1: 0,25 с · 0,75 с · 1,25 с\nряд 2: 1,75 с$/)
+    const picture = await readFile(join(s.draftDir, /\.studio\/frames\/\S+\.jpg/.exec(answer)[0]))
+    assert.equal(picture.readUInt16BE(0), 0xffd8)
+    await assert.rejects(s.run('frames', ['source', '5', '9']), /Видео короче/)
+    await assert.rejects(s.run('frames'), /Укажи, что смотреть/)
+    await assert.rejects(s.run('frames', ['preview']), /ещё собирается/)
+    state.artifacts = [{ id: artifactId, revision_id: revisionId, profile: 'preview', duration_ms: 2000 }]
+    const bytes = await readFile(video)
+    const run = createCommands({ draftDir: s.draftDir, mediaRoot: s.mediaRoot, projectId,
+      api: async path => path === 'state' ? state : { url: 'https://storage.example/preview.mp4' }, download: async () => new Response(bytes) })
+    assert.match(await run('frames', ['preview', '0', '1']), /^Версия 1: открой картинку \.studio\/frames\/preview-/)
+  } finally { await s.done() }
 })
 
 test('brief prints the project task and the draft summary', async () => {

@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
-import { mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { mkdir, readdir, realpath, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
-import { catalogText, explainRevision, mediaPath, StudioError, techniqueText, withCurrentEngine } from './contracts.mjs'
+import { catalogText, explainRevision, mediaPath, StudioError, techniqueText, transcriptLines, withCurrentEngine } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
-import { CommandError, inside, readObject, writeObject, draftSnapshot, authorizeBuild, rememberBuild } from './draft-state.mjs'
+import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
+import { draftWithTranscript, findTranscript } from './transcript.mjs'
+import { describeSheet, frameSheet, frameTimes } from './frames.mjs'
 
 // Команды, которыми Claude Code работает с проектом через открытую студию.
 export class NotSignedIn extends Error {
@@ -19,7 +21,7 @@ const kinds = {
 }
 const kindOf = path => Object.keys(kinds).find(kind => kinds[kind].extensions.includes(extname(path).slice(1).toLowerCase())) ?? 'другое'
 const megabytes = size => (size / 1024 ** 2).toFixed(1).replace('.', ',')
-const names = 'catalog, technique, brief, transcript, files, add-file, duration, check, build'
+const names = 'catalog, technique, brief, transcript, frames, notes, files, add-file, duration, check, build'
 // Claude Code часто запускает команды параллельно. Команды одного черновика идут по очереди,
 // иначе два add-file прочитают карту одновременно и один файл потеряется.
 const queues = new Map()
@@ -32,10 +34,10 @@ export function withDraftLock(key, task) {
   return next
 }
 
-export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBuild }) {
+export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBuild, ffmpeg = 'ffmpeg', download = fetch }) {
   async function currentDraft() {
     try {
-      const snapshot = await draftSnapshot(draftDir)
+      const snapshot = await draftWithTranscript(draftDir, mediaRoot)
       if (!snapshot.card) throw new CommandError('Черновика нет: добавь исходник в Studio.')
       return snapshot
     } catch (error) {
@@ -114,32 +116,123 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     return found.join('\n') + (found.length >= 200 ? '\nПоказаны первые 200 файлов. Укажи папку, чтобы сузить список.' : '')
   }
 
+  const seconds = value => String(Math.round(value * 100) / 100).replace('.', ',')
+  // Необязательные «с» и «по» в секундах, запятая или точка.
+  function range(args, example) {
+    const [from, to] = [0, 1].map(index => args[index] === undefined ? undefined : Number(args[index].replace(',', '.')))
+    if ([from, to].some(value => value !== undefined && !(value >= 0)) || (to !== undefined && to <= from)) {
+      throw new CommandError('Укажи секунды числами: ' + example + '.')
+    }
+    return [from, to]
+  }
+
   async function transcript(args) {
     const card = await draft()
-    const asset = card.transcriptAssetId && card.assets?.find(item => item?.id === card.transcriptAssetId)
-    if (!asset) return 'Расшифровки пока нет: она появится автоматически в следующем обновлении. Работай по заданию и меткам.'
-    const { path } = await resolveMedia(asset.path)
-    if ((await stat(path)).size > 20 * 1024 ** 2) throw new CommandError('Расшифровка слишком большая.')
-    let words
+    const found = await findTranscript(card, mediaRoot)
+    if (!found) return 'Расшифровки пока нет. Сборщик делает её сам, когда проверяет исходник: повтори команду через минуту-две. ' +
+      'Если сборщик выключен, попроси включить его. Если проект старый, попроси добавить исходник заново.'
+    if (!found.words.length) return 'В этом исходнике речи нет.'
+    const exact = ['слова', 'words'].includes(args.at(-1))
+    const [from, to] = range(exact ? args.slice(0, -1) : args, 'transcript 10 20')
+    const lines = exact ?
+      found.words.filter(word => word.start >= (from ?? 0) && word.start <= (to ?? Infinity)).map(word => ({ ...word, text: word.word })) :
+      transcriptLines(found.words, from, to)
+    return lines.map(line => '[' + line.start.toFixed(2) + '–' + line.end.toFixed(2) + '] ' + line.text).join('\n') || 'В этом отрезке слов нет.'
+  }
+
+  // Версии проекта, новые первыми, с их номерами, превью и правками.
+  function projectVersions(state) {
+    const versions = (state.revisions ?? []).filter(item => item.project_id === projectId)
+    return versions.map((item, index) => ({
+      id: item.id, title: 'Версия ' + (versions.length - index),
+      preview: state.artifacts?.find(artifact => artifact.revision_id === item.id && artifact.profile === 'preview'),
+      job: state.jobs?.find(job => job.revision_id === item.id && job.profile === 'preview'),
+      notes: (state.comments ?? []).filter(note => note.revision_id === item.id).sort((a, b) => a.time_ms - b.time_ms)
+    }))
+  }
+
+  // Правки к последней версии, а если их там нет — к той, на которой основан черновик.
+  function currentNotes(versions, card) {
+    const [latest] = versions
+    if (latest?.notes.length) return latest
+    return versions.find(item => item.id === card?.parentRevisionId && item.notes.length) ?? null
+  }
+
+  // Секунда готового ролика → секунда исходника, чтобы правка не терялась после новой нарезки.
+  function sourceSecond(segments, timeMs) {
+    let offset = 0
+    for (const { start, end } of segments ?? []) {
+      if (timeMs / 1000 < offset + end - start) return start + timeMs / 1000 - offset
+      offset += end - start
+    }
+    return null
+  }
+
+  async function notes() {
+    const card = await draft().catch(() => null)
+    const version = currentNotes(projectVersions(await call('state')), card)
+    if (!version) return 'Правок к последней версии нет.'
+    const saved = await call('revisions/' + version.id).catch(() => null)
+    const lines = version.notes.map(note => {
+      const at = sourceSecond(saved?.revision?.cut?.segments, note.time_ms)
+      return '- ' + seconds(note.time_ms / 1000) + ' с' + (at === null ? '' : ' (в исходнике ' + seconds(at) + ' с)') +
+        ', ' + (note.author_name ?? 'автор неизвестен') + ': ' + note.text
+    })
+    return version.title + ', правки по секундам готового ролика:\n' + lines.join('\n')
+  }
+
+  async function previewFile(version) {
+    const { url } = await call('artifacts/' + version.preview.id + '/play')
+    const folder = join(draftDir, '.studio', 'frames')
+    const file = join(folder, 'preview-' + version.preview.id + '.mp4')
+    if (await stat(file).then(() => true, () => false)) return file
     try {
-      words = JSON.parse(await readFile(path, 'utf8')).words
-    } catch (error) {
-      throw new CommandError('Расшифровка не читается: ' + error.message.replace(/\.$/, '') + '.')
+      const response = await download(url, { redirect: 'error', signal: AbortSignal.timeout(60_000) })
+      const bytes = response.ok ? Buffer.from(await response.arrayBuffer()) : null
+      if (!bytes?.length || bytes.length > 60_000_000) throw new Error('empty')
+      await mkdir(folder, { recursive: true })
+      await writeAtomically(file, bytes)
+    } catch {
+      throw new CommandError('Превью не скачалось. Проверь интернет и повтори команду.')
     }
-    const from = args[0] === undefined ? -Infinity : Number(String(args[0]).replace(',', '.'))
-    const to = args[1] === undefined ? Infinity : Number(String(args[1]).replace(',', '.'))
-    if (Number.isNaN(from) || Number.isNaN(to)) throw new CommandError('Укажи секунды числами: transcript 10 20.')
-    const lines = []
-    let line = null
-    for (const word of Array.isArray(words) ? words : []) {
-      if (!Number.isFinite(word?.start) || typeof word.word !== 'string' || word.start < from || word.start > to) continue
-      if (!line || word.start >= line.start + 10) {
-        line = { start: word.start, words: [] }
-        lines.push(line)
+    return file
+  }
+
+  async function frames(args) {
+    const [kind, ...rest] = args
+    if (!['source', 'preview'].includes(kind)) throw new CommandError('Укажи, что смотреть: frames source 0 30 или frames preview.')
+    const [from = 0, wanted] = range(rest, 'frames ' + kind + ' 10 20')
+    const card = await draft()
+    let file
+    let duration
+    let name = 'source-' + card.sourceAssetId
+    let title = 'Исходник'
+    if (kind === 'source') {
+      const source = card.assets?.find(item => item?.id === card.sourceAssetId)
+      file = (await resolveMedia(source?.path ?? '')).path
+      const timing = await readObject(draftDir, sourceTimingFile, true).catch(() => null)
+      const known = timing?.sourceAssetId === card.sourceAssetId ? timing.sourceDurationMs / 1000 : null
+      duration = known || Math.max(...(card.cut?.segments ?? []).map(segment => segment.end))
+    } else {
+      const [latest] = projectVersions(await call('state'))
+      if (!latest) throw new CommandError('Версий пока нет: сначала выполни build.')
+      if (!latest.preview) {
+        throw new CommandError(latest.job?.state === 'failed' ? latest.title + ' не собралась: ' + (latest.job.error ?? 'причина в «Диагностике»') :
+          latest.title + ' ещё собирается. Повтори команду через минуту.')
       }
-      line.words.push(word.word.trim())
+      file = await previewFile(latest)
+      duration = latest.preview.duration_ms / 1000
+      name = 'preview-' + latest.preview.id
+      title = latest.title
     }
-    return lines.map(item => '[' + item.start.toFixed(1) + '] ' + item.words.join(' ')).join('\n') || 'В этом отрезке слов нет.'
+    const to = Math.min(wanted ?? duration, duration)
+    if (!(to > from)) throw new CommandError('Видео короче: его длительность ' + seconds(duration) + ' с.')
+    const times = frameTimes(from, to)
+    const sheet = name + '-' + Math.round(from * 100) + '-' + Math.round(to * 100) + '.jpg'
+    await frameSheet(ffmpeg, file, times, join(draftDir, '.studio', 'frames'), sheet).catch(() => {
+      throw new CommandError('Кадры не получились: видео не читается на этом компьютере.')
+    })
+    return title + ': открой картинку .studio/frames/' + sheet + '\nКадры слева направо:\n' + describeSheet(times)
   }
 
   async function brief() {
@@ -153,9 +246,22 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       const source = card.assets?.find(item => item?.id === card.sourceAssetId)
       const final = state.artifacts?.find(item => item.profile === 'final' && item.revision_id === card.parentRevisionId)
       lines.push('Черновик: стиль ' + (card.styleId ?? 'не выбран') + ', композиция ' + card.compositionId +
-        ', исходник ' + (source?.path ?? 'не найден') + '.', await durationSummary(card, final))
+        ', исходник ' + (source?.path ?? 'не найден') + '.', await durationSummary(card, final), await speechSummary(card))
     }
+    const version = currentNotes(projectVersions(state), card)
+    if (version) lines.push('Правки: ' + version.notes.length + ', ' + version.title + '. Прочитай их командой notes.')
     return lines.join('\n')
+  }
+
+  async function speechSummary(card) {
+    const found = await findTranscript(card, mediaRoot)
+    if (!found) return 'Речь: расшифровки пока нет.'
+    if (!found.words.length) return 'Речь: в исходнике её нет.'
+    return 'Речь: расшифровка есть, слов ' + found.words.length + '. ' + captionsSummary(card)
+  }
+  function captionsSummary(card) {
+    if (card.captions?.length) return 'Субтитры заданы вручную.'
+    return card.transcriptAssetId ? 'Субтитры сборщик поставит сам.' : 'Субтитры выключены.'
   }
 
   async function durationSummary(card, artifact) {
@@ -186,7 +292,8 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const checked = explainRevision(local.card)
     if (!checked.ok) return checked.text
     const { warning } = reviewTiming(checked.revision, local)
-    return warning ? 'Проверь нарезку: build соберёт её без вопроса. ' + warning : checked.text
+    return warning ? 'Проверь нарезку: build соберёт её без вопроса. ' + warning :
+      checked.text + (checked.revision.transcriptAssetId ? ' ' + captionsSummary(checked.revision) : '')
   }
 
   async function build() {
@@ -230,7 +337,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
         throw new CommandError(error.message)
       }
     },
-    brief, transcript, files, build, duration,
+    brief, transcript, frames, notes, files, build, duration,
     'add-file': addFile,
     check
   }

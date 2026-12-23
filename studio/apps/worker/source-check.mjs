@@ -241,7 +241,7 @@ export async function checkSource(root, asset, signal, observe = result => resul
 }
 
 export async function verifyPendingSource(root, request, check, {
-  log, shutdown = new AbortController().signal, wait = delay, files = localFiles, now = monotonic
+  log, shutdown = new AbortController().signal, wait = delay, files = localFiles, now = monotonic, onReady
 } = {}) {
   const asset = sourceAsset(check.asset)
   const ids = { projectId: uuid(check.projectId), sourceId: asset.id, attemptId: uuid(check.attemptId) }
@@ -285,6 +285,12 @@ export async function verifyPendingSource(root, request, check, {
   const reporting = heartbeat()
   try {
     const { result, reason } = await inspectSource(root, asset, signal, { log, context, files, now })
+    // Пока идёт расшифровка, сборщик продолжает отмечаться. Её неудача сборку не останавливает.
+    if (result === 'ready' && onReady && !signal.aborted) {
+      await onReady({ projectId: ids.projectId, asset }, signal).catch(error => {
+        if (!signal.aborted) console.warn('Расшифровка не получилась:', error.message)
+      })
+    }
     if (!signal.aborted) {
       // Once the final report starts, its response determines the outcome of this attempt.
       reportingComplete.abort()

@@ -22,7 +22,7 @@ test('the studio tells builders apart', () => {
   assert.equal(builderSummary([mac, windows]), 'В сети: Mac редактора, Windows автора')
   assert.equal(sourceSummary(source, [mac, windows]), 'Mac редактора: исходник готов · Windows автора: ждёт файл из Google Drive')
   assert.equal(sourceSummary({ status: 'ready', checks: [] }, [windows]), 'Windows автора: ещё не проверял исходник')
-  assert.equal(sourceSummary({ status: 'checking' }, [mac]), 'Mac редактора: проверяет исходник') // прежний сервер
+  assert.equal(sourceSummary({ status: 'checking' }, [mac]), 'Mac редактора: проверяет исходник и расшифровывает речь') // прежний сервер
   assert.equal(hint([mac, windows]), 'Задание в очереди.')
   assert.equal(hint([windows]), 'Сборка начнётся, когда сборщик проверит исходник.')
   assert.equal(hint([windows], 'final'), 'Финал собирает сборщик с доступом к Google Drive. Сейчас такого нет в сети.')

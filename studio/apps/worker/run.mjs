@@ -9,6 +9,7 @@ import { revision, uuid } from '../../packages/contracts/revision.mjs'
 import { engineRelease } from './engine-release.mjs'
 import { verifyPendingSource } from './source-check.mjs'
 import { canExport, createTransport } from './transport.mjs'
+import { prepareTranscript, whisperSettings } from './transcribe.mjs'
 import { createDiagnostics, diagnosticsConfig, elapsed } from './diagnostics/logger.mjs'
 import { heartbeatObserver } from './diagnostics/heartbeat.mjs'
 import { captureProcessLogs, captureToolLifecycle, observeRemotionProgress } from './diagnostics/process-logs.mjs'
@@ -22,9 +23,10 @@ function configuration(env) {
   if (url.protocol !== 'https:' && !(url.protocol === 'http:' && url.hostname === '127.0.0.1')) {
     throw new Error('Адрес Studio должен использовать HTTPS.')
   }
+  const python = env.STUDIO_PYTHON ?? join(root, 'tools', 'venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python']))
   return {
     root, origin: url.origin, token: env.STUDIO_WORKER_TOKEN, media: resolve(env.STUDIO_MEDIA_ROOT),
-    python: env.STUDIO_PYTHON ?? join(root, 'tools', 'venv', ...(process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python'])),
+    python, whisper: whisperSettings(env, python),
     engine: engineRelease(root),
     env
   }
@@ -107,6 +109,14 @@ function renderChild(config, args, signal, log, context) {
     })
     throw error
   })
+}
+
+async function transcribeSource(config, source, signal) {
+  if (!config.whisper) return
+  const started = performance.now()
+  console.info('Расшифровываем речь исходника, это может занять несколько минут.')
+  const result = await prepareTranscript(config, source, { signal })
+  console.info(result === 'exists' ? 'Расшифровка уже есть.' : 'Расшифровка готова за ' + Math.round(elapsed(started) / 1000) + ' с.')
 }
 
 async function reportArtifact(transport, target, report, body, log, context) {
@@ -314,7 +324,9 @@ export async function runWorker({
           durationMs: elapsed(claimStart), attributes: { result: job ? 'job' : sourceCheck ? 'source-check' : 'empty' }
         })
         if (job) await renderJob(config, transport, job, log, shutdown, wait)
-        else if (sourceCheck) await verifyPendingSource(config.media, transport.request, sourceCheck, { log, shutdown, wait })
+        else if (sourceCheck) await verifyPendingSource(config.media, transport.request, sourceCheck, {
+          log, shutdown, wait, onReady: (source, signal) => transcribeSource(config, source, signal)
+        })
         else {
           log.emit('TRACE', 'job.claim.empty')
           await wait(5000, undefined, { signal: shutdown })
