@@ -45,9 +45,10 @@ export function cameraScale(joints, now) {
 
 // Быстрый монтаж: план меняется каждые 1–2 секунды — общий, крупно, со сдвигом вбок, резкий наезд.
 // joints — стыки нарезки, beats — начала слов, busy — вставки [{ from, to, kind }]: cover (графика занимает кадр или его половину,
-// или свой наезд: план не трогаем) и text (надпись или картинка поверх видео: лицо не увеличиваем, чтобы не залезло под неё).
+// или свой наезд: план не трогаем), text (надпись поверх видео: лицо не увеличиваем, чтобы не залезло под неё) и picture (картинка
+// стоит в стороне от лица: можно чуть крупнее).
 const plans = [{ scale: 1.04, x: 0 }, { scale: 1.34, x: 0 }, { scale: 1.17, x: -0.05 }, { scale: 1.42, x: 0, snap: true }, { scale: 1, x: 0 }, { scale: 1.24, x: 0.055 }, { scale: 1.06, x: 0 }, { scale: 1.38, x: 0, snap: true }]
-const quietPlans = [{ scale: 1.02, x: 0 }, { scale: 1.11, x: 0 }]
+const quietPlans = { text: [{ scale: 1.02, x: 0 }, { scale: 1.11, x: 0 }], picture: [{ scale: 1, x: 0 }, { scale: 1.26, x: 0 }] }
 export function fastShots({ joints = [], beats = [], busy = [], total }) {
   const at = moment => busy.find(({ from, to }) => from <= moment + 1 && moment + 1 < to)
   const marks = [0, ...busy.flatMap(({ from, to }) => [from, to]).filter(value => value > 0 && value < total), total].sort((a, b) => a - b)
@@ -55,7 +56,7 @@ export function fastShots({ joints = [], beats = [], busy = [], total }) {
   let turn = 0
   let quiet = 0
   const add = (moment, kind) => {
-    const plan = kind === 'cover' ? { scale: 1, x: 0 } : kind === 'text' ? quietPlans[quiet++ % 2] : plans[turn++ % plans.length]
+    const plan = kind === 'cover' ? { scale: 1, x: 0 } : quietPlans[kind] ? { ...quietPlans[kind][quiet++ % 2], still: true } : plans[turn++ % plans.length]
     shots.push({ at: Math.round(moment), ...plan })
   }
   marks.slice(1).forEach((end, index) => {
@@ -83,10 +84,13 @@ export function fastCamera(shots, now, face = { x: 0.5, y: 0.4 }) {
   const shot = shots[index]
   const before = shots[index - 1]
   const k = shot.snap && before ? 1 - (1 - clamp((now - shot.at) / 130)) ** 3 : 1
-  const mix = key => before ? before[key] + (shot[key] - before[key]) * k : shot[key]
-  const scale = mix('scale') * (1 + 0.035 * clamp((now - shot.at) / 1800))
+  // Человек в полный рост: лицо мелкое, поэтому крупный план берём крупнее, иначе смены не видно.
+  const near = clamp(0.3 / (face.size || 0.3), 1, 2)
+  const closer = ({ scale, still }) => still ? scale : Math.min(Math.max(scale, 1.65), 1 + (scale - 1) * near)
+  const mix = read => before ? read(before) + (read(shot) - read(before)) * k : read(shot)
+  const scale = mix(closer) * (1 + 0.035 * clamp((now - shot.at) / 1800))
   // Сдвиг не открывает край кадра.
-  return { scale, x: clamp(mix('x'), -(1 - face.x) * (scale - 1), face.x * (scale - 1)) }
+  return { scale, x: clamp(mix(({ x }) => x), -(1 - face.x) * (scale - 1), face.x * (scale - 1)) }
 }
 
 // Остаётся ли под надписями место для субтитра: полоса внизу кадра свободна.
@@ -133,7 +137,11 @@ export function clearOfFace(sketch, faces, vertical, bandTop) {
   const [head, chin] = [Math.min(...boxes.map(([, y, , h]) => y - h * 0.46)) * 100, Math.max(...boxes.map(([, y, , h]) => y + h * 1.12)) * 100]
   if (!vertical) {
     const [left, right] = [Math.min(...boxes.map(([x, , w]) => x - w * 0.32)) * 100, Math.max(...boxes.map(([x, , w]) => x + w * 1.32)) * 100]
-    const [from, room] = left - 5 >= 95 - right ? [4.5, left - 5.5] : [right + 1, 94.5 - right]
+    let [from, room] = left - 5 >= 95 - right ? [4.5, left - 5.5] : [right + 1, 94.5 - right]
+    // Места много — отступаем от волос и шапки: рамка лица их не видит.
+    const spare = Math.min(5, Math.max(0, room - 32))
+    room -= spare
+    if (from > right) from += spare
     return { ...sketch, elements: sketch.elements.map(item => !written(item) ? item : { ...item, align: 'left', w: Math.min(item.w ?? 86, room), x: from + Math.min(item.w ?? 86, room) / 2 }) }
   }
   if (top >= chin || bottom <= head) return sketch
