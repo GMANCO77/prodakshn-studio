@@ -152,6 +152,8 @@ test('a weak drawing comes back once, the second time the author decides', async
     await assert.rejects(s.run('montage'), /Рисунок пока слабый[\s\S]*без подписей/)
     assert.equal((await s.draft()).inserts.length, 0)
     assert.match(await s.run('montage'), /Смонтировано/)
+    assert.match(await s.run('montage'), /Смонтировано/)
+    await s.run('build')
     await assert.rejects(s.run('montage'), /Рисунок пока слабый/)
   } finally { await s.done() }
 })

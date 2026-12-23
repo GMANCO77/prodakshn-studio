@@ -504,14 +504,13 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     if (!checked.ok) throw new CommandError(checked.text)
     await mkdir(join(draftDir, '.studio'), { recursive: true })
     const advice = designAdvice(checked.revision)
-    // Свой рисунок с ошибкой возвращаем один раз: на совет в конце удачного ответа нейросеть не смотрит. Второй раз решает она.
+    // Свой рисунок с ошибкой возвращаем один раз: на совет в конце удачного ответа нейросеть не смотрит. Потом решает она — до следующей версии.
     const poor = advice.filter(line => line.includes('(' + sketchPreset + ')'))
     if (poor.length && !await readObject(join(draftDir, '.studio'), askedFile, true).catch(() => null)) {
       await writeObject(join(draftDir, '.studio'), askedFile, { asked: poor.length })
       throw new CommandError('Рисунок пока слабый, поправь его в плане и повтори montage:\n' + poor.map(line => '- ' + line).join('\n'))
     }
     await writeObject(draftDir, 'studio-revision.json', next)
-    await rm(join(draftDir, '.studio', askedFile), { force: true })
     await writeObject(join(draftDir, '.studio'), montageFile, { laid: laid(next), scenes: scenesOf(plan, result) })
     const goal = (await readObject(draftDir, durationFile, true).catch(() => null))?.targetDurationMs
     const at = ms => seconds(Math.round(ms / 100) / 10)
@@ -579,6 +578,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     // The POST is already committed. Never report it as failed because a local edit arrived meanwhile.
     await rememberBuild(draftDir, local, approved).catch(() => {})
     await writeObject(join(draftDir, '.studio'), 'builds.json', builds).catch(() => {})
+    await rm(join(draftDir, '.studio', askedFile), { force: true }).catch(() => {}) // в следующей версии о рисунке спросим снова
     await rememberReel(local.card, state.projects?.find(item => item.id === projectId)?.title ?? 'Ролик').catch(() => {})
     const fresh = await call('state').catch(() => null)
     const versions = (fresh?.revisions ?? []).filter(item => item.project_id === projectId)
