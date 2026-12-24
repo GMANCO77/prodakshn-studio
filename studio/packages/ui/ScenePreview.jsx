@@ -10,9 +10,9 @@ const urls = import.meta.glob(['../../../editor/public/looks/fonts/*.woff2', '..
 const pictures = import.meta.glob('../../../editor/public/looks/stickers/*.png', { eager: true, query: '?url', import: 'default' })
 const sticker = name => pictures['../../../editor/public/looks/stickers/' + name + '.png'] ?? null
 const requested = new Set()
-export function useLookFonts(look) {
+export function useFonts(keys) {
   useEffect(() => {
-    for (const key of [look.fonts.head, look.fonts.body]) {
+    for (const key of keys) {
       if (requested.has(key)) continue
       requested.add(key)
       for (const { file, weight, style, unicodeRange } of fonts[key].files) {
@@ -20,8 +20,9 @@ export function useLookFonts(look) {
         if (url) document.fonts.add(new FontFace(fonts[key].family, 'url("' + url + '")', { weight, style: style ?? 'normal', unicodeRange: unicodeRange ?? 'U+0-10FFFF', display: 'swap' }))
       }
     }
-  }, [look.fonts.head, look.fonts.body])
+  }, [keys.join()])
 }
+export const useLookFonts = look => useFonts([look.fonts.head, look.fonts.body])
 
 const quiet = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 

@@ -548,6 +548,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       })
       presetOperation.current = null
       setPresetDialog(null)
+      preset.onApplied?.()
       select(projectId, value.revisionId)
       await refreshStudio().catch(() => {})
       setMessage(preset.wholeVideo ? (preset.format ? 'Версия с новым форматом сохранена. Сборка в очереди.' : 'Версия с выбранным стилем сохранена. Сборка в очереди.') : 'Версия с пресетом сохранена. Сборка в очереди.')

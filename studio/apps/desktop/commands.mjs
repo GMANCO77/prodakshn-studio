@@ -569,8 +569,10 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
   async function rememberReel(card, title) {
     const done = await lastMontage()
     if (!done?.scenes?.length || done.laid !== laid(card) || !card.look) return
-    if (!findOnShelf(await readShelf(mediaRoot), card.look.name)) return
-    await saveToShelf(await media(), { name: card.look.name, look: card.look,
+    const client = findOnShelf(await readShelf(mediaRoot), card.look.name)
+    if (!client) return
+    // Сам стиль остаётся с полки: человек мог настроить его после этого ролика. Меняет его только style-save или редактор.
+    await saveToShelf(await media(), { name: client.look.name, look: client.look,
       reel: { projectId, title, seconds: timelineDurationMs(card.cut.segments) / 1000, scenes: done.scenes } })
   }
 

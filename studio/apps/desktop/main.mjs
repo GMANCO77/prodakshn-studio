@@ -12,7 +12,7 @@ import { createSignIn, createVault } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
 import { looks, lookValue, nearestFormat, sketchValue, sourceAsset, sourceExtensions } from './contracts.mjs'
-import { readShelf, saveToShelf } from './style-shelf.mjs'
+import { editOnShelf, readShelf, removeFromShelf, returnToShelf } from './style-shelf.mjs'
 import { createDesktopDiagnostics } from './diagnostics.mjs'
 import { initialSourceTiming, editBaseline } from './duration.mjs'
 import { authorizeBuild, draftSnapshot, replaceDraft, rememberBuild } from './draft-state.mjs'
@@ -419,11 +419,15 @@ bind('use-project-source', async (projectId, release, asset) => {
 }, 'source_use')
 // Стили клиентов на экране «Стили и приёмы»: чтение без вопросов, если общая папка ещё не выбрана — пусто.
 bind('style-shelf', () => readShelf(settings.media))
-bind('style-save', async (name, look, sketches) => {
-  const { style, isNew } = await saveToShelf(await mediaFolder(), { name: String(name ?? ''), look: lookValue(look),
-    graphics: (Array.isArray(sketches) ? sketches : []).slice(0, 80).map(sketch => sketchValue(sketch, id => id)) })
-  return { name: style.look.name, isNew }
+const some = (value, length) => (Array.isArray(value) ? value : []).slice(0, length)
+bind('style-edit', async change => {
+  const { style, isNew, skipped } = await editOnShelf(await mediaFolder(), { name: change?.name ? String(change.name) : null, look: lookValue(change?.look),
+    notesBefore: some(change.notesBefore, 200).map(String), notes: some(change.notes, 200).map(String), dropGraphics: some(change.dropGraphics, 80).map(String),
+    graphics: some(change.graphics, 80).map(sketch => sketchValue(sketch, id => id)) })
+  return { name: style.look.name, isNew, skipped }
 })
+bind('style-remove', async name => removeFromShelf(await mediaFolder(), String(name ?? '')))
+bind('style-return', async ticket => returnToShelf(await mediaFolder(), String(ticket ?? '')))
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {
   if (!settings.server || options?.origin !== settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||

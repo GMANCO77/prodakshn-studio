@@ -5,7 +5,9 @@ import { styles } from '../contracts/style-techniques.mjs'
 import { formats, lookOf, looks } from '../contracts/looks.mjs'
 import { findGraphic, graphicParameters, graphics, sketchOf } from '../contracts/graphics.mjs'
 import { sketchPreset } from '../contracts/sketch.mjs'
+import { icon, icons } from './parts.jsx'
 import { ScenePreview } from './ScenePreview.jsx'
+import { failureText, StyleEditor } from './StyleEditor.jsx'
 import { StyleLibrary } from './StyleLibrary.jsx'
 
 // Место быстрой вставки; «Авто» — по лицу в кадре (ищет сборщик).
@@ -32,45 +34,26 @@ function LookCard({ id, title, use, look, current, chosen, onChoose, children })
   return <article className={'look-card' + (chosen ? ' chosen' : '')}>
     <button type="button" className="look-frames" aria-pressed={chosen} aria-label={'Примерить стиль ' + title} onClick={onChoose}>
       <ScenePreview look={look} sketch={cover} duration={2600} label={'Заставка в стиле ' + title} />
-      <ScenePreview look={look} sketch={over} caption={caption} duration={2600} label={'Плашка и субтитры в стиле ' + title} />
+      <ScenePreview look={look} sketch={over} caption={caption.split(' ').slice(0, look.captions.words).join(' ')} duration={2600} label={'Плашка и субтитры в стиле ' + title} />
     </button>
     <div className="look-about">
       <h3>{title}{current && <span className="look-current">в ролике</span>}</h3>
       <p>{use}</p>
-      {children}
+      <div className="look-actions">{children}</div>
     </div>
   </article>
 }
 
-function SaveStyle({ body, bridge, onSaved }) {
-  const [name, setName] = useState('')
-  const [state, setState] = useState(null)
-  const drawn = (body.inserts ?? []).filter(insert => insert.sketch?.name).map(insert => insert.sketch)
-  return <form className="look-save" onSubmit={async event => {
-    event.preventDefault()
-    setState({ busy: true })
-    try {
-      const saved = await bridge.saveStyle(name, body.look, drawn)
-      setState({ text: 'Стиль «' + saved.name + '» ' + (saved.isNew ? 'сохранён' : 'обновлён') + '.' })
-      setName('')
-      onSaved()
-    } catch (failure) {
-      setState({ error: failure.message.replace(/^Error invoking remote method '[^']*': (?:\w+: )?/, '') })
-    }
-  }}>
-    <label>Сохранить стиль этого ролика для клиента
-      <input value={name} onChange={event => setName(event.target.value)} maxLength={60} required placeholder="Кофейня Зерно" /></label>
-    <button className="outline-button" disabled={state?.busy}>Сохранить стиль</button>
-    {state?.text && <p role="status">{state.text}</p>}
-    {state?.error && <p role="alert" className="dialog-error">{state.error}</p>}
-  </form>
-}
+// Правка, которую не сохранили и не закрыли: вернулся на экран — продолжаешь с того же места.
+let unfinished = null
 
 export function PresetCatalog({ available, stylesAvailable, sync, project, selected, onApply, readLibrary, readRevision, bridge }) {
   const [body, setBody] = useState(null)
   const [shelf, setShelf] = useState([])
   const [tried, setTried] = useState(null)
-  const readClients = () => bridge?.styleShelf?.().then(setShelf).catch(() => {})
+  const [editing, setEditing] = useState(unfinished)
+  const [notice, setNotice] = useState(null)
+  const readClients = () => bridge?.styleShelf?.().then(value => { setShelf(value); return value }).catch(() => {})
   useEffect(() => { readClients() }, [])
   useEffect(() => {
     let current = true
@@ -82,9 +65,40 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
   const inUse = body && lookOf(body)
   const look = tried ?? inUse ?? looks[0].look
   const client = shelf.find(style => style.look.name === look.name)
+  const isClient = style => body?.look && [style.look.name, ...style.was].includes(body.look.name)
+  const drawn = (body?.inserts ?? []).filter(insert => insert.sketch?.name).map(insert => insert.sketch)
   const format = body?.format ?? (body ? body.compositionId === 'studio-vox' ? '9:16' : '16:9' : '9:16')
   const vertical = ['9:16', '4:5'].includes(format)
   const apply = value => onApply({ ...value, wholeVideo: true })
+  const canEdit = Boolean(bridge?.editStyle || canApply)
+  // Нейросеть могла поправить стиль прямо в ролике: такого нет ни среди готовых, ни у клиентов.
+  const isKnown = name => looks.some(item => item.title === name)
+  const ownLook = body?.look && !shelf.some(isClient) && !looks.some(item => JSON.stringify(item.look) === JSON.stringify(body.look)) ? body.look : null
+  // Стиль клиента правим на месте, из готового делаем новый.
+  function edit(value, { style, basis = value.name, title = '' } = {}) {
+    const start = { look: value, name: style?.look.name ?? null, basis, title: style?.look.name ?? title, notes: (style?.notes ?? []).join('\n'),
+      graphics: style?.graphics ?? [], dropped: [], drawn: body && lookOf(body).name === value.name ? drawn : [] }
+    setNotice(null)
+    setEditing({ ...start, takeDrawn: start.drawn.length > 0, origin: { look: start.look, title: start.title, notes: start.notes } })
+  }
+  const editButton = (value, options) => canEdit && <button type="button" className="outline-button" onClick={() => edit(value, options)}>{icon(icons.settings, 16)}Настроить</button>
+  const close = () => { unfinished = null; setEditing(null); scrollTo(0, 0) }
+  if (editing) return <section className="page preset-catalog">
+    <StyleEditor start={editing} format={format} bridge={bridge} canApply={canApply} onChange={value => { unfinished = value }} onClose={close}
+      onApply={value => apply({ look: value, title: 'Стиль «' + value.name + '»', onApplied: close })}
+      onSaved={async ({ name, isNew, skipped }) => {
+        const saved = (await readClients())?.find(style => style.look.name === name)
+        if (saved) setTried(saved.look)
+        close()
+        setNotice({ text: 'Стиль «' + name + '» ' + (isNew ? 'сохранён' : 'обновлён') + '.' + (skipped ? ' Рисунки с фото не сохранены: ' + skipped + '.' : '') })
+      }}
+      onRemoved={async ({ name, ticket }) => {
+        await readClients()
+        setTried(null)
+        close()
+        setNotice({ text: 'Стиль «' + name + '» убран.', ticket })
+      }} />
+  </section>
   return <section className="page preset-catalog" aria-labelledby="preset-catalog-title">
     <header className="page-head">
       <div>
@@ -99,32 +113,50 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
         ? 'Собери первую версию ролика — после этого стиль и графику можно поставить отсюда.'
         : 'Выбери стиль, чтобы посмотреть графику в нём. Чтобы поставить в ролик, открой проект.'}</p>}
 
+    <div role="status" className="live-region">{notice && <p className="style-notice">{notice.text}
+      {notice.ticket && <button type="button" className="link-button" onClick={async () => {
+        try {
+          const { name } = await bridge.returnStyle(notice.ticket)
+          await readClients()
+          setNotice({ text: 'Стиль «' + name + '» вернулся.' })
+        } catch (failure) { setNotice({ text: failureText(failure) }) }
+      }}>Вернуть</button>}</p>}</div>
+
     {selected && body && <div className="format-row" role="group" aria-label="Формат кадра">
       <strong>Формат кадра</strong>
       {Object.keys(formats).map(id => <button type="button" key={id} aria-pressed={id === format} disabled={!canApply || id === format}
         onClick={() => apply({ format: id, title: 'Формат ' + id + ', ' + formatTitles[id].toLowerCase() })}><b>{id}</b> {formatTitles[id]}</button>)}
     </div>}
 
+    {ownLook && <>
+      <h2 className="section-title">Стиль этого ролика</h2>
+      <div className="look-grid"><LookCard title={ownLook.name} look={ownLook} use="Изменён под этот ролик и пока нигде не сохранён." current
+        chosen={look === ownLook} onChoose={() => setTried(ownLook)}>
+        {editButton(ownLook, { title: isKnown(ownLook.name) ? '' : ownLook.name })}
+      </LookCard></div>
+    </>}
     {shelf.length > 0 && <>
       <h2 className="section-title">Стили клиентов</h2>
       <div className="look-grid">{shelf.map(style => <LookCard key={style.look.name} title={style.look.name} look={style.look}
-        use={'Правил: ' + style.notes.length + ', своей графики: ' + style.graphics.length} current={body?.look?.name === style.look.name}
+        use={'Правил: ' + style.notes.length + ', своей графики: ' + style.graphics.length} current={isClient(style)}
         chosen={look.name === style.look.name} onChoose={() => setTried(style.look)}>
         <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ look: style.look, title: 'Стиль «' + style.look.name + '»' })}>Поставить в ролик</button>
+        {bridge?.editStyle && editButton(style.look, { style })}
       </LookCard>)}</div>
     </>}
-    <h2 className="section-title">{shelf.length ? 'Готовые стили' : 'Стиль ролика'}</h2>
+    <h2 className="section-title">{shelf.length || ownLook ? 'Готовые стили' : 'Стиль ролика'}</h2>
     <div className="look-grid">
-      {looks.map(item => <LookCard key={item.id} {...item} current={body?.look?.name === item.title} chosen={look.name === item.title} onChoose={() => setTried(item.look)}>
+      {looks.map(item => <LookCard key={item.id} {...item} current={!ownLook && body?.look?.name === item.title} chosen={look === item.look || (look !== ownLook && look.name === item.title)} onChoose={() => setTried(item.look)}>
         <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ look: item.look, title: 'Стиль «' + item.title + '»' })}>Поставить в ролик</button>
+        {editButton(item.look)}
       </LookCard>)}
       {styles.filter(style => style.id === 'vox').map(style => <LookCard key={style.id} id={style.id} title="VOX" use={style.description} look={lookOf({ styleId: 'vox' })}
         current={body?.styleId === 'vox'} chosen={look.name === 'VOX'} onChoose={() => setTried(lookOf({ styleId: 'vox' }))}>
         <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ id: 'vox', title: 'Стиль VOX' })}>Поставить в ролик</button>
+        {editButton(lookOf({ styleId: 'vox' }))}
       </LookCard>)}
     </div>
-    <p className="preset-guidance">Нужен другой? Напиши нейросети в проекте, какой хочется: она поправит цвета, шрифты и движение под клиента.</p>
-    {bridge?.saveStyle && body?.look && <SaveStyle body={body} bridge={bridge} onSaved={readClients} />}
+    <p className="preset-guidance">Нужен другой? Нажми «Настроить» у похожего. Или напиши нейросети в проекте, какой хочется.</p>
 
     {client && <>
       <h2 className="section-title">Своё у клиента «{client.look.name}»</h2>

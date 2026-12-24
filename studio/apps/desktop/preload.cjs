@@ -35,7 +35,9 @@ contextBridge.exposeInMainWorld('studioDesktop', {
     return () => ipcRenderer.off('studio:source-progress', handler)
   },
   styleShelf: () => ipcRenderer.invoke('studio:style-shelf'),
-  saveStyle: (name, look, sketches) => ipcRenderer.invoke('studio:style-save', name, look, sketches),
+  editStyle: change => ipcRenderer.invoke('studio:style-edit', change),
+  removeStyle: name => ipcRenderer.invoke('studio:style-remove', name),
+  returnStyle: ticket => ipcRenderer.invoke('studio:style-return', ticket),
   pickStyleImage: () => ipcRenderer.invoke('studio:pick-style-image'),
   signOut: () => ipcRenderer.invoke('studio:sign-out')
 })

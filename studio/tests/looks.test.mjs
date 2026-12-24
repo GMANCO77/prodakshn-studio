@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createCommands } from '../apps/desktop/commands.mjs'
-import { readShelf, saveToShelf, shelfFolder } from '../apps/desktop/style-shelf.mjs'
+import { editOnShelf, findOnShelf, readShelf, removedFolder, removeFromShelf, returnToShelf, saveToShelf, shelfFolder } from '../apps/desktop/style-shelf.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
 import { drawingText } from '../packages/contracts/catalog.mjs'
 import { graphics, graphicParameters, graphicSketch } from '../packages/contracts/graphics.mjs'
@@ -179,6 +179,48 @@ test('a client style lives in the shared folder and grows from reel to reel', as
     await assert.rejects(saveToShelf(media, { name: '../выход', look: looks[0].look }), /без знаков/)
     await assert.rejects(saveToShelf(media, { name: 'Плакат', look: looks[0].look }), /готовый стиль студии/)
     assert.equal((await readdir(folder)).length, 2)
+  } finally { await rm(media, { recursive: true, force: true }) }
+})
+
+test('a person edits, renames, removes and returns a client style by hand', async () => {
+  const media = await mkdtemp(join(tmpdir(), 'studio-shelf-'))
+  const folder = join(media, ...shelfFolder.split('/'))
+  const named = (name, more) => ({ ...looks[0].look, name, ...more })
+  try {
+    const [cup, plate] = ['Чашка', 'Тарелка'].map(name => sketchValue({ name, background: 'paper', elements: [text] }))
+    assert.equal((await editOnShelf(media, { look: named('зерно'), notes: ['без красного', '  '], graphics: [cup, plate] })).isNew, true)
+    await assert.rejects(editOnShelf(media, { look: named('Зерно') }), /уже есть/)
+    await assert.rejects(editOnShelf(media, { look: named('Плакат') }), /готовый стиль студии/)
+    await assert.rejects(editOnShelf(media, { look: named('Зерно?') }), /без знаков/)
+    // Пока редактор был открыт, нейросеть дописала правило: оно остаётся, убранное человеком — уходит.
+    await saveToShelf(media, { name: 'зерно', look: looks[0].look, notes: ['цены крупно'] })
+    await editOnShelf(media, { name: 'зерно', look: named('Зерно', { radius: 3 }), notesBefore: ['без красного'], notes: ['тёплые фото'], dropGraphics: ['Тарелка'] })
+    assert.deepEqual(await readdir(folder), ['Зерно.json']) // сменился только регистр: файл не потерялся
+    let [style] = await readShelf(media)
+    assert.deepEqual([style.look.radius, style.notes, style.graphics.map(item => item.name), style.was], [3, ['тёплые фото', 'цены крупно'], ['Чашка'], []])
+    // После переименования ролик со старым названием по-прежнему находит своего клиента.
+    await editOnShelf(media, { name: 'Зерно', look: named('Кофейня Зерно'), notesBefore: style.notes, notes: style.notes })
+    assert.deepEqual(await readdir(folder), ['Кофейня Зерно.json'])
+    assert.equal(findOnShelf(await readShelf(media), 'ЗЕРНО').look.name, 'Кофейня Зерно')
+    await saveToShelf(media, { name: 'Зерно', look: looks[1].look, notes: ['из старого ролика'] })
+    ;[style] = await readShelf(media)
+    assert.deepEqual([style.look.name, style.was, style.notes.at(-1)], ['Кофейня Зерно', ['Зерно'], 'из старого ролика'])
+    await assert.rejects(editOnShelf(media, { name: 'Нет такого', look: named('Нет такого') }), /уже нет/)
+    // Нечитаемый файл с таким именем не затирается.
+    await writeFile(join(folder, 'Салон.json'), '{')
+    await assert.rejects(editOnShelf(media, { look: named('Салон') }), /в общей папке уже есть/)
+    await assert.rejects(editOnShelf(media, { name: 'Кофейня Зерно', look: named('Салон') }), /в общей папке уже есть/)
+    assert.equal(await readFile(join(folder, 'Салон.json'), 'utf8'), '{')
+    // Убранный стиль лежит отдельно и возвращается целиком.
+    const { ticket } = await removeFromShelf(media, 'Кофейня Зерно')
+    assert.deepEqual(await readShelf(media), [])
+    assert.deepEqual(await readdir(join(folder, removedFolder)), [ticket])
+    await assert.rejects(returnToShelf(media, '../../x.json'), /нет/)
+    await editOnShelf(media, { look: named('Кофейня Зерно') })
+    await assert.rejects(returnToShelf(media, ticket), /уже есть/)
+    await removeFromShelf(media, 'Кофейня Зерно')
+    assert.equal((await returnToShelf(media, ticket)).name, 'Кофейня Зерно')
+    assert.deepEqual((await readShelf(media))[0], style)
   } finally { await rm(media, { recursive: true, force: true }) }
 })
 

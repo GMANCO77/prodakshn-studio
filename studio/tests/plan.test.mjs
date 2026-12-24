@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createCommands } from '../apps/desktop/commands.mjs'
-import { readShelf } from '../apps/desktop/style-shelf.mjs'
+import { editOnShelf, readShelf } from '../apps/desktop/style-shelf.mjs'
 import { findLook } from '../packages/contracts/looks.mjs'
 import { layoutPlan, planText } from '../packages/contracts/plan.mjs'
 import { graphics } from '../packages/contracts/graphics.mjs'
@@ -222,10 +222,13 @@ test('a built reel becomes the pattern for the next one of the same client', asy
     await s.run('build')
     assert.equal((await readShelf(s.media)).length, 0, 'без style-save на полку ничего не кладём')
     await s.run('style-save', 'Кофейня Зерно')
+    const byHand = (await readShelf(s.media))[0].look
+    await editOnShelf(s.media, { name: 'Кофейня Зерно', look: { ...byHand, radius: 7 } })
     await s.run('montage')
     await s.run('build')
     await s.run('build')
     const [client] = await readShelf(s.media)
+    assert.equal(client.look.radius, 7, 'сборка ролика не затирает правку руками')
     assert.equal(client.reels.length, 1)
     assert.equal(client.reels[0].scenes.at(-1).show.drawing, 'Чашка')
     const brief = await next.run('brief')

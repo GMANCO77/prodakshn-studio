@@ -207,22 +207,27 @@ export function readableOn(background, colors) {
 // Цвет text лежит на видео и на затемнении. Тёмный фирменный цвет там не виден (проба 2026-12-23: зелёный призыв на чёрном).
 export const darkOnVideo = value => luminance(value.colors.text) < 0.4
 
-// Что в стиле будет плохо читаться. Не запрет: человек мог так захотеть.
-export function lookWarnings(value) {
+// Что в стиле будет плохо читаться. Не запрет: человек мог так захотеть. Каждое замечание — дважды: нейросети (с названиями полей)
+// и человеку в редакторе стиля.
+export const lookWarnings = value => remarks(value).map(([forModel]) => forModel)
+export const lookRemarks = value => remarks(value).map(([, forPerson]) => forPerson)
+function remarks(value) {
   const found = []
-  if (contrast(value.colors.ink, value.colors.paper) < 4.5) found.push('буквы (ink) плохо видны на фоне графики (paper)')
-  if (contrast(value.colors.accent, value.colors.paper) < 1.3) found.push('цвет accent сливается с фоном графики paper: значки и плашки не видны')
-  if (darkOnVideo(value)) found.push('цвет text слишком тёмный: им пишут поверх видео, возьми белый или почти белый')
+  const say = (forModel, forPerson) => found.push([forModel, forPerson])
+  if (contrast(value.colors.ink, value.colors.paper) < 4.5) say('буквы (ink) плохо видны на фоне графики (paper)', 'Буквы плохо видны на фоне графики. Сделай их темнее или фон светлее.')
+  if (contrast(value.colors.accent, value.colors.paper) < 1.3) say('цвет accent сливается с фоном графики paper: значки и плашки не видны', 'Главный цвет сливается с фоном графики: значков и плашек не видно.')
+  if (darkOnVideo(value)) say('цвет text слишком тёмный: им пишут поверх видео, возьми белый или почти белый', 'Буквы поверх видео слишком тёмные. Возьми белый или почти белый.')
   const { captions, colors } = value
   // База/знания/ai-tells.md: приёмы, по которым узнают шаблон.
-  if (value.fonts.head === 'montserrat') found.push('Montserrat в заголовках — шрифт «как у всех»: возьми spectral, playfair, oswald или golos')
-  if (captions.case === 'upper' && captions.back === 'outline' && captions.active === 'color') found.push('субтитры как в шаблоне приложений: заглавные, обводка и цветное слово. Убери хотя бы обводку')
+  if (value.fonts.head === 'montserrat') say('Montserrat в заголовках — шрифт «как у всех»: возьми spectral, playfair, oswald или golos', 'Montserrat в заголовках сейчас у всех. Заметнее будут Playfair, Oswald, Spectral или Golos.')
+  if (captions.case === 'upper' && captions.back === 'outline' && captions.active === 'color') say('субтитры как в шаблоне приложений: заглавные, обводка и цветное слово. Убери хотя бы обводку', 'Заглавные, обводка и цветное слово вместе — субтитры как в шаблоне. Убери хотя бы обводку.')
   const [r, g, b] = [1, 3, 5].map(at => parseInt(colors.paper.slice(at, at + 2), 16))
-  if (r > 225 && g <= r && g - b >= 5 && r - b < 45) found.push('кремовый фон — первая примета шаблона от нейросети: если это не цвет клиента, возьми белый, серый или светлый оттенок его цвета')
-  if (luminance(colors.paper) < 0.03 && contrast(colors.accent, colors.paper) > 11) found.push('кислотный цвет на чёрном выглядит шаблоном: возьми светлый paper или спокойнее accent')
+  if (r > 225 && g <= r && g - b >= 5 && r - b < 45) say('кремовый фон — первая примета шаблона от нейросети: если это не цвет клиента, возьми белый, серый или светлый оттенок его цвета',
+    'Кремовый фон выдаёт работу нейросети. Если это не цвет клиента, возьми белый, серый или светлый оттенок его цвета.')
+  if (luminance(colors.paper) < 0.03 && contrast(colors.accent, colors.paper) > 11) say('кислотный цвет на чёрном выглядит шаблоном: возьми светлый paper или спокойнее accent', 'Кислотный цвет на чёрном выглядит шаблоном. Возьми светлый фон или цвет спокойнее.')
   if (captions.back === 'box') {
-    if (contrast(colors[captions.color], captionBox(value)) < 4.5) found.push('субтитры плохо видны на своей подложке')
-  } else if (luminance(colors[captions.color]) < 0.4) found.push('тёмные субтитры без подложки потеряются на видео: поставь captions.back "box"')
+    if (contrast(colors[captions.color], captionBox(value)) < 4.5) say('субтитры плохо видны на своей подложке', 'Субтитры плохо видны на своей подложке. Поменяй их цвет.')
+  } else if (luminance(colors[captions.color]) < 0.4) say('тёмные субтитры без подложки потеряются на видео: поставь captions.back "box"', 'Тёмные субтитры потеряются на видео. Поставь им подложку «Плашка».')
   return found
 }
 // Подложка субтитров: светлый текст — на тёмной, тёмный — на светлой.
