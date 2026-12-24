@@ -139,6 +139,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
         if (found.length >= 200) return
         if (entry.name.startsWith('.')) continue
         const full = join(directory, entry.name)
+        if (full === join(root, 'Финалы')) continue // готовые ролики — не материал для новых
         if (entry.isDirectory()) await walk(full)
         else if (entry.isFile()) {
           const info = await stat(full)

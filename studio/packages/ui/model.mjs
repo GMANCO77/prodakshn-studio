@@ -84,7 +84,7 @@ export function queueHint({ profile, engineReleaseId, source, online }) {
   const matching = online.filter(worker => worker.engineReleaseId === engineReleaseId)
   if (engineReleaseId && !matching.length) return 'Версия собрана для другого движка. Нажми „Пересобрать на текущем движке“.'
   const able = matching.filter(worker => profile !== 'final' || worker.canExport !== false)
-  if (engineReleaseId && !able.length) return 'Финал собирает сборщик с доступом к Google Drive. Сейчас такого нет в сети.'
+  if (engineReleaseId && !able.length) return 'Финал ждёт Google Диск: запусти его на компьютере со сборщиком, и сборка начнётся сама.'
   if (source && !able.some(worker => sourceCheck(source, worker) === 'ready')) {
     return 'Сборка начнётся, когда сборщик проверит исходник.'
   }
@@ -247,7 +247,7 @@ export function nextStep({ desktop, hasSource, selected, details, wrongEngine, p
   const failed = (name, job) => ({ tone: 'bad', title: name + ' не удалось собрать',
     text: (job.worker_name ? job.worker_name + ': ' : '') + (job.error ?? 'Причина в разделе «Диагностика».') })
 
-  if (final) return { tone: 'done', title: 'Финал готов', text: 'Файл лежит на Google Drive.', action: 'openFinal', label: 'Открыть финал' }
+  if (final) return { tone: 'done', title: 'Финал готов', text: 'Файл лежит на Google Диске. Если собирал Windows, он есть и в общей папке — «Финалы».', action: 'openFinal', label: 'Открыть финал' }
   if (active(finalJob)) return waiting('Финал', finalJob, finalHint)
   if (!artifact) {
     if (active(preview)) return waiting('Превью', preview, previewHint)

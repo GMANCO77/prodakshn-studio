@@ -1,6 +1,8 @@
 import { createReadStream } from 'node:fs'
 import { randomUUID } from 'node:crypto'
+import { setTimeout as delay } from 'node:timers/promises'
 import { elapsed } from './diagnostics/logger.mjs'
+import { folderReady, readDriveId, saveToDriveFolder } from './drive-folder.mjs'
 import { networkFailure, requestFields, traceHeader } from '../../packages/observability/request.mjs'
 
 function httpError(message, status) {
@@ -8,9 +10,11 @@ function httpError(message, status) {
 }
 
 const driveSettings = ['STUDIO_DRIVE_CLIENT_ID', 'STUDIO_DRIVE_CLIENT_SECRET', 'STUDIO_DRIVE_REFRESH_TOKEN', 'STUDIO_DRIVE_FOLDER_ID']
-export const canExport = env => driveSettings.every(key => Boolean(env[key]))
+const hasKeys = env => driveSettings.every(key => Boolean(env[key]))
+// Финал уходит либо по ключам Google, либо через папку запущенного Google Диска (Windows).
+export const canExport = async (env, driveId = readDriveId) => hasKeys(env) || Boolean(env.STUDIO_MEDIA_ROOT) && folderReady(env.STUDIO_MEDIA_ROOT, driveId)
 
-export function createTransport(config, log, fetcher = fetch) {
+export function createTransport(config, log, fetcher = fetch, { driveId = readDriveId, wait = delay } = {}) {
   async function measured(operation, context, timeoutMs, run, { quiet = false, retryDelayMs, requestAttributes } = {}) {
     const start = performance.now()
     let status
@@ -77,7 +81,10 @@ export function createTransport(config, log, fetcher = fetch) {
 
   async function publishDrive(context, job, file, size, signal) {
     const env = config.env
-    if (!canExport(env)) throw new Error('Для финала настрой на этом сборщике папку экспорта Google Drive.')
+    if (!hasKeys(env)) {
+      if (!await folderReady(config.media, driveId)) throw new Error('Google Диск на компьютере со сборщиком не запущен. Запусти его и собери финал ещё раз.')
+      return measured('drive.folder', context, 30 * 60_000, () => saveToDriveFolder({ media: config.media, title: job.title, file, size, signal, driveId, wait }))
+    }
     const timeoutMs = 15_000
     const { access_token } = await measured('drive.oauth', context, timeoutMs, async send => {
       const response = await send('https://oauth2.googleapis.com/token', {

@@ -39,7 +39,7 @@ test('the studio tells builders apart', () => {
   assert.equal(sourceSummary({ status: 'checking' }, [mac]), 'Mac редактора: проверяет исходник и расшифровывает речь') // прежний сервер
   assert.equal(hint([mac, windows]), 'Задание в очереди.')
   assert.equal(hint([windows]), 'Сборка начнётся, когда сборщик проверит исходник.')
-  assert.equal(hint([windows], 'final'), 'Финал собирает сборщик с доступом к Google Drive. Сейчас такого нет в сети.')
+  assert.equal(hint([windows], 'final'), 'Финал ждёт Google Диск: запусти его на компьютере со сборщиком, и сборка начнётся сама.')
   assert.equal(hint([mac, windows], 'final'), 'Задание в очереди.')
   assert.match(hint([{ ...mac, engineReleaseId: 'b'.repeat(40) }]), /Пересобрать/)
   assert.match(hint([]), /не в сети/)

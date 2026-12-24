@@ -99,8 +99,10 @@ async function workerRoutes(request, path, store, correlate) {
     const args = { worker_id: worker.id, engine_release: release }
     // Прежний сборщик поле не присылает: база считает, что доступ к Google Drive у него есть.
     if (typeof data.canExport === 'boolean') args.can_export = data.canExport
-    if (data.sourceChecks === true) return json(await store.rpc('studio_worker_next', args))
-    return json({ job: await store.rpc('studio_claim', args) })
+    const next = data.sourceChecks === true ? await store.rpc('studio_worker_next', args) : { job: await store.rpc('studio_claim', args) }
+    // Название нужно только для имени файла: не нашлось — финал всё равно соберётся.
+    if (next?.job?.profile === 'final') next.job.title = await store.projectTitle(next.job.revision.projectId).catch(() => null)
+    return json(next)
   }
   if (path === 'worker/jobs/source-report') {
     const data = await bodyOf(request)

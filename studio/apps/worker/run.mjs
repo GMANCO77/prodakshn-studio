@@ -279,7 +279,7 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
 
 export async function runWorker({
   env = process.env, log = createDiagnostics(diagnosticsConfig(env)),
-  shutdown = new AbortController().signal, fetcher = fetch, wait = delay
+  shutdown = new AbortController().signal, fetcher = fetch, wait = delay, driveId
 } = {}) {
   const started = performance.now()
   let failed = false
@@ -302,7 +302,7 @@ export async function runWorker({
       })
       throw error
     }
-    const transport = createTransport(config, log, fetcher)
+    const transport = createTransport(config, log, fetcher, { driveId, wait })
     log.emit('INFO', 'worker.ready', { durationMs: elapsed(started) })
     console.info('Исполнитель готов. Версия движка:', config.engine)
     while (!shutdown.aborted) {
@@ -317,7 +317,7 @@ export async function runWorker({
         let next
         try {
           next = await transport.request('claim', {
-            engineReleaseId: config.engine, sourceChecks: true, canExport: canExport(config.env)
+            engineReleaseId: config.engine, sourceChecks: true, canExport: await canExport(config.env, driveId)
           })
         } catch (error) {
           log.emit('WARN', 'job.claim.failed', {

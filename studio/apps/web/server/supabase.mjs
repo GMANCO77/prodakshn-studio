@@ -128,6 +128,10 @@ export function supabase(env = process.env, request = fetch, observe = () => {})
       if (!result.payload?.[0]) throw denied()
       return result.payload[0]
     },
+    async projectTitle(id) {
+      const { response, payload } = await call('/rest/v1/studio_projects?select=title&id=eq.' + encodeURIComponent(id) + '&limit=1')
+      return response.ok ? payload?.[0]?.title ?? null : null
+    },
     async rpc(name, data) {
       const { response, payload } = await call('/rest/v1/rpc/' + name, { method: 'POST', data })
       if (response.ok) return payload
