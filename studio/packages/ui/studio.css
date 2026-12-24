@@ -419,6 +419,50 @@ kbd { padding: 1px 6px; background: var(--s3); border-radius: 5px; box-shadow: i
 .diagnostic-panel { width: 100%; min-width: 0; }
 .diagnostic-panel > .diagnostic-table { width: 100%; }
 
+/* The answer first: does the studio work, and what to do if not. */
+.health { --tone: var(--line2); width: 100%; display: grid; gap: 6px; padding: 22px 24px; border-radius: 22px;
+  background: linear-gradient(160deg, color-mix(in oklab, var(--tone) 20%, var(--s1)), var(--s1) 70%); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--tone) 50%, transparent); }
+.health.ok { --tone: var(--ok); }
+.health.warn { --tone: var(--gold); }
+.health.bad { --tone: var(--bad); }
+.health h2 { display: flex; align-items: center; gap: 12px; font-size: 22px; }
+.health h2 i { flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--tone); }
+.health > p { color: var(--text2); }
+.health > button { justify-self: start; margin-top: 8px; }
+.health-problems { display: grid; gap: 16px; margin: 12px 0 0; padding: 0; list-style: none; }
+.health-problems li { padding-left: 14px; border-left: 3px solid var(--gold); overflow-wrap: anywhere; }
+.health-problems .bad { border-color: var(--bad); }
+.health-problems strong { font-weight: 600; }
+.health-problems time { margin-left: 10px; color: var(--text2); font-size: 13px; }
+.health-problems p { margin-top: 2px; color: var(--text2); }
+.health-problems a, .health-history a { color: var(--acc); font-size: 14px; text-decoration: underline; text-underline-offset: 3px; }
+.health-builders, .health-history { width: 100%; max-width: 820px; display: grid; gap: 12px; margin-top: 10px; }
+.health-builders h2, .health-history h2 { font-size: 17px; }
+.health-builders ul, .health-history ul { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.health-builders li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.health-builders li strong { font-weight: 600; }
+.health-builders li span, .health-builders > p, .health-history > p { color: var(--text2); }
+.health-builders .local-builder { justify-items: start; padding-top: 4px; border: 0; }
+.health-history li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.health-history li:last-child { border: 0; }
+.health-history time { color: var(--text2); font-size: 13px; }
+.health-history strong { font-weight: 500; }
+.health-history .bad strong { color: var(--bad); }
+.health-history li p { color: var(--text2); font-size: 14px; overflow-wrap: anywhere; }
+.health-details { width: 100%; min-width: 0; margin-top: 10px; }
+.health-details summary { width: fit-content; color: var(--text2); }
+.health-details[open] summary { margin-bottom: 18px; }
+@media (max-width: 620px) { .health-history li { grid-template-columns: minmax(0, 1fr); } }
+
+/* Nobody will build the reel: said on every screen, with the way out next to it. */
+.builder-alarm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 4px 28px 0; padding: 14px 18px; border-radius: 16px;
+  background: linear-gradient(160deg, color-mix(in oklab, var(--bad) 22%, var(--s1)), var(--s1) 75%); box-shadow: inset 0 1px 0 color-mix(in oklab, var(--bad) 50%, transparent); }
+.builder-alarm > div { flex: 1 1 260px; min-width: 0; }
+.builder-alarm strong { font-weight: 600; }
+.builder-alarm p { color: var(--text2); font-size: 14px; }
+.builder-alarm .error { color: var(--bad); }
+@media (max-width: 620px) { .builder-alarm { margin-inline: 16px; } }
+
 /* Money and space: every number keeps its colour, so it is recognised before it is read. */
 .usage-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; width: 100%; padding: 0; list-style: none; }
 .usage-money { --c: var(--gold); }

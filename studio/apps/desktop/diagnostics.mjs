@@ -85,6 +85,11 @@ export function createDesktopLogWriter(directory, sessionId, {
   return { write, close }
 }
 
+// Причина словом из общего словаря: сам текст ошибки может содержать имена и пути, поэтому в журнал он не попадает.
+const systemCodes = { ENOENT: 'NOT_FOUND', EACCES: 'FORBIDDEN', EPERM: 'FORBIDDEN', EBUSY: 'CONFLICT', EEXIST: 'CONFLICT', ENOSPC: 'STORAGE',
+  EIO: 'STORAGE', ETIMEDOUT: 'TIMEOUT', ENOTFOUND: 'NETWORK', ECONNRESET: 'NETWORK', ECONNREFUSED: 'NETWORK' }
+export const failureCode = error => systemCodes[error?.code] ?? systemCodes[error?.cause?.code] ?? (error?.traceId ? 'NETWORK' : 'INTERNAL')
+
 export async function createDesktopDiagnostics(userData) {
   const directory = join(userData, 'diagnostics')
   const sessionId = randomUUID()

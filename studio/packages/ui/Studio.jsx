@@ -11,7 +11,10 @@ import { ProjectsHome } from './ProjectsHome.jsx'
 import { ProjectView } from './ProjectView.jsx'
 import { ReviewPanel } from './ReviewPanel.jsx'
 import { TopBar } from './TopBar.jsx'
-import { DiagnosticCenter } from './DiagnosticCenter.jsx'
+import { DiagnosticCenter, sendEvents } from './DiagnosticCenter.jsx'
+import { BuilderAlarm } from './BuilderAlarm.jsx'
+import { createDelivery } from '../observability/delivery.mjs'
+import { readDiagnosticLines } from '../observability/report.mjs'
 import { DiagnosticsPage, Usage } from './Usage.jsx'
 import { AboutStudio } from './AboutStudio.jsx'
 import { Workshop } from './Workshop.jsx'
@@ -283,6 +286,19 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     const timer = setTimeout(() => setMessage(''), 7000)
     return () => clearTimeout(timer)
   }, [message])
+
+  // Ошибки этой вкладки или программы уходят в общий журнал сами, раз в минуту.
+  const localSnapshot = bridge?.diagnosticSnapshot ?? diagnostics?.snapshot
+  useEffect(() => {
+    if (!session || !data.diagnosticsEnabled || !localSnapshot) return
+    const delivery = createDelivery({ send: sendEvents(http) })
+    const tick = async () => {
+      try { for (const event of readDiagnosticLines(await localSnapshot())) delivery.add(event); await delivery.flush() } catch {}
+    }
+    const first = setTimeout(tick, 5000)
+    const timer = setInterval(tick, 60_000)
+    return () => { clearTimeout(first); clearInterval(timer) }
+  }, [Boolean(session), data.diagnosticsEnabled])
 
   // Vercel gives only «всего потрачено», so the server remembers it: an open studio asks once an hour and on this screen.
   async function readUsage() {
@@ -607,6 +623,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   return <div className="app-shell">
     <TopBar data={data} current={{ view, projectId: project?.id, revisionId: selected?.id }} sync={sync} money={usage.value?.money} bridge={bridge} appInfo={appInfo}
       onSettings={() => setConfiguration(true)} onSignOut={signOut} />
+    {sync === 'ready' && view !== 'diagnostics' && <BuilderAlarm data={data} bridge={bridge} />}
     <main>
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} bridge={bridge} readRevision={id => http('revisions/' + id)} readLibrary={() => http('styles/library')} /> :
@@ -616,9 +633,9 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       </section> : view === 'usage' && data.usageEnabled ?
         <DiagnosticsPage tab="usage" usageEnabled><Usage usage={usage} onReload={readUsage} /></DiagnosticsPage> :
         ['usage', 'diagnostics'].includes(view) && data.diagnosticsEnabled ?
-        <DiagnosticsPage tab="diagnostics" usageEnabled={data.usageEnabled}><DiagnosticCenter projects={data.projects} trash={trash} workers={data.workers} request={http}
-          appInfo={appInfo} webBuild={bridge ? undefined : webBuild} apiBuild={data.apiBuild} expectedEngineRelease={data.expectedEngineRelease}
-          localSnapshot={bridge?.diagnosticSnapshot ?? diagnostics?.snapshot} localComponent={bridge ? 'desktop' : 'web'} /></DiagnosticsPage> :
+        <DiagnosticsPage tab="diagnostics" usageEnabled={data.usageEnabled}><DiagnosticCenter data={data} bridge={bridge} request={http}
+          appInfo={appInfo} webBuild={bridge ? undefined : webBuild} apiBuild={data.apiBuild}
+          localSnapshot={localSnapshot} localComponent={bridge ? 'desktop' : 'web'} /></DiagnosticsPage> :
         view === 'trash' ? <section className="page trash-view">
         <h1>Корзина</h1>
         {trash.length === 0 ? <p>Корзина пуста. Удалённые проекты попадают сюда, и их можно восстановить.</p> :

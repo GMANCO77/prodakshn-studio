@@ -13,7 +13,7 @@ import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
 import { looks, lookValue, nearestFormat, sketchValue, sourceAsset, sourceExtensions } from './contracts.mjs'
 import { editOnShelf, readShelf, removeFromShelf, returnToShelf } from './style-shelf.mjs'
-import { createDesktopDiagnostics } from './diagnostics.mjs'
+import { createDesktopDiagnostics, failureCode } from './diagnostics.mjs'
 import { initialSourceTiming, editBaseline } from './duration.mjs'
 import { authorizeBuild, draftSnapshot, replaceDraft, rememberBuild } from './draft-state.mjs'
 import { rememberAssets } from './draft-assets.mjs'
@@ -227,7 +227,7 @@ function bind(name, method, operation) {
     } catch (error) {
       record('ERROR', operation + '.failed', { project_id: projectId,
         duration_ms: Math.round(performance.now() - started),
-        error: { code: 'INTERNAL', operation: operation === 'claude' ? 'boot' : 'import' } })
+        error: { code: failureCode(error), operation: /^(?:claude|builder)/.test(operation) ? 'boot' : operation.startsWith('style') ? 'write' : 'import' } })
       throw error
     }
   })
@@ -244,8 +244,8 @@ const builder = createLocalBuilder({
   open: path => shell.openPath(path)
 })
 bind('builder-status', () => builder.status())
-bind('builder-start', () => builder.start())
-bind('builder-stop', () => builder.stop())
+bind('builder-start', () => builder.start(), 'builder_start')
+bind('builder-stop', async () => { await builder.stop(); return true }, 'builder_stop')
 // Окно закрывает вход сразу, а сервер отзывает его следом: без связи ключ всё равно уже стёрт с диска.
 async function endSignIn() {
   const last = await vault?.forget()
@@ -426,9 +426,9 @@ bind('style-edit', async change => {
     notesBefore: some(change.notesBefore, 200).map(String), notes: some(change.notes, 200).map(String), dropGraphics: some(change.dropGraphics, 80).map(String),
     graphics: some(change.graphics, 80).map(sketch => sketchValue(sketch, id => id)) })
   return { name: style.look.name, isNew, skipped }
-})
-bind('style-remove', async name => removeFromShelf(await mediaFolder(), String(name ?? '')))
-bind('style-return', async ticket => returnToShelf(await mediaFolder(), String(ticket ?? '')))
+}, 'style_save')
+bind('style-remove', async name => removeFromShelf(await mediaFolder(), String(name ?? '')), 'style_remove')
+bind('style-return', async ticket => returnToShelf(await mediaFolder(), String(ticket ?? '')), 'style_return')
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {
   if (!settings.server || options?.origin !== settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||

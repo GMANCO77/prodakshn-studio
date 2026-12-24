@@ -7,7 +7,7 @@ const time = value => new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '
 
 // «Диагностика» has two halves: money and space for people, events for looking into a failure.
 export function DiagnosticsPage({ tab, usageEnabled, children }) {
-  const tabs = [{ key: 'usage', label: 'Расходы и место' }, { key: 'diagnostics', label: 'События' }]
+  const tabs = [{ key: 'diagnostics', label: 'Состояние' }, { key: 'usage', label: 'Расходы и место' }]
   return <section className="page diagnostic-center">
     <h1>Диагностика</h1>
     {usageEnabled && <Tabs id="diagnostics-" className="tabs" label="Разделы диагностики" tabs={tabs} current={tab}

@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { diagnosticLevels } from '../contracts/diagnostic-event.mjs'
 import { diagnosticJsonl, diagnosticReport, readDiagnosticLines } from '../observability/report.mjs'
-import { builderSummary } from './model.mjs'
-import { date, onlineWorkers } from './parts.jsx'
+import { createDelivery } from '../observability/delivery.mjs'
+import { history, studioHealth } from './health.mjs'
+import { LocalBuilder } from './LocalBuilder.jsx'
+import { date, onlineWorkers, projectHref } from './parts.jsx'
 
 const componentNames = { desktop: 'Приложение', web: 'Веб', api: 'API', worker: 'Сборщик' }
 const dateLabel = event => date(event.timestamp)
@@ -18,7 +20,85 @@ function download(events) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-export function DiagnosticCenter({
+const clock = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' })
+const dayOf = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long' })
+// «18:40», а для других дней «22 декабря, 18:40».
+export function when(value) {
+  const time = new Date(value)
+  return (time.toDateString() === new Date().toDateString() ? '' : dayOf.format(time) + ', ') + clock.format(time)
+}
+
+export const sendEvents = request => (projectId, events) =>
+  request('diagnostics/events', { method: 'POST', body: { projectId: projectId ?? undefined, events } })
+
+// Первое, что видно: работает студия или нет, и что с этим делать. Ниже — что происходило, ещё ниже — записи целиком.
+export function DiagnosticCenter({ data, bridge, ...details }) {
+  const { request, localSnapshot } = details
+  const [journal, setJournal] = useState({ state: 'loading', events: [] })
+  const [reload, setReload] = useState(0)
+  useEffect(() => {
+    let active = true
+    const read = () => request('diagnostics/recent', { method: 'POST', body: { limit: 100 } })
+      .then(value => { if (active) setJournal({ state: 'ready', events: Array.isArray(value?.events) ? value.events : [] }) })
+      .catch(() => { if (active) setJournal(current => ({ ...current, state: 'failed' })) })
+    read()
+    const timer = setInterval(read, 60_000)
+    return () => { active = false; clearInterval(timer) }
+  }, [reload])
+  // Свои записи, которые ещё не ушли, добавляем сразу: иначе только что случившееся видно лишь через минуту.
+  const [own, setOwn] = useState([])
+  useEffect(() => {
+    let active = true
+    if (localSnapshot) Promise.resolve().then(localSnapshot).then(lines => { if (active) setOwn(readDiagnosticLines(lines)) }).catch(() => {})
+    return () => { active = false }
+  }, [localSnapshot, journal])
+  const events = useMemo(() => {
+    const names = new Map(journal.events.map(event => [event.event_id, event.worker_name]))
+    return diagnosticReport([...journal.events, ...own]).map(event => ({ ...event, worker_name: names.get(event.event_id) }))
+  }, [journal, own])
+  const health = studioHealth({ data, events, journal: journal.state })
+  const past = history(events, { projects: [...data.projects, ...(data.trash ?? [])] })
+  const known = new Set(data.projects.map(project => project.id))
+
+  return <>
+    <section className={'health ' + health.tone} aria-label="Состояние студии">
+      <h2 role="status"><i aria-hidden="true" />{health.title}</h2>
+      {health.text && <p>{health.text}</p>}
+      {health.problems.length > 0 && <ul className="health-problems">{health.problems.map(item => <li key={item.key} className={item.tone}>
+        <strong>{item.title}</strong>{item.at && <time dateTime={item.at}>{item.builder ? 'с ' : ''}{when(item.at)}</time>}
+        <p>{item.hint}</p>
+        {item.projectId && <a href={projectHref(item.projectId)}>Открыть ролик</a>}
+      </li>)}</ul>}
+      {journal.state === 'failed' && <button type="button" className="outline-button" onClick={() => setReload(value => value + 1)}>Проверить ещё раз</button>}
+    </section>
+
+    <section className="health-builders" aria-label="Сборщики">
+      <h2>Сборщики</h2>
+      {health.builders.length === 0 && <p>Сборщиков пока нет.</p>}
+      <ul>{health.builders.map(row => <li key={row.key}><i className={'dot' + (row.online ? row.old ? ' busy' : ' live' : '')} aria-hidden="true" />
+        <strong>{row.name}</strong><span>{row.online ? row.old ? 'в сети, но версия старая' : 'в сети, версия свежая' :
+          row.lastSeen ? 'не в сети, последний раз ' + when(row.lastSeen) : 'ещё не включался'}</span></li>)}</ul>
+      {bridge?.builderStatus && <LocalBuilder bridge={bridge} expected={data.expectedEngineRelease} />}
+    </section>
+
+    <section className="health-history" aria-label="Что происходило">
+      <h2>Что происходило</h2>
+      {past.length ? <ul>{past.map(item => <li key={item.id} className={item.tone}>
+        <time dateTime={item.at}>{when(item.at)}</time>
+        <div><strong>{item.text}{item.count > 1 ? ', несколько раз' : ''}</strong>
+          {(item.project || item.who || item.reason) && <p>{[[item.project && '«' + item.project + '»', item.who].filter(Boolean).join(', '), item.reason && item.reason[0].toUpperCase() + item.reason.slice(1)].filter(Boolean).join('. ')}</p>}</div>
+        {item.tone === 'bad' && known.has(item.projectId) && <a href={projectHref(item.projectId)}>Открыть ролик</a>}
+      </li>)}</ul> : <p>{journal.state === 'loading' ? 'Загружаем…' : journal.state === 'failed' ? 'Журнал не открылся.' : 'Записей пока нет. Ошибки и запуски сборщика появятся здесь сами.'}</p>}
+    </section>
+
+    <details className="health-details">
+      <summary>Подробности для разработчика</summary>
+      <EventTable projects={data.projects} trash={data.trash ?? []} workers={data.workers} expectedEngineRelease={data.expectedEngineRelease} {...details} />
+    </details>
+  </>
+}
+
+function EventTable({
   projects, trash, workers, request, localSnapshot, localComponent, appInfo, webBuild, apiBuild, expectedEngineRelease
 }) {
   const [projectId, setProjectId] = useState('')
@@ -69,23 +149,13 @@ export function DiagnosticCenter({
       const buffer = diagnosticReport(readDiagnosticLines(await localSnapshot()))
         .filter(event => event.component === localComponent).reverse()
       const available = new Set([...projects, ...trash].map(project => project.id))
-      const groups = new Map()
+      const delivery = createDelivery({ send: sendEvents(request), every: true })
       for (const event of buffer) {
         const scope = event.project_id ?? ''
-        if ((scope && !available.has(scope)) || (projectId && scope !== projectId)) continue
-        const events = groups.get(scope) ?? []
-        events.push(event)
-        groups.set(scope, events)
+        if ((!scope || available.has(scope)) && (!projectId || scope === projectId)) delivery.add(event)
       }
-      let stored = 0
-      for (const [scope, events] of groups) {
-        for (let offset = 0; offset < events.length; offset += 50) {
-          const result = await request('diagnostics/events', { method: 'POST', body: {
-            projectId: scope || undefined, events: events.slice(offset, offset + 50)
-          } })
-          stored += result.stored
-        }
-      }
+      const { stored, waiting } = await delivery.flush()
+      if (waiting) throw new Error('Журнал не ушёл: нет связи со студией. Попробуй ещё раз.')
       setNotice(stored ? 'Новых событий в журнале: ' + stored + '.' : 'Новых событий для отправки нет.')
       setReload(value => value + 1)
     } catch (failure) {
@@ -99,8 +169,7 @@ export function DiagnosticCenter({
     ...workers.map(worker => ['Движок: ' + worker.name + (online.includes(worker) ? '' : ', не в сети'), worker.engineReleaseId]),
     ['Движок, ожидаемый API', expectedEngineRelease]
   ].filter(([, value]) => value)
-  return <>
-    <p>{builderSummary(online)}</p>
+  return <div className="diagnostic-panel">
     {builds.length > 0 && <dl className="diagnostic-builds">
       {builds.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code title={value}>{value.slice(0, 12)}</code></dd></div>)}
     </dl>}
@@ -149,5 +218,5 @@ export function DiagnosticCenter({
       </table>
     </div> : loading ? <p role="status">Загружаем события…</p> :
       !error && <p role="status">{code.trim() ? 'В загруженных событиях совпадений нет.' : 'Событий пока нет.'}</p>}
-  </>
+  </div>
 }

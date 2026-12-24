@@ -9,6 +9,7 @@ import { revision, uuid } from '../../packages/contracts/revision.mjs'
 import { engineRelease } from './engine-release.mjs'
 import { verifyPendingSource } from './source-check.mjs'
 import { canExport, createTransport } from './transport.mjs'
+import { startDelivery } from './diagnostics/delivery.mjs'
 import { prepareTranscript, whisperSettings } from './transcribe.mjs'
 import { createDiagnostics, diagnosticsConfig, elapsed } from './diagnostics/logger.mjs'
 import { heartbeatObserver } from './diagnostics/heartbeat.mjs'
@@ -121,11 +122,17 @@ function renderChild(config, args, signal, log, context) {
   })
 }
 
-async function transcribeSource(config, source, signal) {
+async function transcribeSource(config, source, signal, log) {
   if (!config.whisper) return
   const started = performance.now()
+  const context = { project_id: source.projectId, source_id: source.asset?.id, attempt_id: source.attemptId }
   console.info('Расшифровываем речь исходника, это может занять несколько минут.')
-  const result = await prepareTranscript(config, source, { signal })
+  let result
+  try { result = await prepareTranscript(config, source, { signal }) } catch (error) {
+    if (!signal.aborted) log.emit('WARN', 'source.speech.failed', { context, error, durationMs: elapsed(started) })
+    throw error
+  }
+  log.emit('INFO', 'source.speech.completed', { context, durationMs: elapsed(started) })
   console.info(result === 'exists' ? 'Расшифровка уже есть.' : 'Расшифровка готова за ' + Math.round(elapsed(started) / 1000) + ' с.')
 }
 
@@ -279,10 +286,11 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
 
 export async function runWorker({
   env = process.env, log = createDiagnostics(diagnosticsConfig(env)),
-  shutdown = new AbortController().signal, fetcher = fetch, wait = delay, driveId
+  shutdown = new AbortController().signal, fetcher = fetch, wait = delay, driveId, deliver = false
 } = {}) {
   const started = performance.now()
   let failed = false
+  let delivery
   log.emit('INFO', 'worker.started')
   try {
     let config
@@ -292,6 +300,7 @@ export async function runWorker({
       }
       config = configuration(env)
       log.setEngineRelease(config.engine)
+      if (deliver) delivery = startDelivery({ log, origin: config.origin, token: config.token, fetcher })
       execFileSync('git', ['diff', '--quiet', 'HEAD', '--', 'editor', 'tools', 'studio'], { cwd: config.root })
       log.emit('DEBUG', 'worker.configuration.checked', {
         durationMs: elapsed(started), attributes: { result: 'valid', drive_configured: Boolean(env.STUDIO_DRIVE_FOLDER_ID), root_configured: Boolean(env.STUDIO_MEDIA_ROOT) }
@@ -335,7 +344,7 @@ export async function runWorker({
         })
         if (job) await renderJob(config, transport, job, log, shutdown, wait)
         else if (sourceCheck) await verifyPendingSource(config.media, transport.request, sourceCheck, {
-          log, shutdown, wait, onReady: (source, signal) => transcribeSource(config, source, signal)
+          log, shutdown, wait, onReady: (source, signal) => transcribeSource(config, { ...source, attemptId: sourceCheck.attemptId }, signal, log)
         })
         else {
           log.emit('TRACE', 'job.claim.empty')
@@ -357,6 +366,7 @@ export async function runWorker({
     const attributes = { reason: failed ? 'fatal' : shutdown.reason?.kind ?? 'normal', signal: shutdown.reason?.signal }
     if (!shutdown.reason?.reported) log.emit('INFO', 'worker.shutdown.started', { attributes })
     log.emit('INFO', 'worker.shutdown.completed', { durationMs: elapsed(started), attributes })
+    await delivery?.close()
     await log.close()
   }
 }
@@ -381,7 +391,7 @@ async function main() {
   process.on('uncaughtException', fatal)
   process.on('unhandledRejection', fatal)
   try {
-    await runWorker({ log, shutdown: controller.signal })
+    await runWorker({ log, shutdown: controller.signal, deliver: true })
   } catch {
     process.exitCode = 1
     console.error('Worker stopped after an error. See the local diagnostics log.')

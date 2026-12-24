@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { roleOf, roles } from '../packages/ui/sounds.mjs'
-import { builderSummary, commentMarkers, contrast, filterProjects, freshArtifacts, taskTitle, hotkey, latestCheck, nextStep, originalSources, palette, plural, projectSteps, queueHint, sourceSummary, speechNamesOf, projectStatus, projectSummary,
+import { commentMarkers, contrast, filterProjects, freshArtifacts, taskTitle, hotkey, latestCheck, nextStep, originalSources, palette, plural, projectSteps, queueHint, sourceSummary, speechNamesOf, projectStatus, projectSummary,
   stages, timecode, timelineLanes, versionDetails, versionStatus } from '../packages/ui/model.mjs'
 
 test('palette text pairs meet 4.5:1', () => {
@@ -31,9 +31,6 @@ test('the studio tells builders apart', () => {
   const windows = { id: 'w', name: 'Windows автора', engineReleaseId, canExport: false }
   const source = { status: 'ready', checks: [{ workerId: 'm', status: 'ready' }, { workerId: 'w', status: 'waiting' }] }
   const hint = (online, profile = 'preview', own = source) => queueHint({ profile, engineReleaseId, source: own, online })
-  assert.equal(builderSummary([]), 'Сборщики не в сети')
-  assert.equal(builderSummary([windows]), 'Windows автора в сети')
-  assert.equal(builderSummary([mac, windows]), 'В сети: Mac редактора, Windows автора')
   assert.equal(sourceSummary(source, [mac, windows]), 'Mac редактора: исходник готов · Windows автора: ждёт файл из Google Drive')
   assert.equal(sourceSummary({ status: 'ready', checks: [] }, [windows]), 'Windows автора: ещё не проверял исходник')
   assert.equal(sourceSummary({ status: 'checking' }, [mac]), 'Mac редактора: проверяет исходник и расшифровывает речь') // прежний сервер

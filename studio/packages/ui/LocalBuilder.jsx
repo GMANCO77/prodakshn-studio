@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { localBuilderView } from './model.mjs'
 
+// Сборщик остановили здесь кнопкой: о таком выключении студия не предупреждает.
+const stoppedKey = 'prodakshn-studio-builder-stopped'
+export function stoppedHere(since) {
+  try { return Number(localStorage.getItem(stoppedKey)) > Date.parse(since) - 60 * 60 * 1000 } catch { return false }
+}
+const markStopped = value => { try { value ? localStorage.setItem(stoppedKey, String(Date.now())) : localStorage.removeItem(stoppedKey) } catch {} }
+
 // «Сборщик на этом компьютере»: only the program has it (bridge.builderStatus), the site does not.
 export function LocalBuilder({ bridge, expected }) {
   const [status, setStatus] = useState(null)
@@ -40,6 +47,7 @@ export function LocalBuilder({ bridge, expected }) {
     setPressed(true)
     try {
       if (await bridge.startBuilder() === false) setPressed(false)
+      else markStopped(false)
     } catch (failure) {
       setPressed(false)
       failed(failure)
@@ -48,7 +56,7 @@ export function LocalBuilder({ bridge, expected }) {
   }
   async function stop() {
     setError('')
-    await bridge.stopBuilder().catch(failed)
+    await bridge.stopBuilder().then(() => markStopped(true), failed)
     await check()
   }
   return <section className="local-builder" aria-label="Сборщик на этом компьютере">

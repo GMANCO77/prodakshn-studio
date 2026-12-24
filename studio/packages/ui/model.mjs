@@ -91,11 +91,6 @@ export function queueHint({ profile, engineReleaseId, source, online }) {
   return 'Задание в очереди.'
 }
 
-export function builderSummary(online) {
-  if (!online.length) return 'Сборщики не в сети'
-  return online.length === 1 ? online[0].name + ' в сети' : 'В сети: ' + online.map(worker => worker.name).join(', ')
-}
-
 // The button of the builder on this computer. `release` is the version in its folder, `expected` is what the studio waits for.
 export function localBuilderView({ found, running, updating, stopping = false, release, pressed, expected, background = false }) {
   const outdated = Boolean(release && expected && release !== expected)

@@ -16,7 +16,8 @@ const eventNames = new Set((
   'artifact.report.completed artifact.report.failed workspace.created workspace.cleanup.started workspace.cleanup.completed workspace.cleanup.failed ' +
   'api.request.completed api.request.failed source.check.started source.check.observed source.check.resolved source.check.stage ' +
   'source.check.completed source.check.failed source.check.aborted source.check.lease_lost source.read.started source.read.progress ' +
-  'source.read.completed source.read.failed source.hash.compared source.report.started source.report.completed source.report.failed'
+  'source.read.completed source.read.failed source.hash.compared source.report.started source.report.completed source.report.failed ' +
+  'source.speech.completed source.speech.failed'
 ).trim().split(/\s+/))
 for (const event of Object.keys(renderEventLevels)) eventNames.add(event)
 
@@ -75,12 +76,24 @@ class Diagnostics {
     this.writeDropped = 0
     this.retryAt = 0
     this.accepting = true
+    this.early = []
     this.scheduleMaintenance()
     this.maintenanceTimer = setInterval(() => this.scheduleMaintenance(), 60 * 60 * 1000).unref()
   }
 
   enabled(level) {
     return this.accepting && Object.hasOwn(levels, level) && levels[level] >= this.minimum
+  }
+
+  // Каждая принятая запись уходит и слушателю; то, что было до него, он получает сразу.
+  listen(listener) {
+    this.listener = listener
+    for (const entry of this.early.splice(0)) this.tell(entry)
+  }
+
+  tell(entry) {
+    if (!this.listener) { if (this.early.length < 50) this.early.push(entry); return }
+    try { this.listener(entry) } catch {}
   }
 
   setEngineRelease(release) {
@@ -119,7 +132,9 @@ class Diagnostics {
         if (lower === -1) return
         this.queue.splice(lower, 1)
       }
-      this.queue.push(this.record(level, event, details))
+      const entry = this.record(level, event, details)
+      this.queue.push(entry)
+      this.tell(entry)
       this.pump()
     } catch {
       this.queueDropped++
