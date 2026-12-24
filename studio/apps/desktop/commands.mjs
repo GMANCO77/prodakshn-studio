@@ -554,7 +554,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     if (result.torn.length && !await readObject(join(draftDir, '.studio'), tornFile, true).catch(() => null)) {
       await writeObject(join(draftDir, '.studio'), tornFile, { asked: result.torn.length })
       throw new CommandError('Проверь, не обрывается ли мысль:\n' + result.torn.map(line => '- ' + line).join('\n') +
-        '\nОбрывается — возьми продолжение в keep или закончи раньше: {"phrase":…,"from":"…","to":"…"}. Нет — просто повтори montage.')
+        '\nПрочитай получившийся текст подряд, как зритель. Обрывается — возьми соседнюю фразу в keep, выбери слова через {"phrase":…,"from":"…","to":"…"} или убери фразу. Звучит цельно — просто повтори montage.')
     }
     await writeObject(draftDir, 'studio-revision.json', next)
     await writeObject(join(draftDir, '.studio'), montageFile, { laid: laid(next), scenes: scenesOf(plan, result) })

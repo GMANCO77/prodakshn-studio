@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, safeStorage, shell } from 'electron'
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { copyFile, mkdir, readFile, realpath, rm, stat } from 'node:fs/promises'
@@ -195,7 +195,11 @@ async function startClaude(directory) {
       throw new Error('Claude Code не найден. Установи его и перезапусти студию.')
     })
     const args = ['/d', '/c', 'start', 'Продакшн Студио', 'powershell.exe', '-NoExit', '-Command', 'claude']
-    await run('cmd.exe', args, { cwd: directory, windowsHide: true })
+    // stdio: ignore — иначе программа ждёт, пока человек закроет окно Claude Code, и все её кнопки не нажимаются.
+    await new Promise((resolve, reject) => {
+      spawn('cmd.exe', args, { cwd: directory, windowsHide: true, stdio: 'ignore' }).once('error', reject)
+        .once('exit', code => code ? reject(new Error('Окно Claude Code не открылось. Повтори.')) : resolve())
+    })
     return
   }
   await run(...macClaudeProbe).catch(() => {

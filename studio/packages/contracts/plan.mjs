@@ -246,15 +246,22 @@ export function layoutPlan(plan, { phrases, sourceSeconds = Infinity, vertical =
     }
     return { ...scene.insert, anchor: 'timeline', startMs, endMs, assetId: null }
   })
-  // Расшифровка делит речь по паузам, и фраза может кончаться на «хорошая», а «набережная» — уже следующая. Куски from–to выбраны нарочно.
+  // Расшифровка делит речь по паузам, и фраза может кончаться на «хорошая», а «набережная» — уже следующая. С начала так же:
+  // «магазинов, супермаркетов» без выброшенного «там много…» звучит как «их нет». Конец, выбранный через to, — нарочно.
+  const ended = ({ text }) => /[.!?]$/.test(text) && !text.endsWith('...')
+  const quote = words => words.map(word => word.text).join(' ')
   const torn = plan.keep.flatMap((item, index) => {
-    if (!Number.isInteger(item)) return []
-    const at = phrases.findIndex(({ number }) => number === item)
-    const [phrase, next] = [phrases[at], phrases[at + 1]]
-    const after = plan.keep[index + 1]
-    if (!next || /[.!?…]$/.test(phrase.text) || next.start - phrase.end > 2.5 || (after?.phrase ?? after) === next.number) return []
-    return ['фраза ' + item + ' кончается на «…' + phrase.words.slice(-3).map(word => word.text).join(' ') + '», а её продолжение, фраза ' + next.number +
-      ' («' + next.words.slice(0, 4).map(word => word.text).join(' ') + '…»), в ролик не взято']
+    const at = phrases.findIndex(({ number }) => number === (item?.phrase ?? item))
+    const [before, phrase, next] = [phrases[at - 1], phrases[at], phrases[at + 1]]
+    const [kept, after] = [plan.keep[index - 1], plan.keep[index + 1]].map(near => near?.phrase ?? near)
+    const lines = []
+    if (before && !ended(before) && phrase.start - before.end <= 2.5 && kept !== before.number && kept !== phrase.number) {
+      lines.push('фраза ' + phrase.number + ' («' + quote(phrase.words.slice(0, 3)) + '…») продолжает фразу ' + before.number + ' («…' + quote(before.words.slice(-4)) + '»), а её в ролике нет')
+    }
+    if (next && item?.to === undefined && !ended(phrase) && next.start - phrase.end <= 2.5 && after !== next.number && after !== phrase.number) {
+      lines.push('фраза ' + phrase.number + ' кончается на «…' + quote(phrase.words.slice(-3)) + '», а её продолжение, фраза ' + next.number + ' («' + quote(next.words.slice(0, 4)) + '…»), в ролик не взято')
+    }
+    return lines
   })
   const spoken = pieces.map(piece => ({ phrase: piece.phrase.number, startMs: Math.max(0, timeOf(piece, all[piece.from].start)),
     text: all.slice(piece.from, piece.to + 1).map(word => word.text).join(' ') }))
