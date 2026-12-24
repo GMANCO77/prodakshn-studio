@@ -104,7 +104,7 @@ function renderChild(config, args, signal, log, context) {
         return
       }
       const error = spawnError ?? Object.assign(
-        new Error(mediaError ?? ('Движок завершился с ошибкой ' + (code ?? exitSignal) + '. Журнал сборщика содержит подробности.')),
+        new Error(mediaError ?? 'Сборка оборвалась. Нажми «Повторить сборку», а если не поможет, открой «Диагностику».'),
         { code: signal.aborted ? 'RENDER_CANCELLED' : exitSignal ? 'RENDER_PROCESS_SIGNAL' : 'RENDER_EXIT' }
       )
       if (validationError && !signal.aborted) {

@@ -65,7 +65,7 @@ function designAdvice(card) {
   return lines
 }
 
-export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBuild, ffmpeg = 'ffmpeg', download = fetch, wait = delay }) {
+export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBuild, ffmpeg = 'ffmpeg', download = fetch, wait = delay, now = Date.now }) {
   async function currentDraft() {
     try {
       const snapshot = await draftWithTranscript(draftDir, mediaRoot)
@@ -235,15 +235,17 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
   }
 
   // Превью собирается минуту-две. Команда ждёт сама: паузы в терминале Claude Code запрещает.
+  // Ждём по часам, а не по числу попыток: cli.cjs держит соединение две минуты, потом отвечает «Студия не ответила».
   async function latestPreview() {
-    for (let attempt = 0; ; attempt++) {
+    const started = now()
+    for (;;) {
       const [latest] = projectVersions(await call('state'))
       if (!latest) throw new CommandError('Версий пока нет: сначала выполни build.')
       if (latest.preview) return latest
       if (latest.job?.state === 'failed') {
         throw new CommandError(latest.title + ' не собралась: ' + (latest.job.error ?? 'причина в «Диагностике»'))
       }
-      if (attempt >= 18) throw new CommandError(latest.title + ' ещё собирается. Повтори команду.')
+      if (now() - started >= 90_000) throw new CommandError(latest.title + ' ещё собирается. Повтори команду.')
       await wait(5000)
     }
   }
@@ -457,6 +459,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
   const planFile = 'studio-plan.json'
   const montageFile = 'montage.json'
   const askedFile = 'montage-asked.json'
+  const tornFile = 'montage-torn.json'
   const passed = ['format', 'crop', 'camera'] // уходят в карту как есть
   const planFields = ['keep', 'show', 'style', 'look', 'music', 'replacements', 'pace', ...passed]
   // Что montage поставил в карту. Если человек потом поправил её руками, молча затирать нельзя.
@@ -547,6 +550,12 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       await writeObject(join(draftDir, '.studio'), askedFile, { asked: poor.length })
       throw new CommandError('Рисунок пока слабый, поправь его в плане и повтори montage:\n' + poor.map(line => '- ' + line).join('\n'))
     }
+    // Так же один раз — об оборванной мысли: на слух это заметнее любой графики.
+    if (result.torn.length && !await readObject(join(draftDir, '.studio'), tornFile, true).catch(() => null)) {
+      await writeObject(join(draftDir, '.studio'), tornFile, { asked: result.torn.length })
+      throw new CommandError('Проверь, не обрывается ли мысль:\n' + result.torn.map(line => '- ' + line).join('\n') +
+        '\nОбрывается — возьми продолжение в keep или закончи раньше: {"phrase":…,"from":"…","to":"…"}. Нет — просто повтори montage.')
+    }
     await writeObject(draftDir, 'studio-revision.json', next)
     await writeObject(join(draftDir, '.studio'), montageFile, { laid: laid(next), scenes: scenesOf(plan, result) })
     const goal = (await readObject(draftDir, durationFile, true).catch(() => null))?.targetDurationMs
@@ -617,6 +626,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     // The POST is already committed. Never report it as failed because a local edit arrived meanwhile.
     await rememberBuild(draftDir, local, approved).catch(() => {})
     await writeObject(join(draftDir, '.studio'), 'builds.json', builds).catch(() => {})
+    await rm(join(draftDir, '.studio', tornFile), { force: true }).catch(() => {})
     await rm(join(draftDir, '.studio', askedFile), { force: true }).catch(() => {}) // в следующей версии о рисунке спросим снова
     await rememberReel(local.card, state.projects?.find(item => item.id === projectId)?.title ?? 'Ролик').catch(() => {})
     const fresh = await call('state').catch(() => null)

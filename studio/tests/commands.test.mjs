@@ -254,8 +254,12 @@ test('frames shows the source and the newest preview as one picture', async t =>
     assert.equal(picture.readUInt16BE(0), 0xffd8)
     await assert.rejects(s.run('frames', ['source', '5', '9']), /Видео короче/)
     await assert.rejects(s.run('frames'), /Укажи, что смотреть/)
-    const waiting = createCommands({ draftDir: s.draftDir, mediaRoot: s.mediaRoot, projectId, api: async () => state, wait: async () => {} })
+    // Каждый ответ сервера идёт ещё три секунды: ответить надо раньше, чем через две минуты cli.cjs закроет соединение.
+    let clock = 0
+    const waiting = createCommands({ draftDir: s.draftDir, mediaRoot: s.mediaRoot, projectId, now: () => clock,
+      api: async () => { clock += 3000; return state }, wait: async ms => { clock += ms } })
     await assert.rejects(waiting('frames', ['preview']), /ещё собирается/)
+    assert.ok(clock > 60_000 && clock < 110_000, 'ждали ' + clock)
     state.jobs = [{ revision_id: revisionId, profile: 'preview', state: 'failed', error: 'нет файла' }]
     await assert.rejects(waiting('frames', ['preview']), /Версия 1 не собралась: нет файла/)
     state.artifacts = [{ id: artifactId, revision_id: revisionId, profile: 'preview', duration_ms: 2000 }]

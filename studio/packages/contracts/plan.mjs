@@ -246,9 +246,19 @@ export function layoutPlan(plan, { phrases, sourceSeconds = Infinity, vertical =
     }
     return { ...scene.insert, anchor: 'timeline', startMs, endMs, assetId: null }
   })
+  // Расшифровка делит речь по паузам, и фраза может кончаться на «хорошая», а «набережная» — уже следующая. Куски from–to выбраны нарочно.
+  const torn = plan.keep.flatMap((item, index) => {
+    if (!Number.isInteger(item)) return []
+    const at = phrases.findIndex(({ number }) => number === item)
+    const [phrase, next] = [phrases[at], phrases[at + 1]]
+    const after = plan.keep[index + 1]
+    if (!next || /[.!?…]$/.test(phrase.text) || next.start - phrase.end > 2.5 || (after?.phrase ?? after) === next.number) return []
+    return ['фраза ' + item + ' кончается на «…' + phrase.words.slice(-3).map(word => word.text).join(' ') + '», а её продолжение, фраза ' + next.number +
+      ' («' + next.words.slice(0, 4).map(word => word.text).join(' ') + '…»), в ролик не взято']
+  })
   const spoken = pieces.map(piece => ({ phrase: piece.phrase.number, startMs: Math.max(0, timeOf(piece, all[piece.from].start)),
     text: all.slice(piece.from, piece.to + 1).map(word => word.text).join(' ') }))
-  return { segments, inserts, audioCues: cues.sort((a, b) => a.startMs - b.startMs), spoken, notes, totalMs }
+  return { segments, inserts, audioCues: cues.sort((a, b) => a.startMs - b.startMs), spoken, notes, torn, totalMs }
 }
 
 const types = { text: 'текст', lines: 'список строк', number: 'число', series: 'список чисел', choice: 'выбор' }

@@ -241,3 +241,14 @@ test('a built reel becomes the pattern for the next one of the same client', asy
     assert.equal(card.inserts[0].sketch.name, 'Чашка')
   } finally { await s.done(); await next.done() }
 })
+
+test('a thought cut off in the middle is named, a chosen part or a kept continuation is not', () => {
+  const said = phrasesOf([['хороший', 0], ['пляж', 0.5], ['хорошая', 1], ['набережная', 2.6], ['зона', 3], ['и', 4.6], ['сейчас.', 5], ['Строят.', 5.6]]
+    .map(([word, start]) => ({ word, start, end: start + 0.4 })))
+  assert.deepEqual(said.map(({ text }) => text), ['хороший пляж хорошая', 'набережная зона', 'и сейчас.', 'Строят.'])
+  const torn = keep => layoutPlan({ keep }, { phrases: said, sourceSeconds: 7 }).torn
+  assert.match(torn([1, 3]).join(), /фраза 1 кончается на «…хороший пляж хорошая».*фраза 2/)
+  assert.deepEqual(torn([1, 2, 3]), [])
+  assert.deepEqual(torn([3, 1, { phrase: 2, from: 'набережная', to: 'зона' }, 4]).length, 0)
+  assert.deepEqual(torn([{ phrase: 1, from: 'хороший', to: 'пляж' }, 4]), [])
+})
