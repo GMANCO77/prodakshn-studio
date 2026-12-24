@@ -192,7 +192,11 @@ function sceneOf(item, vertical, look, fast, turn) {
   // Рост рисуется от старого числа к новому, поэтому входит раньше слова.
   // В быстром монтаже графика не висит дольше, чем нужно прочитать.
   if (fast) usualMs = Math.min(usualMs, 2000)
-  if (insert.sketch?.seconds) usualMs = minMs = Math.max(minMs, insert.sketch.seconds * 1000)
+  // Сколько держать, решил автор рисунка; в тесноте — чуть меньше, но не меньше, чем нужно на чтение.
+  if (insert.sketch?.seconds) {
+    usualMs = Math.max(minMs, insert.sketch.seconds * 1000)
+    minMs = Math.max(minMs, insert.sketch.seconds * 750)
+  }
   return { kind, minMs, usualMs: Math.max(usualMs, minMs), leadMs: insert.parameters?.from !== undefined ? 800 : 250, last: insert.presetId === 'g-end', insert }
 }
 
@@ -262,14 +266,20 @@ export function layoutPlan(plan, { phrases, sourceSeconds = Infinity, vertical =
     scenes = scenes.filter((_, index) => index !== late)
     starts = spread(scenes, totalMs)
   }
-  if (starts[0] < 0) {
-    const needs = scenes.reduce((sum, { minMs }) => sum + minMs, 0)
-    fail(['графика не помещается: чтобы её прочитать, нужно ' + seconds(needs) + ' с, а в ролике ' + seconds(totalMs) + ' с. Убери одну: ' +
-      scenes.map(({ insert, phrase, minMs }) => insert.presetId + ' на фразе ' + phrase + ' (' + seconds(minMs) + ' с)').join(', ') + '.'])
+  // Экран стоит на своей паузе и не двигается. Не хватило места — называем именно тот кусок речи, где тесно.
+  if (starts[0] < 0 || scenes.some((scene, index) => scene.fixed ? starts[index] !== scene.wantMs : scenes[index - 1]?.fixed && starts[index] < starts[index - 1] + scenes[index - 1].minMs)) {
+    const named = scene => (scene.insert.sketch?.name ? 'рисунок «' + scene.insert.sketch.name + '»' : scene.insert.presetId) + ' на фразе ' + scene.phrase + ' (' + seconds(scene.minMs) + ' с)'
+    const fixed = scenes.filter(scene => scene.fixed)
+    const edges = [0, ...fixed.flatMap(({ wantMs, minMs }) => [wantMs, wantMs + minMs]), totalMs]
+    const tight = edges.flatMap((from, index) => {
+      if (index % 2) return []
+      const list = scenes.filter(scene => !scene.fixed && scene.wantMs >= from - 700 && scene.wantMs < edges[index + 1])
+      const needs = list.reduce((sum, { minMs }) => sum + minMs, 0)
+      return needs > edges[index + 1] - from ? [(fixed.length ? 'между экранами, ' + seconds(from) + '–' + seconds(edges[index + 1]) + ' с: графике' : 'графика не помещается:') + ' нужно ' + seconds(needs) +
+        ' с, а речи там ' + seconds(edges[index + 1] - from) + ' с. Убери одну: ' + list.map(named).join(' или ')] : []
+    })
+    fail(tight.length ? tight : ['рядом с экраном тесно, убери одну вставку на соседней фразе: ' + scenes.filter(scene => !scene.fixed).map(named).join(' или ')])
   }
-  // Экран стоит на своей паузе и не двигается: соседней графике рядом с ним не хватило места.
-  const crowded = scenes.findIndex((scene, index) => scene.fixed ? starts[index] !== scene.wantMs : scene.fixed === undefined && index > 0 && scenes[index - 1].fixed && starts[index] < starts[index - 1] + scenes[index - 1].minMs)
-  if (crowded >= 0) fail(['рядом с экраном тесно: убери графику на соседней фразе (' + scenes.filter(scene => !scene.fixed).map(({ insert, phrase }) => insert.presetId + ' на фразе ' + phrase).join(', ') + ').'])
   const inserts = scenes.map((scene, index) => {
     const startMs = starts[index]
     const next = index + 1 < scenes.length ? starts[index + 1] : totalMs

@@ -442,7 +442,10 @@ bind('style-return', async ticket => returnToShelf(await mediaFolder(), String(t
 // Экран «Клиенты»: правила и файлы из общей папки. Файл в окно отдаём сам, картинку — уменьшенной.
 bind('clients', () => readClients(settings.media))
 bind('client-create', async name => createClient(await mediaFolder(), name), 'client_create')
-bind('client-rules', async (name, change) => saveRules(await mediaFolder(), name, { before: String(change?.before ?? ''), text: String(change?.text ?? '') }), 'client_rules')
+bind('client-rules', async (name, change) => {
+  await saveRules(await mediaFolder(), name, { before: String(change?.before ?? ''), text: String(change?.text ?? '') })
+  return true
+}, 'client_rules')
 bind('client-add', async (name, group) => {
   const media = await mediaFolder()
   const { filePaths } = await dialog.showOpenDialog(window, { title: 'Добавить файлы клиенту', properties: ['openFile', 'multiSelections'],
@@ -454,13 +457,17 @@ bind('client-file', async (path, size) => {
   const file = await clientFile(settings.media, path)
   const kind = fileKind(file)
   if (!['image', 'font', 'sound'].includes(kind)) throw new Error('Такой файл открой в папке клиента.')
-  if ((await stat(file)).size > 40 * 1024 ** 2) throw new Error('Файл слишком большой для показа.')
+  const { size: weight } = await stat(file)
   if (kind === 'image') {
+    const limit = Math.min(1200, Math.max(80, Number(size) || 320))
+    // Огромный снимок уменьшает система: сами мы на секунды подвесили бы окно.
+    const quick = weight > 8 * 1024 ** 2 ? await nativeImage.createThumbnailFromPath(file, { width: limit, height: limit }).catch(() => null) : null
+    if (quick && !quick.isEmpty()) return quick.toDataURL()
     const picture = nativeImage.createFromPath(file)
     const wide = picture.isEmpty() ? null : picture.getSize()
-    const limit = Math.min(1200, Math.max(80, Number(size) || 320))
     if (wide) return (Math.max(wide.width, wide.height) > limit ? picture.resize(wide.width >= wide.height ? { width: limit } : { height: limit }) : picture).toDataURL()
   }
+  if (weight > 40 * 1024 ** 2) throw new Error('Файл слишком большой для показа.')
   const types = { ttf: 'font/ttf', otf: 'font/otf', woff2: 'font/woff2', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', webp: 'image/webp' }
   return 'data:' + (types[extname(file).slice(1).toLowerCase()] ?? 'application/octet-stream') + ';base64,' + (await readFile(file)).toString('base64')
 })

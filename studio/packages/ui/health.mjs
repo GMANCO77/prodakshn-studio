@@ -20,6 +20,8 @@ const failures = {
   'source_use.failed': ['Видео не подключилось к ролику', 'Проверь, что Google Диск включён и файл лежит в общей папке.', 'source_use'],
   'claude.failed': ['Нейросеть не запустилась', 'Попробуй ещё раз. Не выйдет — проверь, что Claude Code открывается сам.', 'claude'],
   'style_save.failed': ['Стиль не сохранился', 'Проверь, что Google Диск включён, и сохрани ещё раз.', 'style_save'],
+  'client_files.failed': ['Файлы клиента не добавились', 'Проверь, что Google Диск включён и на нём есть место, и добавь ещё раз.', 'client_files'],
+  'client_rules.failed': ['Правила клиента не сохранились', 'Проверь, что Google Диск включён, и сохрани ещё раз.', 'client_rules'],
   'builder_start.failed': ['Сборщик не запустился', 'Нажми «Запустить сборщик» ещё раз и посмотри, что написано в его окне.', 'builder_start'],
   'worker.unhandled_error': ['Сборщик остановился из-за ошибки', 'Запусти его ещё раз. Повторится — пришли журнал.', 'worker'],
   'worker.configuration.checked': ['Сборщик не прошёл проверку при запуске', 'Обнови сборщик. Не поможет — пришли журнал.', 'worker'],
@@ -28,10 +30,11 @@ const failures = {
 }
 const closing = { 'job.completed': 'build', 'source.speech.completed': 'speech', 'source.check.completed': 'check', 'worker.ready': 'worker',
   'source_import.finished': 'source_import', 'source_use.finished': 'source_use', 'claude.finished': 'claude', 'style_save.finished': 'style_save',
+  'client_files.finished': 'client_files', 'client_rules.finished': 'client_rules',
   'builder_start.finished': 'builder_start', 'command_channel.ready': 'app' }
 const calm = {
   'worker.started': 'Сборщик включился', 'worker.shutdown.completed': 'Сборщик выключился', 'job.completed': 'Ролик собран',
-  'source.speech.completed': 'Речь расшифрована', 'source_import.finished': 'Видео добавлено', 'style_save.finished': 'Стиль сохранён'
+  'source.speech.completed': 'Речь расшифрована', 'source_import.finished': 'Видео добавлено', 'style_save.finished': 'Стиль сохранён', 'client_files.finished': 'Файлы клиента добавлены'
 }
 const reasons = { NOT_FOUND: 'файл не найден', FORBIDDEN: 'нет доступа к файлу или папке', CONFLICT: 'файл занят другой программой', STORAGE: 'мало места или диск не отвечает',
   TIMEOUT: 'не дождались ответа', NETWORK: 'не было связи', MEDIA_UNAVAILABLE: 'нет исходника', ENOENT: 'файл не найден', EACCES: 'нет доступа к файлу или папке',

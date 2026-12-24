@@ -114,6 +114,10 @@ test('a silent screen stands between phrases, the speech around it is not cut or
   assert.deepEqual([first.startMs, first.endMs], [0, 3000])
   assert.deepEqual([last.startMs, last.endMs], [totalMs - 5000, totalMs])
   for (let index = 1; index < inserts.length; index++) assert.ok(inserts[index].startMs >= inserts[index - 1].endMs)
+  // Тесно — программа называет кусок между экранами и что из него убрать, а не весь ролик.
+  const slow = name => ({ ...card, name, seconds: 4 })
+  assert.throws(() => lay({ keep: [{ screen }, 1, { screen }, 2], show: [{ phrase: 1, drawing: slow('Раз') }, { phrase: 1, drawing: slow('Два') }] }),
+    error => /между экранами, 3,0–4,\d с: графике нужно 6,0 с, а речи там 1,\d с\. Убери одну: рисунок «Раз» на фразе 1 \(3,0 с\) или рисунок «Два»/.test(error.message))
   assert.throws(() => lay({ keep: [{ screen }] }), /хотя бы одна фраза/)
   assert.throws(() => lay({ keep: [1, { screen: card }] }), /сплошной фон/)
   assert.throws(() => lay({ keep: [1, { screen, seconds: 40 }] }), /от 1 до 10/)
@@ -192,4 +196,16 @@ test('files of other clients are not offered, the client’s own are found by th
   await put({ ...base, look })
   assert.match(await run('files', ['клиент/Картинки']), /чашка\.png/)
   assert.match(await run('graphic', ['Вопрос']), /"screen":"Вопрос","texts":\["Где","кофе\?"\],"image"/)
+})
+
+test('a style file that is being read at this moment is still saved', { skip: process.platform !== 'win32' }, async t => {
+  const root = await filled(t)
+  await saveToShelf(root, { name: 'Зерно', look, notes: [], graphics: [] })
+  const file = join(root, 'Библиотека Studio', 'Стили', 'Зерно.json')
+  const { spawn } = await import('node:child_process')
+  // PowerShell держит файл открытым без права удаления — так же, как это делают Диск и антивирус.
+  const reader = spawn('powershell.exe', ['-NoProfile', '-Command', "$f=[IO.File]::Open($env:HELD,'Open','Read','Read'); 'held'; Start-Sleep -Milliseconds 300; $f.Close()"], { env: { ...process.env, HELD: file } })
+  await new Promise(resolve => reader.stdout.once('data', resolve))
+  await saveToShelf(root, { name: 'Зерно', look, notes: ['цены крупно'], graphics: [] })
+  assert.deepEqual((await readShelf(root))[0].notes, ['цены крупно'])
 })

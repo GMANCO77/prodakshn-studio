@@ -6,7 +6,7 @@ const desktop = new Set([
   'app.started', 'app.start_failed', 'request.rejected', 'request.completed', 'request.failed', 'command_channel.ready',
   'command_channel.failed', 'source_import.finished', 'source_import.failed', 'source_use.finished',
   'source_use.failed', 'claude.finished', 'claude.failed',
-  ...['style_save', 'style_remove', 'style_return', 'builder_start', 'builder_stop',
+  ...['style_save', 'style_remove', 'style_return', 'client_create', 'client_rules', 'client_files', 'builder_start', 'builder_stop',
     ...['video', 'open', 'package', 'import', 'terminal', 'terminal_answer', 'analysis', 'report'].map(name => 'workshop.' + name)
   ].flatMap(name => [name + '.finished', name + '.failed'])
 ])

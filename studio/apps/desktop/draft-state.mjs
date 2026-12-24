@@ -9,11 +9,20 @@ export function inside(root, item) {
   const path = relative(root, item)
   return path.length > 0 && !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep)
 }
+// Windows не даёт заменить файл, пока его читают: другая программа, Google Диск или антивирус. Обычно это доли секунды.
+async function replaceFile(from, to) {
+  for (let attempt = 1; ; attempt++) {
+    try { return await rename(from, to) } catch (error) {
+      if (attempt === 6 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error
+      await new Promise(resolve => setTimeout(resolve, 50 * attempt))
+    }
+  }
+}
 export async function writeAtomically(file, text) {
   const temporary = join(dirname(file), '.' + randomUUID() + '.tmp')
   try {
     await writeFile(temporary, text, { flag: 'wx', encoding: 'utf8' })
-    await rename(temporary, file)
+    await replaceFile(temporary, file)
   } finally {
     await rm(temporary, { force: true }).catch(() => {})
   }
