@@ -95,6 +95,8 @@ test('a template takes new words and a picture, and says what does not fit', () 
   assert.equal(fillSketch(card, { texts: ['Одна строка'] }).elements.length, 1)
   assert.throws(() => fillSketch(card, { texts: ['1', '2', '3'] }), /надписей 2, а в texts их 3/)
   assert.throws(() => fillSketch(card, { image: logo }), /нет картинки/)
+  // Логотип в концовке остаётся, даже если нейросеть прислала другую картинку.
+  assert.throws(() => fillSketch({ ...question, elements: [{ ...question.elements[1], asset: logo }] }, { image: photo }), /нет картинки, которую можно менять/)
   assert.deepEqual(clientImages(question), [photo])
   const assets = [{ id: 'x1', path: photo }]
   assert.deepEqual(withPaths(withIds(question, assets), assets), question)

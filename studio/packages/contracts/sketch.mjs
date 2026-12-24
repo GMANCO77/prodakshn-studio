@@ -198,6 +198,8 @@ export function sketchValue(value, asset = () => refuse('Рисунок: кар�
 // Заготовка клиента со своими словами: texts заменяют надписи по порядку (лишние надписи уходят), image — первую картинку.
 // Надпись без букв и цифр — украшение («???»), её не трогаем.
 export const wordy = item => item.kind === 'text' && /[\p{L}\p{N}]/u.test(item.text)
+// Логотип клиента в заготовке не меняется: нейросеть ставила на его место мем.
+export const swappable = item => item.kind === 'image' && !item.asset.includes('/Логотип/')
 export function fillSketch(sketch, { texts, image } = {}) {
   let elements = sketch.elements
   if (texts !== undefined) {
@@ -210,8 +212,8 @@ export function fillSketch(sketch, { texts, image } = {}) {
     })
   }
   if (image !== undefined) {
-    const at = elements.findIndex(item => item.kind === 'image')
-    if (at < 0) refuse('в рисунке «' + sketch.name + '» нет картинки, поле image здесь лишнее.')
+    const at = elements.findIndex(swappable)
+    if (at < 0) refuse('в рисунке «' + sketch.name + '» нет картинки, которую можно менять: убери поле image.')
     elements = elements.map((item, index) => index === at ? { ...item, asset: image } : item)
   }
   return { ...sketch, elements }
