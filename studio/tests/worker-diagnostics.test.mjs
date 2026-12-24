@@ -379,7 +379,7 @@ test('lease rejection kills the process group without sending fail, upload or co
     const action = new URL(url).pathname.split('/').at(-1)
     requests.push(action)
     if (action === 'heartbeat') {
-      assert.deepEqual(JSON.parse(options.body), { attemptId: job.attemptId, stage: 'rendering' })
+      assert.deepEqual(JSON.parse(options.body), { attemptId: job.attemptId, stage: 'rendering', percent: 1 })
       return Response.json({ error: 'Задание уже завершено или попытка истекла.' }, { status: 409 })
     }
     assert.equal(action, 'claim')
