@@ -38,7 +38,7 @@ const reasons = { NOT_FOUND: 'файл не найден', FORBIDDEN: 'нет д
   EPERM: 'нет доступа к файлу или папке', ETIMEDOUT: 'не дождались ответа' }
 
 const scope = event => event.component === 'worker' ? event.project_id ?? event.worker_name ?? 'worker' : event.device_id
-const isFailure = event => Object.hasOwn(failures, event.event) && (event.level === 'WARN' || event.level === 'ERROR')
+const isFailure = event => Object.hasOwn(failures, event.event) && (event.level === 'WARN' || event.level === 'ERROR') && event.error?.code !== 'INVALID_INPUT'
 
 // Одна запись журнала простыми словами; null — человеку она ничего не говорит, искать её в подробностях.
 export function explain(event) {

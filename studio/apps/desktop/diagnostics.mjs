@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, open, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { CommandError } from './draft-state.mjs'
 
 const source = new URL('../../packages/observability/events.mjs', import.meta.url)
 const bundled = new URL('./observability/events.mjs', import.meta.url)
@@ -88,7 +89,8 @@ export function createDesktopLogWriter(directory, sessionId, {
 // Причина словом из общего словаря: сам текст ошибки может содержать имена и пути, поэтому в журнал он не попадает.
 const systemCodes = { ENOENT: 'NOT_FOUND', EACCES: 'FORBIDDEN', EPERM: 'FORBIDDEN', EBUSY: 'CONFLICT', EEXIST: 'CONFLICT', ENOSPC: 'STORAGE',
   EIO: 'STORAGE', ETIMEDOUT: 'TIMEOUT', ENOTFOUND: 'NETWORK', ECONNRESET: 'NETWORK', ECONNREFUSED: 'NETWORK' }
-export const failureCode = error => systemCodes[error?.code] ?? systemCodes[error?.cause?.code] ?? (error?.traceId ? 'NETWORK' : 'INTERNAL')
+// INVALID_INPUT — программа отказала словами на экране (занятое имя, знак в названии): это не поломка.
+export const failureCode = error => (error instanceof CommandError || error?.status === 400 ? 'INVALID_INPUT' : undefined) ?? systemCodes[error?.code] ?? systemCodes[error?.cause?.code] ?? (error?.traceId ? 'NETWORK' : 'INTERNAL')
 
 export async function createDesktopDiagnostics(userData) {
   const directory = join(userData, 'diagnostics')

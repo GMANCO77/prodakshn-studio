@@ -182,9 +182,9 @@ async function chooseSource(projectId, engineReleaseId) {
   const { probeResult, ...asset } = await importSource(media, chosen.filePaths[0], projectId, progress => {
     if (!sender.isDestroyed()) sender.send('studio:source-progress', { projectId, ...progress })
   }, inspectVideo).catch(error => {
-    if (error.code === 'ENOSPC') throw new Error('В общей папке не хватает места для исходника.')
-    if (['EPERM', 'EACCES', 'EROFS'].includes(error.code)) throw new Error('Проверь доступ Studio на чтение и запись в общую папку медиа.')
-    if (error.code === 'ENOENT') throw new Error('Исходник или общая папка недоступны. Проверь Google Drive.')
+    if (error.code === 'ENOSPC') throw new Error('В общей папке не хватает места для исходника.', { cause: error })
+    if (['EPERM', 'EACCES', 'EROFS'].includes(error.code)) throw new Error('Проверь доступ Studio на чтение и запись в общую папку медиа.', { cause: error })
+    if (error.code === 'ENOENT') throw new Error('Исходник или общая папка недоступны. Проверь Google Drive.', { cause: error })
     throw error
   })
   return withDraftLock(directory, () => saveSourceDraft(directory, before, projectId, engineReleaseId, asset, probeResult))
@@ -225,9 +225,10 @@ function bind(name, method, operation) {
         attributes: { status: result === false || result == null ? 'cancelled' : 'ok' } })
       return result
     } catch (error) {
-      record('ERROR', operation + '.failed', { project_id: projectId,
+      const code = failureCode(error)
+      record(code === 'INVALID_INPUT' ? 'WARN' : 'ERROR', operation + '.failed', { project_id: projectId,
         duration_ms: Math.round(performance.now() - started),
-        error: { code: failureCode(error), operation: /^(?:claude|builder)/.test(operation) ? 'boot' : operation.startsWith('style') ? 'write' : 'import' } })
+        error: { code, operation: /^(?:claude|builder)/.test(operation) ? 'boot' : operation.startsWith('style') ? 'write' : 'import' } })
       throw error
     }
   })

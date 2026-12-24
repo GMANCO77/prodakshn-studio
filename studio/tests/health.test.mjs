@@ -5,6 +5,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
+import { CommandError } from '../apps/desktop/commands.mjs'
 import { failureCode } from '../apps/desktop/diagnostics.mjs'
 import { diagnosticBatch } from '../apps/web/server/diagnostic-batch.mjs'
 import { startDelivery } from '../apps/worker/diagnostics/delivery.mjs'
@@ -156,4 +157,7 @@ test('the alarm waits two minutes and names the last builder', () => {
 test('the reason of a failure is a word from the list', () => {
   assert.equal(failureCode(Object.assign(new Error('C:/x'), { code: 'EPERM' })), 'FORBIDDEN')
   assert.equal(failureCode(new Error('C:/x')), 'INTERNAL')
+  assert.equal(failureCode(new Error('Нет места.', { cause: { code: 'ENOSPC' } })), 'STORAGE')
+  assert.equal(failureCode(new CommandError('Имя занято.')), 'INVALID_INPUT')
+  assert.equal(explain(event({ component: 'desktop', event: 'style_save.failed', error: { code: 'INVALID_INPUT' } })), null, 'опечатка в названии — не поломка')
 })
