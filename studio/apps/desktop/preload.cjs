@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   },
   builderStatus: () => ipcRenderer.invoke('studio:builder-status'),
   startBuilder: () => ipcRenderer.invoke('studio:builder-start'),
+  stopBuilder: () => ipcRenderer.invoke('studio:builder-stop'),
   diagnosticSnapshot: () => ipcRenderer.invoke('studio:diagnostic-snapshot'),
   setServer: value => ipcRenderer.invoke('studio:set-server', value),
   request: (path, request) => ipcRenderer.invoke('studio:request', path, request),

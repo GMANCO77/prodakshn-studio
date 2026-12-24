@@ -28,7 +28,7 @@ const asked = home => readFile(restartRequest(home), 'utf8').then(() => true, ()
 
 test('a stopped builder starts by the same file as a double click', async t => {
   const { home, place, builder, seen, state } = await computer(t)
-  assert.deepEqual(await builder.status(), { supported: true, background: false, found: true, running: false, updating: false, release })
+  assert.deepEqual(await builder.status(), { supported: true, background: false, found: true, running: false, stopping: false, updating: false, release })
   await writeFile(restartRequest(home), 'old') // осталась от прошлого раза
   assert.equal(await builder.start(), true)
   assert.deepEqual(seen.opened, [join(place, 'tools', 'Сборщик Windows.cmd')])
@@ -44,6 +44,21 @@ test('a running builder is asked to update and is never started twice', async t 
   assert.deepEqual(seen.opened, [])
   assert.equal(await asked(home), true)
   assert.equal((await builder.status()).updating, true)
+})
+
+test('a running builder is asked to stop, and an old one says to update first', async t => {
+  const { home, builder, state } = await computer(t, { script: "restart-requested -eq 'stop'" })
+  await builder.stop() // выключенный трогать нечего
+  assert.equal(await asked(home), false)
+  state.running = true
+  await builder.stop()
+  assert.equal(await readFile(restartRequest(home), 'utf8'), 'stop')
+  const { stopping, updating } = await builder.status()
+  assert.deepEqual([stopping, updating], [true, false])
+  const old = await computer(t)
+  old.state.running = true
+  await assert.rejects(old.builder.stop(), /Сначала обнови сборщик/)
+  assert.equal(await asked(old.home), false)
 })
 
 test('a builder from before this change says what to do instead of waiting forever', async t => {
@@ -79,7 +94,7 @@ test('on Mac the button opens the update file, which waits for the running build
   const opened = []
   const builder = createLocalBuilder({ platform: 'darwin', home, held: async () => true, release: async () => release,
     open: async path => { opened.push(path); return '' } })
-  assert.deepEqual(await builder.status(), { supported: true, background: true, found: true, running: true, updating: false, release })
+  assert.deepEqual(await builder.status(), { supported: true, background: true, found: true, running: true, stopping: false, updating: false, release })
   assert.equal(await builder.start(), true)
   assert.deepEqual(opened, [file])
   assert.equal(await asked(home), false)
@@ -102,5 +117,6 @@ test('the button says what will happen', () => {
   assert.deepEqual(label({ running: true }), ['Обновить сборщик', false, false])
   assert.deepEqual(label({ running: true, expected: 'b'.repeat(40) }), ['Обновить сборщик', true, false])
   assert.deepEqual(label({ running: true, updating: true, pressed: true }), ['Обновляем сборщик…', false, true])
+  assert.deepEqual(label({ running: true, stopping: true }), ['Останавливаем сборщик…', false, true])
   assert.match(localBuilderView({ ...base, found: false }).text, /указать папку/)
 })

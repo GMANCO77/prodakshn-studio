@@ -97,14 +97,16 @@ export function builderSummary(online) {
 }
 
 // The button of the builder on this computer. `release` is the version in its folder, `expected` is what the studio waits for.
-export function localBuilderView({ found, running, updating, release, pressed, expected, background = false }) {
+export function localBuilderView({ found, running, updating, stopping = false, release, pressed, expected, background = false }) {
   const outdated = Boolean(release && expected && release !== expected)
+  if (stopping) return { button: 'Останавливаем сборщик…', waiting: true, main: false,
+    text: 'Он закончит текущую сборку и выключится.' }
   if (updating) return { button: 'Обновляем сборщик…', waiting: true, main: false,
     text: 'Он закончит текущую сборку, обновится и включится сам.' }
   if (running) return outdated ?
     { button: 'Обновить сборщик', waiting: false, main: true, text: 'Вышла новая версия. Без обновления сборщик не возьмёт задания.' } :
-    { button: 'Обновить сборщик', waiting: false, main: false, text: release && expected ? 'Работает, версия свежая.' : 'Работает на этом компьютере.' }
-  if (pressed) return { button: 'Запускаем сборщик…', waiting: true, main: false, text: background ? 'Смотри окно Терминала. Когда там будет «Готово», его можно закрыть.' : 'Подожди немного. Окно сборщика не закрывай.' }
+    { button: 'Обновить сборщик', waiting: false, main: false, text: release && expected ? 'Работает в фоне, версия свежая.' : 'Работает в фоне на этом компьютере.' }
+  if (pressed) return { button: 'Запускаем сборщик…', waiting: true, main: false, text: background ? 'Смотри окно Терминала. Когда там будет «Готово», его можно закрыть.' : 'Подожди немного. Окно запуска закроется само.' }
   return { button: 'Запустить сборщик', waiting: false, main: false,
     text: found ? 'На этом компьютере он выключен. При запуске обновится сам.' : 'Понадобится указать папку сборщика.' }
 }

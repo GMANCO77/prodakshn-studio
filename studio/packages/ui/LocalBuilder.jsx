@@ -15,7 +15,7 @@ export function LocalBuilder({ bridge, expected }) {
   }
   // Asking the system starts a small program, so it happens on opening and on return to the window, not all the time;
   // while a start or an update is under way, every three seconds.
-  const waiting = pressed || Boolean(status?.updating)
+  const waiting = pressed || Boolean(status?.updating || status?.stopping)
   useEffect(() => {
     alive.current = true
     check()
@@ -34,6 +34,7 @@ export function LocalBuilder({ bridge, expected }) {
 
   if (!status?.supported) return null
   const view = localBuilderView({ ...status, pressed, expected })
+  const failed = failure => setError(failure.message.replace(/^Error invoking remote method '[^']*': Error: /, ''))
   async function press() {
     setError('')
     setPressed(true)
@@ -41,13 +42,19 @@ export function LocalBuilder({ bridge, expected }) {
       if (await bridge.startBuilder() === false) setPressed(false)
     } catch (failure) {
       setPressed(false)
-      setError(failure.message.replace(/^Error invoking remote method '[^']*': Error: /, ''))
+      failed(failure)
     }
+    await check()
+  }
+  async function stop() {
+    setError('')
+    await bridge.stopBuilder().catch(failed)
     await check()
   }
   return <section className="local-builder" aria-label="Сборщик на этом компьютере">
     <button type="button" className={view.main ? 'primary-button' : 'outline-button'} disabled={view.waiting} onClick={press}>{view.button}</button>
     <p role="status">{view.text}</p>
+    {status.running && !status.background && !view.waiting && <button type="button" className="quiet" onClick={stop}>Остановить</button>}
     {error && <p className="error" role="alert">{error}</p>}
   </section>
 }

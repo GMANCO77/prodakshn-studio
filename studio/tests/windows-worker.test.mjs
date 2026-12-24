@@ -12,8 +12,8 @@ import { fileURLToPath } from 'node:url'
 const source = fileURLToPath(new URL('../../tools/windows-worker.ps1', import.meta.url))
 const options = { skip: process.platform !== 'win32' && 'только Windows', timeout: 60_000 }
 
-async function builder(t, port) {
-  const base = await mkdtemp(join(tmpdir(), 'studio-start-'))
+async function builder(t, port, worker) {
+  const base = await mkdtemp(join(tmpdir(), 'studio start '))
   t.after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
   const [remote, author, place, home] = ['remote.git', 'author', 'place', 'home'].map(name => join(base, name))
   const git = (cwd, ...args) => execFileSync('git', ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', '-c', 'core.autocrlf=false',
@@ -28,12 +28,13 @@ async function builder(t, port) {
   // Свой замок вместо общего: настоящий сборщик на этом компьютере проверке не мешает, и она ему тоже.
   const script = await readFile(source, 'utf8')
   assert.equal(script.split('ProdakshnStudioWorker').length, 2)
-  await put(author, 'tools/windows-worker.ps1', script.replace('ProdakshnStudioWorker', 'StudioTest' + randomUUID()))
+  const lockName = 'StudioTest' + randomUUID()
+  await put(author, 'tools/windows-worker.ps1', script.replace('ProdakshnStudioWorker', lockName))
   await put(author, 'editor/package-lock.json', '{}')
   await put(author, '.gitignore', 'node_modules\n')
   await put(author, 'version.txt', 'старая')
   // Вместо сборщика: записывает, какая версия запустилась, и просит окно закончить.
-  await put(author, 'studio/apps/worker/run.mjs', `import { copyFileSync, writeFileSync } from 'node:fs'
+  await put(author, 'studio/apps/worker/run.mjs', worker?.(home) ?? `import { copyFileSync, writeFileSync } from 'node:fs'
 copyFileSync('version.txt', ${JSON.stringify(join(home, 'started.txt'))})
 writeFileSync(process.env.STUDIO_RESTART_REQUEST, '')`)
   const commit = (root, text) => { git(root, 'add', '.'); git(root, 'commit', '-qm', text) }
@@ -49,13 +50,16 @@ writeFileSync(process.env.STUDIO_RESTART_REQUEST, '')`)
   await writeFile(join(home, 'worker.env'), 'STUDIO_TRANSCRIBE=0\n')
   const lock = execFileSync(process.execPath, ['-e', "process.stdout.write(require('crypto').createHash('sha256').update('{}').digest('hex'))"], { encoding: 'utf8' })
   await writeFile(join(home, 'editor-lock.txt'), lock + ' ' + place)
+  const start = (args, resolve) => execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(place, 'tools', 'windows-worker.ps1'),
+    '-Config', join(home, 'worker.env'), ...args], { encoding: 'utf8', timeout: 50_000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, text: stdout + stderr }))
   return {
-    place, git, put, commit,
+    place, home, git, put, commit,
+    held: () => execFileSync('powershell.exe', ['-NoProfile', '-Command', "$m = $null; [Threading.Mutex]::TryOpenExisting('Local\\" + lockName + "', [ref]$m)"], { encoding: 'utf8' }).trim() === 'True',
+    ask: text => writeFile(join(home, 'restart-requested'), text),
+    launch: () => new Promise(resolve => start(['-NetworkWait', '1'], resolve)),
     online: () => git(place, 'config', 'url.' + remote.replaceAll('\\', '/') + '.insteadOf', 'https://127.0.0.1:' + port + '/repo.git'),
     started: () => readFile(join(home, 'started.txt'), 'utf8').catch(() => null),
-    run: seconds => new Promise(resolve => execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(place, 'tools', 'windows-worker.ps1'),
-      '-Config', join(home, 'worker.env'), '-NetworkWait', String(seconds), '-Inside'], { encoding: 'utf8', timeout: 50_000 },
-    (error, stdout, stderr) => resolve({ code: error ? error.code : 0, text: stdout + stderr })))
+    run: seconds => new Promise(resolve => start(['-NetworkWait', String(seconds), '-Inside'], resolve))
   }
 }
 
@@ -98,4 +102,43 @@ test('a folder whose history went apart still stops with an explanation', option
   assert.equal(code, 1, text)
   assert.match(text, /история разошлась/)
   assert.equal(await place.started(), null)
+})
+
+const until = async (check, text) => {
+  for (let i = 0; i < 100; i++) { if (await check()) return; await new Promise(resolve => setTimeout(resolve, 200)) }
+  assert.fail(text)
+}
+
+test('the window closes by itself, the builder stays, updates and stops when asked', options, async t => {
+  // Сборщик-заглушка: отмечает запуск и работает, пока не попросят, как настоящий между заданиями.
+  let place // уборка — раньше удаления папки: упавшая проверка не оставит сборщик работать
+  t.after(async () => { if (place?.held()) { await place.ask('stop'); await until(() => !place.held(), 'не остановился') } })
+  place = await builder(t, await freePort(), home => `import { appendFileSync, existsSync } from 'node:fs'
+appendFileSync(${JSON.stringify(join(home, 'started.txt'))}, 'раз ')
+setInterval(() => { if (existsSync(process.env.STUDIO_RESTART_REQUEST)) process.exit(0) }, 100)`)
+  const { code, text } = await place.launch()
+  assert.equal(code, 0, text)
+  assert.match(text, /Окно закроется само[\s\S]*Сборщик работает в фоне/)
+  await until(async () => await place.started() === 'раз ', 'не запустился')
+  assert.equal(place.held(), true)
+  const second = await place.launch()
+  assert.equal(second.code, 1)
+  assert.match(second.text, /уже работает/)
+  await place.ask(new Date().toISOString())
+  await until(async () => await place.started() === 'раз раз ', 'не обновился')
+  await place.ask('stop')
+  await until(() => !place.held(), 'не остановился')
+  assert.match(await readFile(join(place.home, 'builder.log'), 'utf8'), /Обновляю сборщик[\s\S]*остановлен по просьбе/)
+  assert.equal(await place.started(), 'раз раз ')
+})
+
+test('when the start fails, the window keeps the reason', options, async t => {
+  const place = await builder(t, await freePort())
+  place.online()
+  await place.put(place.place, 'own.txt', 'своё')
+  place.commit(place.place, 'own')
+  const { code, text } = await place.launch()
+  assert.equal(code, 1, text)
+  assert.match(text, /история разошлась/)
+  assert.equal(place.held(), false)
 })

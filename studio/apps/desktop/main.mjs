@@ -245,6 +245,7 @@ const builder = createLocalBuilder({
 })
 bind('builder-status', () => builder.status())
 bind('builder-start', () => builder.start())
+bind('builder-stop', () => builder.stop())
 // Окно закрывает вход сразу, а сервер отзывает его следом: без связи ключ всё равно уже стёрт с диска.
 async function endSignIn() {
   const last = await vault?.forget()
