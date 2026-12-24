@@ -197,15 +197,17 @@ export function sketchValue(value, asset = () => refuse('Рисунок: кар�
 
 // Заготовка клиента со своими словами: texts заменяют надписи по порядку (лишние надписи уходят), image — первую картинку.
 // Надпись без букв и цифр — украшение («???»), её не трогаем.
-export const wordy = item => item.kind === 'text' && /[\p{L}\p{N}]/u.test(item.text)
+const wordy = item => item.kind === 'text' && /[\p{L}\p{N}]/u.test(item.text)
+// Надписи заготовки сверху вниз — так их видит и перечисляет человек или нейросеть. Порядок элементов задаёт лишь, что поверх чего.
+export const wordsIn = sketch => sketch.elements.filter(wordy).sort((one, two) => (one.to?.y ?? one.y) - (two.to?.y ?? two.y))
 // Логотип клиента в заготовке не меняется: нейросеть ставила на его место мем.
 export const swappable = item => item.kind === 'image' && !item.asset.includes('/Логотип/')
 export function fillSketch(sketch, { texts, image } = {}) {
   let elements = sketch.elements
   if (texts !== undefined) {
-    const slots = elements.filter(wordy)
+    const slots = wordsIn(sketch)
     if (!Array.isArray(texts) || !texts.length || texts.some(text => typeof text !== 'string')) refuse('texts: нужен список надписей, например ["Первая", "Вторая"].')
-    if (texts.length > slots.length) refuse('в рисунке «' + sketch.name + '» надписей ' + slots.length + ', а в texts их ' + texts.length + '. Сейчас там: ' + slots.map(item => '«' + item.text + '»').join(', ') + '.')
+    if (texts.length !== slots.length) refuse('в рисунке «' + sketch.name + '» надписей ' + slots.length + ', а в texts их ' + texts.length + '. Перечисли все сверху вниз, лишнюю оставь пустой: "". Сейчас там: ' + slots.map(item => '«' + item.text + '»').join(', ') + '.')
     elements = elements.flatMap(item => {
       const at = slots.indexOf(item)
       return at < 0 ? [item] : texts[at]?.trim() ? [{ ...item, text: texts[at] }] : []

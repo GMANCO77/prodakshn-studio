@@ -92,7 +92,12 @@ test('the client’s font travels with the style and must be among the files of 
 test('a template takes new words and a picture, and says what does not fit', () => {
   const filledIn = fillSketch(sketchValue(question, id => id), { texts: ['А где', 'пляж?'], image: logo })
   assert.deepEqual(filledIn.elements.map(item => item.text ?? item.asset), ['???', logo, 'А где', 'пляж?'])
-  assert.equal(fillSketch(card, { texts: ['Одна строка'] }).elements.length, 1)
+  assert.equal(fillSketch(card, { texts: ['Одна строка', ''] }).elements.length, 1)
+  // Забытую надпись программа не угадывает: слова уехали бы не на свои места.
+  assert.throws(() => fillSketch(card, { texts: ['Одна строка'] }), /надписей 2, а в texts их 1\. Перечисли все сверху вниз/)
+  // Порядок — как на экране, а не как в файле.
+  const upside = { ...card, elements: [{ ...card.elements[0], y: 60 }, { ...card.elements[1], y: 20 }] }
+  assert.deepEqual(fillSketch(upside, { texts: ['верх', 'низ'] }).elements.map(item => item.text), ['низ', 'верх'])
   assert.throws(() => fillSketch(card, { texts: ['1', '2', '3'] }), /надписей 2, а в texts их 3/)
   assert.throws(() => fillSketch(card, { image: logo }), /нет картинки/)
   // Логотип в концовке остаётся, даже если нейросеть прислала другую картинку.
@@ -147,7 +152,7 @@ test('the model gets the client’s files and templates and builds a reel from t
   assert.match(told, /клиент\/Картинки: [^\n]*лампа\.png/)
   assert.match(told, /клиент\/Звуки\/Смех: ха\.wav/)
   await write('studio-plan.json', { style: 'Рилсы 2', music: 'клиент/Музыка/тихо.mp3', keep: [{ screen: 'вопрос', texts: ['Кто там', 'вырос?'], image: 'клиент/Картинки/лампа.png' }, 1, 2],
-    show: [{ phrase: 1, drawing: 'Карточка', texts: ['Год назад'] }, { phrase: 2, word: 'в три раза', sound: 'клиент/Звуки/Смех/ха.wav' }] })
+    show: [{ phrase: 1, drawing: 'Карточка', texts: ['Год назад', ''] }, { phrase: 2, word: 'в три раза', sound: 'клиент/Звуки/Смех/ха.wav' }] })
   await run('montage', [])
   const result = await read()
   const pathOf = id => result.assets.find(asset => asset.id === id)?.path

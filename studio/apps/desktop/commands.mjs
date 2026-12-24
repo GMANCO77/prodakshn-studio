@@ -4,7 +4,7 @@ import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { catalogText, darkOnVideo, clientsFolder, drawingText, explainRevision, fillSketch, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchPreset, sketchValue, sketchWarnings,
-  StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, wantsFast, withCurrentEngine, swappable, withPaths, wordy } from './contracts.mjs'
+  StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, wantsFast, withCurrentEngine, swappable, withPaths, wordsIn } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
 import { rememberAssets } from './draft-assets.mjs'
@@ -338,7 +338,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       ...(rules.length ? ['Его правила:', ...rules] : []),
       ...(graphics.length ? ['Его рисунки. На фразе — в show: {"phrase": 3, "drawing": "<название>", "texts": ["…"], "image": "клиент/…"}. Со сплошным фоном и без голоса — в keep: {"screen": "<название>", "texts": ["…"], "image": "клиент/…"}.' +
         ' texts — твои слова вместо надписей по порядку, image — другая картинка:',
-        ...graphics.map(sketch => '- ' + sketch.name + (sketch.background === 'none' || sketch.place ? '' : ' (экран)') + ': ' + (sketch.elements.filter(wordy).map(item => '«' + item.text.replaceAll('\n', ' ') + '»').join(', ') || 'без надписей') +
+        ...graphics.map(sketch => '- ' + sketch.name + (sketch.background === 'none' || sketch.place ? '' : ' (экран)') + ': ' + (wordsIn(sketch).map(item => '«' + item.text.replaceAll('\n', ' ') + '»').join(', ') || 'без надписей') +
           (sketch.elements.some(swappable) ? ', с картинкой' : ''))] : []),
       ...(files.length ? ['Его файлы. Путь начинай со слова «клиент»: картинка вылетает на слово — "picture": "клиент/Картинки/…", звук — "sound": "клиент/Звуки/…", фоном — "music": "клиент/Музыка/…". Бери их, а не общие:', ...files] : []),
       ...reels.slice(-2).flatMap(reel => ['Прошлый ролик «' + reel.title + '», ' + seconds(reel.seconds) + ' с. Повтори приёмы и темп, слова и цифры бери из нового:',

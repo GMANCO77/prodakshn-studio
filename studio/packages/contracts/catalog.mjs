@@ -2,7 +2,7 @@ import { presets } from './presets.mjs'
 import { StudioError } from './revision.mjs'
 import { styleTechniques, styles } from './style-techniques.mjs'
 import { fonts, lookOf, looks } from './looks.mjs'
-import { swappable, wordy, captionBand, enters, icons, kinds, loops, sketchColors, sounds } from './sketch.mjs'
+import { swappable, wordsIn, captionBand, enters, icons, kinds, loops, sketchColors, sounds } from './sketch.mjs'
 import { findGraphic, graphics, graphicSketch } from './graphics.mjs'
 
 // Короткий каталог для Claude: одна строка на приём, чтобы не читать библиотеку стиля целиком.
@@ -58,11 +58,11 @@ export function graphicText(code, { look, styleId, vertical = true, own = [] } =
   const key = String(code ?? '').trim().toLowerCase()
   const mine = own.find(sketch => sketch.name.toLowerCase() === key)
   if (mine) {
-    const texts = JSON.stringify(mine.elements.filter(wordy).map(item => item.text))
+    const texts = JSON.stringify(wordsIn(mine).map(item => item.text))
     const picture = mine.elements.some(swappable)
     return 'Заготовка клиента «' + mine.name + '». Рисовать её заново не нужно, меняй только слова' + (picture ? ' и картинку' : '') + '.\n' +
       (backgroundIsFull(mine) ? 'Экран без голоса — строка в keep: {"screen":' : 'На фразе — строка в show: {"phrase":1,"drawing":') + JSON.stringify(mine.name) + ',"texts":' + texts + (picture ? ',"image":"клиент/…"' : '') + '}\n' +
-      'texts — по порядку; лишние надписи уйдут, если список короче.' + (picture ? ' Без image останется картинка заготовки.' : '')
+      'texts — все надписи сверху вниз; лишнюю оставь пустой: "".' + (picture ? ' Без image останется картинка заготовки.' : '')
   }
   const item = findGraphic(key) ?? findGraphic('g-' + key)
   if (!item) throw new StudioError(404, 'Графика не найдена: ' + code + '. Список — команда catalog.')
