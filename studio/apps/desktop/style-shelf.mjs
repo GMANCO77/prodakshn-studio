@@ -4,8 +4,9 @@
 import { randomUUID } from 'node:crypto'
 import { access, mkdir, readdir, readFile, realpath, rename, stat } from 'node:fs/promises'
 import { join } from 'node:path'
-import { lookValue, looks, sketchValue } from './contracts.mjs'
+import { isClientPath, lookValue, looks, sketchValue } from './contracts.mjs'
 import { CommandError, inside, writeAtomically } from './draft-state.mjs'
+import { fileKind } from './clients.mjs'
 
 export const shelfFolder = 'Библиотека Studio/Стили'
 // Убранный стиль не стирается, а переезжает сюда: его можно вернуть.
@@ -19,14 +20,23 @@ const reelOf = reel => ({ projectId: String(reel?.projectId ?? ''), title: Strin
   scenes: list(reel?.scenes).slice(0, 40).filter(scene => typeof scene?.say === 'string' && scene.show && typeof scene.show === 'object')
     .map(({ say, show }) => ({ say: say.slice(0, 160), show })) })
 
+// Картинка в сохранённом рисунке — путь к файлу клиента: у каждого ролика свои id, а путь общий.
+const clientImage = path => {
+  if (!isClientPath(path) || fileKind(path) !== 'image') throw new CommandError('Картинка рисунка должна лежать в папке клиента.')
+  return path
+}
+// Чей стиль. У прежних стилей клиента звали так же, как стиль.
+export const clientOf = style => style.client ?? style.look.name
+
 function shelfStyle(value) {
   if (value?.schemaVersion !== 1) throw new Error('схема')
   return {
     look: lookValue(value.look),
+    ...(typeof value.client === 'string' && value.client.trim() ? { client: value.client.trim().slice(0, 60) } : {}),
     // Прежние названия: ролики, собранные до переименования, помнят стиль под старым именем.
     was: list(value.was).filter(name => typeof name === 'string' && name.trim()).slice(-20),
     notes: list(value.notes).filter(note => typeof note === 'string' && note.trim()).map(note => note.trim().slice(0, 300)).slice(-60),
-    graphics: list(value.graphics).slice(-60).map(sketch => sketchValue(sketch)).filter(sketch => sketch.name),
+    graphics: list(value.graphics).slice(-60).map(sketch => sketchValue(sketch, clientImage)).filter(sketch => sketch.name),
     reels: list(value.reels).slice(-3).map(reelOf).filter(reel => reel.scenes.length && JSON.stringify(reel).length < 20_000)
   }
 }
@@ -65,18 +75,19 @@ function cleanLook(look, name) {
   }
   return clean
 }
-// С картинками графика привязана к файлам одного ролика, поэтому на полку не идёт.
-const portableOf = graphics => graphics.filter(sketch => sketch.name && !sketch.elements.some(item => item.kind === 'image'))
+// С картинками не из папки клиента графика привязана к файлам одного ролика, поэтому на полку не идёт.
+const portableOf = graphics => graphics.filter(sketch => sketch.name && sketch.elements.every(item => item.kind !== 'image' || isClientPath(item.asset)))
 const withGraphics = (old, added) => [...old.filter(sketch => !added.some(item => same(item.name, sketch.name))), ...added]
 
 // Добавляет к тому, что уже сохранено: правила и графика накапливаются от ролика к ролику.
-export async function saveToShelf(mediaRoot, { name, look, notes = [], graphics = [], reel = null }) {
+export async function saveToShelf(mediaRoot, { name, look, client, notes = [], graphics = [], reel = null }) {
   if (!mediaRoot) throw new CommandError('Общая папка медиа не выбрана: стиль клиента хранится в ней.')
   const clean = cleanLook(look, name)
   const found = await fileOf(mediaRoot, clean.name)
   const old = found?.style
   const portable = portableOf(graphics)
   const value = { schemaVersion: 1, look: { ...clean, name: old?.look.name ?? clean.name }, was: old?.was ?? [],
+    ...(client ?? old?.client ? { client: client ?? old.client } : {}),
     notes: [...new Set([...(old?.notes ?? []), ...notes])],
     graphics: withGraphics(old?.graphics ?? [], portable),
     // Новая версия того же ролика заменяет прежнюю.
@@ -90,7 +101,7 @@ export async function saveToShelf(mediaRoot, { name, look, notes = [], graphics 
 
 // Правка руками с экрана «Стили и приёмы». name — какой стиль правят, без него — новый. Правила приходят парой «было — стало»:
 // пока редактор открыт, нейросеть могла дописать своё, и оно не должно пропасть.
-export async function editOnShelf(mediaRoot, { name, look, notesBefore = [], notes = [], dropGraphics = [], graphics = [] }) {
+export async function editOnShelf(mediaRoot, { name, look, client, notesBefore = [], notes = [], dropGraphics = [], graphics = [] }) {
   if (!mediaRoot) throw new CommandError('Общая папка медиа не выбрана: стиль клиента хранится в ней.')
   const clean = cleanLook(look, look?.name)
   const found = name ? await fileOf(mediaRoot, name) : null
@@ -104,7 +115,9 @@ export async function editOnShelf(mediaRoot, { name, look, notesBefore = [], not
   if (all.length > 60) throw new CommandError('Правил больше 60. Убери лишние.')
   const portable = portableOf(graphics)
   const renamed = old && !same(old.look.name, clean.name)
-  const value = { schemaVersion: 1, look: clean,
+  // Стиль без пометки принадлежит клиенту со своим именем. Переименовали — хозяин остаётся прежним.
+  const owner = client ?? old?.client ?? (renamed ? old.look.name : null)
+  const value = { schemaVersion: 1, look: clean, ...(owner && !same(owner, clean.name) ? { client: owner } : {}),
     was: [...(old?.was ?? []), ...(renamed ? [old.look.name] : [])].filter(item => !same(item, clean.name)),
     notes: all, graphics: withGraphics((old?.graphics ?? []).filter(sketch => !dropGraphics.includes(sketch.name)), portable), reels: old?.reels ?? [] }
   shelfStyle(value)

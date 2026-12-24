@@ -39,6 +39,15 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   editStyle: change => ipcRenderer.invoke('studio:style-edit', change),
   removeStyle: name => ipcRenderer.invoke('studio:style-remove', name),
   returnStyle: ticket => ipcRenderer.invoke('studio:style-return', ticket),
+  clients: {
+    list: () => ipcRenderer.invoke('studio:clients'),
+    create: name => ipcRenderer.invoke('studio:client-create', name),
+    saveRules: (name, change) => ipcRenderer.invoke('studio:client-rules', name, change),
+    add: (name, group) => ipcRenderer.invoke('studio:client-add', name, group),
+    openFolder: name => ipcRenderer.invoke('studio:client-folder', name),
+    file: (path, size) => ipcRenderer.invoke('studio:client-file', path, size),
+    assets: paths => ipcRenderer.invoke('studio:client-assets', paths),
+  },
   pickStyleImage: () => ipcRenderer.invoke('studio:pick-style-image'),
   signOut: () => ipcRenderer.invoke('studio:sign-out')
 })

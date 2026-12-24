@@ -3,14 +3,15 @@ import { createReadStream } from 'node:fs'
 import { mkdir, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { extname, join, relative, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { catalogText, darkOnVideo, drawingText, explainRevision, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchPreset, sketchValue, sketchWarnings,
-  StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, wantsFast, withCurrentEngine } from './contracts.mjs'
+import { catalogText, darkOnVideo, clientsFolder, drawingText, explainRevision, fillSketch, findLook, graphicText, layoutPlan, lookValue, lookWarnings, mediaPath, phrasesOf, planText, reelWarnings, sketchOf, sketchPreset, sketchValue, sketchWarnings,
+  StudioError, stylesText, techniqueText, timelineDurationMs, transcriptLines, wantsFast, withCurrentEngine, withPaths, wordy } from './contracts.mjs'
 import { describeDraftDurations, durationFile, sourceTimingFile, targetFromSeconds, reviewTiming } from './duration.mjs'
 import { CommandError, inside, readObject, writeAtomically, writeObject, authorizeBuild, rememberBuild } from './draft-state.mjs'
 import { rememberAssets } from './draft-assets.mjs'
 import { draftWithTranscript, findTranscript } from './transcript.mjs'
 import { describeSheet, frameSheet, frameTimes } from './frames.mjs'
-import { findOnShelf, readShelf, saveToShelf, shelfFolder } from './style-shelf.mjs'
+import { clientOf, findOnShelf, readShelf, saveToShelf, shelfFolder } from './style-shelf.mjs'
+import { readClient } from './clients.mjs'
 
 // Команды, которыми Claude Code работает с проектом через открытую студию.
 export class NotSignedIn extends Error {
@@ -21,7 +22,8 @@ export { CommandError, inside, readObject, writeAtomically, writeObject } from '
 const kinds = {
   изображение: { extensions: ['png', 'jpg', 'jpeg', 'webp'], max: 50 * 1024 ** 2 },
   видео: { extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv'], max: 100 * 1024 ** 3 },
-  звук: { extensions: ['mp3', 'wav', 'm4a'], max: 200 * 1024 ** 2 }
+  звук: { extensions: ['mp3', 'wav', 'm4a'], max: 200 * 1024 ** 2 },
+  шрифт: { extensions: ['ttf', 'otf', 'woff2'], max: 20 * 1024 ** 2 }
 }
 const kindOf = path => Object.keys(kinds).find(kind => kinds[kind].extensions.includes(extname(path).slice(1).toLowerCase())) ?? 'другое'
 const megabytes = size => (size / 1024 ** 2).toFixed(1).replace('.', ',')
@@ -115,7 +117,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const { root, path } = await resolveMedia(input)
     const info = await stat(path)
     const kind = kindOf(path)
-    if (!info.isFile() || !kinds[kind]) throw new CommandError('Подходят изображения png/jpg/webp, видео mp4/mov/m4v/webm/mkv и звук mp3/wav/m4a.')
+    if (!info.isFile() || !kinds[kind]) throw new CommandError('Подходят изображения png/jpg/webp, видео mp4/mov/m4v/webm/mkv, звук mp3/wav/m4a и шрифт ttf/otf/woff2.')
     if (!info.size || info.size > kinds[kind].max) throw new CommandError('Файл пустой или слишком большой: ' + kind + ' — до ' + megabytes(kinds[kind].max) + ' МБ.')
     const hash = createHash('sha256')
     for await (const buffer of createReadStream(path)) hash.update(buffer)
@@ -299,7 +301,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
         ', исходник ' + (source?.path ?? 'не найден') + '.', await durationSummary(card, final), await speechSummary(card))
     }
     const client = card?.look && findOnShelf(await readShelf(mediaRoot), card.look.name)
-    if (client) lines.push(...aboutClient(client))
+    if (client) lines.push(...await aboutClient(client))
     else if (card) lines.push(...await clientHint(project))
     const version = currentNotes(projectVersions(state), card)
     if (version) lines.push('Правки: ' + version.notes.length + ', ' + version.title + '. Прочитай их командой notes.')
@@ -307,11 +309,23 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     return lines.join('\n')
   }
 
-  // Что студия уже знает о клиенте: правила словами, своя графика и как устроены прошлые ролики.
-  function aboutClient({ look, notes, graphics, reels }) {
-    return ['Клиент «' + look.name + '»: стиль уже есть, новый не придумывай.',
-      ...(notes.length ? ['Его правила:', ...notes.map(note => '- ' + note)] : []),
-      ...(graphics.length ? ['Его рисунки — в плане "drawing": "<название>": ' + graphics.map(sketch => sketch.name).join(', ') + '.'] : []),
+  // Что студия уже знает о клиенте: правила словами, своя графика, файлы и как устроены прошлые ролики.
+  async function aboutClient(style) {
+    const { look, notes, graphics, reels } = style
+    const client = await readClient(mediaRoot, clientOf(style)).catch(() => null)
+    // Длинный документ с правилами — людям. Коротких правил нет — нейросеть читает его начало.
+    const rules = notes.length ? notes.map(note => '- ' + note) : client?.rules.trim() ? [client.rules.trim().slice(0, 6000)] : []
+    const files = (client?.groups ?? []).filter(({ title }) => title !== 'Готовые ролики').flatMap(({ title, files }) => {
+      const folders = Map.groupBy(files.filter(file => ['image', 'sound'].includes(file.kind)), file => [title, file.folder].filter(Boolean).join('/'))
+      return [...folders].map(([folder, list]) => '- клиент/' + folder + ': ' + list.slice(0, 60).map(file => file.path.split('/').at(-1)).join(', '))
+    })
+    return ['Клиент «' + clientOf(style) + '»: стиль «' + look.name + '» уже есть, новый не придумывай.',
+      ...(rules.length ? ['Его правила:', ...rules] : []),
+      ...(graphics.length ? ['Его рисунки. На фразе — в show: {"phrase": 3, "drawing": "<название>", "texts": ["…"], "image": "клиент/…"}. Со сплошным фоном и без голоса — в keep: {"screen": "<название>", "texts": ["…"], "image": "клиент/…"}.' +
+        ' texts — твои слова вместо надписей по порядку, image — другая картинка:',
+        ...graphics.map(sketch => '- ' + sketch.name + (sketch.background === 'none' || sketch.place ? '' : ' (экран)') + ': ' + (sketch.elements.filter(wordy).map(item => '«' + item.text.replaceAll('\n', ' ') + '»').join(', ') || 'без надписей') +
+          (sketch.elements.some(item => item.kind === 'image') ? ', с картинкой' : ''))] : []),
+      ...(files.length ? ['Его файлы. Путь начинай со слова «клиент»: картинка вылетает на слово — "picture": "клиент/Картинки/…", звук — "sound": "клиент/Звуки/…", фоном — "music": "клиент/Музыка/…". Бери их, а не общие:', ...files] : []),
       ...reels.slice(-2).flatMap(reel => ['Прошлый ролик «' + reel.title + '», ' + seconds(reel.seconds) + ' с. Повтори приёмы и темп, слова и цифры бери из нового:',
         ...reel.scenes.map(({ say, show }) => '- «' + say + '» → ' + JSON.stringify(show))])]
   }
@@ -322,15 +336,16 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const words = text => plain(text).split(' ').filter(Boolean)
     const has = (list, word) => list.some(item => sameWord(item, word))
     const quoted = [...about.matchAll(/[«"„“]([^«»"„“”\n]{2,60})[»"“”]/g)].map(match => words(match[1])).filter(list => list.length)
-    const full = shelf.filter(({ look }) => words(look.name).every(word => has(words(about), word)))
-    const short = shelf.filter(({ look }) => quoted.some(list => list.every(word => has(words(look.name), word))))
+    const called = style => [...new Set([style.look.name, clientOf(style)])]
+    const full = shelf.filter(style => called(style).some(name => words(name).every(word => has(words(about), word))))
+    const short = shelf.filter(style => called(style).some(name => quoted.some(list => list.every(word => has(words(name), word)))))
     const found = full.length ? full : short
     return found.length === 1 ? found[0] : null
   }
   async function clientHint(project) {
     const shelf = await readShelf(mediaRoot)
     const client = clientIn(shelf, project)
-    if (client) return ['Поставь стиль клиента: в плане "style": "' + client.look.name + '".', ...aboutClient(client)]
+    if (client) return ['Поставь стиль клиента: в плане "style": "' + client.look.name + '".', ...await aboutClient(client)]
     return ['Стиль клиента не поставлен: выбери в styles.' +
       (shelf.length ? ' Клиенты на полке: ' + shelf.slice(0, 40).map(({ look }) => '«' + look.name + '»').join(', ') + '. Если ролик для одного из них — бери его стиль, а не готовый.' : '')]
   }
@@ -385,6 +400,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const look = client?.look ?? findLook(name.toLowerCase())?.look
     if (!look) throw new CommandError('Стиля «' + name + '» нет. Список — команда styles.')
     await writeObject(draftDir, 'studio-revision.json', { ...rest, look })
+    if (look.fontFile) await fileAsset(look.fontFile)
     return ['Стиль ролика — «' + look.name + '».', ...(client?.notes.length ? ['Правила клиента:', ...client.notes.map(note => '- ' + note)] : []),
       ...(client?.graphics.length ? ['Его графика (показать: graphic <название>): ' + client.graphics.map(sketch => sketch.name).join(', ')] : [])].join('\n')
   }
@@ -397,7 +413,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     if (!card.look) throw new CommandError('Сначала поставь ролику стиль командой style и поправь его под клиента.')
     let graphics
     try {
-      graphics = (card.inserts ?? []).filter(item => item?.sketch?.name).map(item => sketchValue(item.sketch, id => id))
+      graphics = (card.inserts ?? []).filter(item => item?.sketch?.name).map(item => withPaths(sketchValue(item.sketch, id => id), card.assets))
     } catch (error) {
       throw new CommandError(error.message)
     }
@@ -481,11 +497,15 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
   }
 
   // Картинку и музыку в плане называют путём в общей папке: программа сама добавит файл в карту и подставит id.
-  async function withFiles(value) {
-    if (typeof value === 'string') return /^[^\n]+\/[^\n]+\.(png|jpe?g|webp|mp3|wav|m4a)$/i.test(value) ? (await fileAsset(value)).asset.id : value
+  async function withFiles(value, client) {
+    if (typeof value === 'string') {
+      if (!/^[^\n]+\/[^\n]+\.(png|jpe?g|webp|mp3|wav|m4a)$/i.test(value)) return value
+      if (value.startsWith('клиент/') && !client) throw new CommandError('Файл «' + value + '» — у клиента, а стиль клиента не поставлен: добавь в план "style".')
+      return (await fileAsset(value.replace(/^клиент\//, clientsFolder + '/' + client + '/'))).asset.id
+    }
     if (!value || typeof value !== 'object') return value
     const result = Array.isArray(value) ? [] : {}
-    for (const [key, item] of Object.entries(value)) result[key] = await withFiles(item)
+    for (const [key, item] of Object.entries(value)) result[key] = await withFiles(item, client)
     return result
   }
 
@@ -506,10 +526,9 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const speech = await findTranscript(card, mediaRoot)
     if (!speech?.words.length) throw new CommandError('Расшифровки нет, а план строится по фразам. Повтори через минуту-две или правь cut и inserts в карте.')
     const timing = await readObject(draftDir, sourceTimingFile, true).catch(() => null)
-    const files = await withFiles({ show: plan.show, music: plan.music })
-    card = await draft() // файлы плана уже в карте
     let next
     let result
+    let files
     try {
       const shelf = await readShelf(mediaRoot)
       let name = typeof plan.style === 'string' ? plan.style.trim().replace(/^[«"]|[»"]$/g, '') : ''
@@ -520,14 +539,21 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
       }
       const older = ['vox', 'demo'].includes(name.toLowerCase()) ? name.toLowerCase() : null
       const look = older ? undefined : plannedLook(plan, name, card, shelf)
-      const own = look && findOnShelf(shelf, look.name)?.graphics
-      const show = Array.isArray(files.show) ? files.show.map(item => {
-        if (typeof item?.drawing !== 'string') return item
-        const drawing = own?.find(sketch => plain(sketch.name) === plain(item.drawing))
-        if (!drawing) throw new CommandError('Рисунка «' + item.drawing + '» у клиента нет.' + (own?.length ? ' Есть: ' + own.map(sketch => sketch.name).join(', ') + '.' : ''))
-        return { ...item, drawing }
-      }) : files.show
-      result = layoutPlan({ ...plan, show }, { phrases: phrasesOf(speech.words), vertical: isVertical({ ...card, ...(plan.format ? { format: plan.format } : {}) }), look,
+      const client = look && findOnShelf(shelf, look.name)
+      const own = client?.graphics
+      const named = name => own?.find(sketch => plain(sketch.name) === plain(name)) ??
+        (() => { throw new CommandError('Рисунка «' + name + '» у клиента нет.' + (own?.length ? ' Есть: ' + own.map(sketch => sketch.name).join(', ') + '.' : '')) })()
+      // Заготовку клиента зовут по названию, слова и картинку к ней дают свои.
+      const drawn = (item, field) => {
+        if (typeof item?.[field] !== 'string') return item
+        const { texts, image, ...rest } = item
+        return { ...rest, [field]: fillSketch(named(item[field]), { texts, image }) }
+      }
+      files = await withFiles({ keep: Array.isArray(plan.keep) ? plan.keep.map(item => drawn(item, 'screen')) : plan.keep,
+        show: Array.isArray(plan.show) ? plan.show.map(item => drawn(item, 'drawing')) : plan.show, music: plan.music }, client && clientOf(client))
+      if (look?.fontFile) await fileAsset(look.fontFile)
+      card = await draft() // файлы плана уже в карте
+      result = layoutPlan({ ...plan, keep: files.keep, show: files.show }, { phrases: phrasesOf(speech.words), vertical: isVertical({ ...card, ...(plan.format ? { format: plan.format } : {}) }), look,
         sourceSeconds: timing?.sourceAssetId === card.sourceAssetId && timing.sourceDurationMs > 0 ? timing.sourceDurationMs / 1000 : Infinity })
       const { styleId, look: _look, ...rest } = card
       next = { ...rest, ...(look ? { look } : older || styleId ? { styleId: older ?? styleId } : {}),
@@ -571,8 +597,9 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
 
   // Устройство ролика для полки клиента: что говорили и что показали. Рисунок — по названию, сам он уже на полке.
   function scenesOf(plan, { spoken }) {
-    return (plan.show ?? []).map(({ phrase, ...show }) => ({ say: spoken.find(item => item.phrase === phrase)?.text ?? '',
-      show: show.drawing?.elements ? { ...show, drawing: show.drawing.name ?? 'рисунок' } : show }))
+    const screens = plan.keep.filter(item => item?.screen !== undefined).map(({ screen, ...rest }) => ({ say: 'экран без голоса', show: { screen: screen.elements ? screen.name ?? 'рисунок' : screen, ...rest } }))
+    return [...screens, ...(plan.show ?? []).map(({ phrase, ...show }) => ({ say: spoken.find(item => item.phrase === phrase)?.text ?? '',
+      show: show.drawing?.elements ? { ...show, drawing: show.drawing.name ?? 'рисунок' } : show }))]
   }
   // Собранный ролик клиента — образец для следующего. Не вышло записать — сборку это не отменяет.
   async function rememberReel(card, title) {

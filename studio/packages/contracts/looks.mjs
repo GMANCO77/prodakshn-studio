@@ -53,8 +53,15 @@ export const fonts = {
   martian: { family: 'Martian Mono', title: 'Martian Mono — технический', glyph: [0.7, 0.7], space: 0.7,
     files: [...web('martian-mono', 400), ...web('martian-mono', 700)] },
   caveat: { family: 'Caveat', title: 'Caveat — от руки', glyph: [0.43, 0.61], small: 1.3,
-    files: [{ file: 'styles/vox/fonts/Caveat.ttf', weight: '400 700' }] }
+    files: [{ file: 'styles/vox/fonts/Caveat.ttf', weight: '400 700' }] },
+  // Фирменный шрифт клиента: файл лежит в его папке, путь — look.fontFile. Ширину букв берём с запасом.
+  own: { family: 'Studio Own', title: 'Свой шрифт клиента', glyph: [0.7, 0.84], files: [] }
 }
+// У каждого файла своё имя семейства: на одном экране бывают стили разных клиентов.
+export const ownFamily = file => 'Own ' + [...String(file)].reduce((sum, letter) => (sum * 31 + letter.codePointAt(0)) >>> 0, 7).toString(36)
+export const usesOwnFont = look => Boolean(look) && [look.fonts.head, look.fonts.body].includes('own')
+export const isFontPath = path => typeof path === 'string' && path.length <= 500 && /\.(ttf|otf|woff2)$/i.test(path) &&
+  !/[\\\u0000-\u001f]/.test(path) && path.split('/').every(part => part && part !== '.' && part !== '..')
 
 export const colorTokens = ['accent', 'accent2', 'ink', 'paper', 'text']
 export const plates = ['solid', 'pill', 'outline', 'torn', 'marker', 'underline', 'none']
@@ -62,7 +69,7 @@ export const textures = ['none', 'paper', 'grain', 'grid', 'dots']
 export const motions = ['calm', 'snappy', 'bouncy', 'typed']
 const caseNames = ['normal', 'upper']
 const captionBacks = ['shadow', 'outline', 'box', 'none']
-const captionActives = ['none', 'color', 'box', 'scale']
+const captionActives = ['none', 'color', 'box', 'scale', 'underline']
 const captionEnters = ['none', 'fade', 'pop', 'rise']
 
 const look = (id, title, use, value) => ({ id, title, use, look: { name: title, ...value } })
@@ -146,7 +153,7 @@ function color(value, where) {
 
 export function lookValue(value) {
   exact(value, 'Стиль', ['name', 'colors', 'fonts', 'headWeight', 'headCase', 'align', 'scale', 'headItalic', 'captions', 'plate', 'radius',
-    'tilt', 'texture', 'line', 'rough', 'motion', 'frame'])
+    'tilt', 'texture', 'line', 'rough', 'motion', 'frame', 'fontFile'])
   exact(value.colors, 'Стиль, colors', colorTokens)
   exact(value.fonts, 'Стиль, fonts', ['head', 'body'])
   exact(value.captions, 'Стиль, captions', ['font', 'size', 'weight', 'case', 'color', 'back', 'active', 'activeColor', 'enter', 'words'])
@@ -154,6 +161,8 @@ export function lookValue(value) {
     refuse('Стиль, name: название до 60 символов, без знаков \\ / : * ? " < > |.')
   }
   const captions = value.captions
+  const own = usesOwnFont(value)
+  if (own && !isFontPath(value.fontFile)) refuse('Стиль, fontFile: для шрифта own нужен путь к файлу ttf, otf или woff2 в общей папке.')
   return {
     name: value.name.trim(),
     colors: Object.fromEntries(colorTokens.map(key => [key, color(value.colors[key], 'Стиль, colors.' + key)])),
@@ -182,7 +191,8 @@ export function lookValue(value) {
     line: amount(value.line, 'Стиль, line', 0.1, 4),
     rough: flag(value.rough, 'Стиль, rough'),
     motion: choice(value.motion, 'Стиль, motion', motions),
-    frame: choice(value.frame, 'Стиль, frame', ['none', 'cinema'])
+    frame: choice(value.frame, 'Стиль, frame', ['none', 'cinema']),
+    ...(own ? { fontFile: value.fontFile } : {})
   }
 }
 

@@ -11,6 +11,8 @@ import { ProjectsHome } from './ProjectsHome.jsx'
 import { ProjectView } from './ProjectView.jsx'
 import { ReviewPanel } from './ReviewPanel.jsx'
 import { TopBar } from './TopBar.jsx'
+import { Clients } from './Clients.jsx'
+import { clientImages, withIds } from '../contracts/client-files.mjs'
 import { DiagnosticCenter, sendEvents } from './DiagnosticCenter.jsx'
 import { BuilderAlarm } from './BuilderAlarm.jsx'
 import { createDelivery } from '../observability/delivery.mjs'
@@ -33,6 +35,9 @@ const leaving = {
   get() { try { return localStorage.getItem(this.key) !== null } catch { return false } },
   set(on) { try { if (on) localStorage.setItem(this.key, '1'); else localStorage.removeItem(this.key) } catch {} }
 }
+
+// Имя клиента в адресе закодировано; испорченный адрес показываем как есть.
+const clientName = part => { try { return part && decodeURIComponent(part) } catch { return part } }
 
 export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {}) {
   const [origin, setOrigin] = useState(bridge ? null : '')
@@ -204,7 +209,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   }, [Boolean(session), origin])
 
   // Routes: '' or '#/' — all projects; '#/<id>[/<rev>]' — project; '#/trash'; '#/presets[/<id>[/<rev>]]'.
-  const sections = bridge?.workshop ? ['trash', 'presets', 'usage', 'diagnostics', 'workshop'] : ['trash', 'presets', 'usage', 'diagnostics']
+  const sections = ['trash', 'presets', 'usage', 'diagnostics', ...(bridge?.workshop ? ['workshop'] : []), ...(bridge?.clients ? ['clients'] : [])]
   const route = sections.includes(path[0]) ? path[0] : path[0] ? 'project' : 'home'
   const showingCatalog = route === 'presets'
   const trash = data.trash ?? []
@@ -315,7 +320,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     return () => clearInterval(timer)
   }, [Boolean(session), data.usageEnabled, view === 'usage'])
 
-  const pageTitle = project?.title ?? { presets: 'Стили и приёмы', trash: 'Корзина', usage: 'Расходы и место', diagnostics: 'Диагностика', workshop: 'Мастерская стилей' }[view]
+  const pageTitle = project?.title ?? { presets: 'Стили и приёмы', trash: 'Корзина', usage: 'Расходы и место', diagnostics: 'Диагностика', workshop: 'Мастерская стилей', clients: 'Клиенты' }[view]
   useEffect(() => { document.title = (session && pageTitle ? pageTitle + ' · ' : '') + 'Продакшн Студио' }, [Boolean(session), pageTitle])
 
   function select(projectId, rev) { location.hash = projectHref(projectId, rev) }
@@ -550,6 +555,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       versionTitle: titleOf(selected), baseId: selected.id, cursorMs: playerTime })
   }
 
+  const clientAssets = useRef(new WeakMap())
   async function applyPreset(fields) {
     setPresetError('')
     const { baseId, preset, projectId } = presetDialog
@@ -558,6 +564,11 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
     const snapshot = JSON.stringify(request)
     if (presetOperation.current?.snapshot !== snapshot) presetOperation.current = { snapshot, id: crypto.randomUUID() }
     await run(async () => {
+      // Шрифт и картинки клиента едут вместе со стилем или его рисунком. Повтор запроса должен быть тем же самым, поэтому считаем их один раз.
+      const wanted = [preset.look?.fontFile, ...clientImages(fields.sketch)].filter(Boolean)
+      if (wanted.length && bridge?.clients && !clientAssets.current.has(preset)) clientAssets.current.set(preset, await bridge.clients.assets(wanted))
+      const assets = clientAssets.current.get(preset)
+      if (assets) Object.assign(request, { assets }, fields.sketch ? { sketch: withIds(fields.sketch, assets) } : {})
       if (!preset.wholeVideo && fields.endMs <= fields.startMs) throw new Error('Выбери конец вставки после её начала.')
       const value = await http('projects/' + projectId + '/presets/apply', {
         method: 'POST', body: { ...request, operationId: presetOperation.current.id }
@@ -628,6 +639,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
       {showingCatalog ? <PresetCatalog available={data.presetsEnabled && sync === 'ready'} stylesAvailable={data.stylesEnabled && sync === 'ready'} sync={sync}
         project={project} selected={selected} onApply={openPreset} bridge={bridge} readRevision={id => http('revisions/' + id)} readLibrary={() => http('styles/library')} /> :
         view === 'workshop' ? <Workshop bridge={bridge.workshop} /> :
+        view === 'clients' ? <Clients bridge={bridge} name={clientName(path[1])} projects={data.projects} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
         <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
       </section> : view === 'usage' && data.usageEnabled ?

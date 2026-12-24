@@ -1,4 +1,5 @@
 import { StudioError, revision, uuid, hex, integer, label, timelineDurationMs, isImagePath, placements } from '../../../packages/contracts/revision.mjs'
+import { isFontPath } from '../../../packages/contracts/looks.mjs'
 import { findPreset } from '../../../packages/contracts/presets.mjs'
 import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { findGraphic } from '../../../packages/contracts/graphics.mjs'
@@ -169,9 +170,16 @@ async function applyPreset(request, store, actor, projectId, presetEngine, style
   const base = await store.rpc('studio_revision_body', { actor, rev: parentRevisionId })
   if (!base || base.projectId !== projectId) throw new StudioError(404, 'Версия проекта не найдена.')
   const next = { ...base, parentRevisionId, engineReleaseId }
+  // Файлы клиента вместе со стилем или его рисунком: шрифт и картинки. Нужны ли они, проверит revision().
+  const extraFiles = (fits, limit, text) => {
+    const extra = input.assets ?? []
+    if (!Array.isArray(extra) || extra.length > limit || extra.some(item => !fits(item?.path) || item.size > 50 * 1024 ** 2)) throw new StudioError(400, text)
+    next.assets = [...base.assets, ...extra.filter(item => !base.assets.some(asset => asset.id === item.id))]
+  }
   if (whole[0] === 'look') {
     // Стиль-данные и прежний стиль-код не живут вместе: новый заменяет старый.
     next.look = input.look
+    extraFiles(isFontPath, 1, 'К стилю можно добавить только его шрифт.')
     delete next.styleId
   } else if (whole[0] === 'format') {
     next.format = input.format
@@ -190,15 +198,13 @@ async function applyPreset(request, store, actor, projectId, presetEngine, style
       insert.placement = input.placement
     }
     if (graphic) insert.parameters = input.parameters ?? {}
-    if (drawn) insert.sketch = input.sketch
+    if (drawn) {
+      insert.sketch = input.sketch
+      extraFiles(isImagePath, 10, 'К рисунку можно добавить до десяти картинок.')
+    }
     if (technique) {
-      const extra = input.assets ?? []
-      if (!Array.isArray(extra) || extra.length > 3 ||
-          extra.some(item => !isImagePath(item?.path) || item.size > 50 * 1024 ** 2)) {
-        throw new StudioError(400, 'Добавь до трёх файлов PNG, JPG или WebP размером до 50 МБ каждый.')
-      }
+      extraFiles(isImagePath, 3, 'Добавь до трёх файлов PNG, JPG или WebP размером до 50 МБ каждый.')
       insert.parameters = input.parameters ?? {}
-      next.assets = [...base.assets, ...extra]
     }
     next.inserts = [...(base.inserts ?? []), insert]
   }

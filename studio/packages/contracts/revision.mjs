@@ -144,6 +144,7 @@ export function revision(value) {
   })
   const assetIds = new Map(assets.map(asset => [asset.id, asset]))
   if (assetIds.size !== assets.length) invalid('повтор медиа')
+  if (look?.fontFile && !assets.some(asset => asset.path === look.fontFile)) invalid('шрифт стиля: файла ' + look.fontFile + ' нет среди медиа')
   const resolveAsset = id => {
     const parsed = uuid(id)
     if (!assetIds.has(parsed)) invalid('ссылка на медиа')
@@ -151,9 +152,11 @@ export function revision(value) {
   }
   const cut = object(data.cut, 'нарезка')
   const segments = array(cut.segments, 'отрезки', 150, 1).map(value => {
-    const { start, end, note } = object(value, 'отрезок')
+    const { start, end, note, mute } = object(value, 'отрезок')
     if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start || end > 86400) invalid('границы отрезка')
-    return { start, end, ...(note ? { note: label(note, 'заметка к склейке', 160) } : {}) }
+    if (mute !== undefined && typeof mute !== 'boolean') invalid('отрезок, mute: true или false')
+    // mute — экран графики без голоса: ни звука, ни субтитров исходника.
+    return { start, end, ...(mute ? { mute } : {}), ...(note ? { note: label(note, 'заметка к склейке', 160) } : {}) }
   })
   if (segments.reduce((sum, { start, end }) => sum + end - start, 0) > 1200) invalid('длительность монтажа')
   const replacements = Object.entries(object(cut.replacements ?? {}, 'словарь'))

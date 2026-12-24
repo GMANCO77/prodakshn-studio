@@ -177,8 +177,8 @@ function element(value, index, asset) {
 
 export function sketchValue(value, asset = () => refuse('Рисунок: картинки здесь не поддержаны.')) {
   if (!isObject(value)) refuse('Рисунок: нужен набор полей background и elements.')
-  const extra = Object.keys(value).find(key => !['name', 'background', 'place', 'half', 'open', 'elements'].includes(key))
-  if (extra) refuse('Рисунок: поля «' + String(extra).slice(0, 40) + '» нет. Есть: name, background, place, half, open, elements.')
+  const extra = Object.keys(value).find(key => !['name', 'background', 'place', 'half', 'open', 'seconds', 'elements'].includes(key))
+  if (extra) refuse('Рисунок: поля «' + String(extra).slice(0, 40) + '» нет. Есть: name, background, place, half, open, seconds, elements.')
   const { say, text } = check('Рисунок')
   const background = value.background ?? 'none'
   if (!backgrounds.includes(background) && !/^#[0-9a-f]{6}$/i.test(background)) say('background', 'выбери ' + backgrounds.join(', ') + ' или цвет вида #1F5EFF.')
@@ -188,9 +188,33 @@ export function sketchValue(value, asset = () => refuse('Рисунок: кар�
   const { half = 50, open = 'slide' } = value
   if (!Number.isFinite(half) || half < 34 || half > 50) say('half', 'сколько процентов кадра занимает графика рядом с человеком, 34–50.')
   if (!['slide', 'cut'].includes(open)) say('open', 'slide (выезжает) или cut (склейкой).')
+  if (value.seconds !== undefined && !(Number.isFinite(value.seconds) && value.seconds >= 1 && value.seconds <= 10)) say('seconds', 'сколько держать на экране, от 1 до 10.')
   if (!Array.isArray(value.elements) || !value.elements.length || value.elements.length > 40) say('elements', 'от 1 до 40 элементов.')
   return { ...(value.name === undefined ? {} : { name: text(value.name, 'name', 60) }), background, ...(place === 'beside' ? { place, ...(half === 50 ? {} : { half }), ...(open === 'slide' ? {} : { open }) } : {}),
+    ...(value.seconds === undefined ? {} : { seconds: value.seconds }),
     elements: value.elements.map((item, index) => element(item, index, asset)) }
+}
+
+// Заготовка клиента со своими словами: texts заменяют надписи по порядку (лишние надписи уходят), image — первую картинку.
+// Надпись без букв и цифр — украшение («???»), её не трогаем.
+export const wordy = item => item.kind === 'text' && /[\p{L}\p{N}]/u.test(item.text)
+export function fillSketch(sketch, { texts, image } = {}) {
+  let elements = sketch.elements
+  if (texts !== undefined) {
+    const slots = elements.filter(wordy)
+    if (!Array.isArray(texts) || !texts.length || texts.some(text => typeof text !== 'string')) refuse('texts: нужен список надписей, например ["Первая", "Вторая"].')
+    if (texts.length > slots.length) refuse('в рисунке «' + sketch.name + '» надписей ' + slots.length + ', а в texts их ' + texts.length + '. Сейчас там: ' + slots.map(item => '«' + item.text + '»').join(', ') + '.')
+    elements = elements.flatMap(item => {
+      const at = slots.indexOf(item)
+      return at < 0 ? [item] : texts[at]?.trim() ? [{ ...item, text: texts[at] }] : []
+    })
+  }
+  if (image !== undefined) {
+    const at = elements.findIndex(item => item.kind === 'image')
+    if (at < 0) refuse('в рисунке «' + sketch.name + '» нет картинки, поле image здесь лишнее.')
+    elements = elements.map((item, index) => index === at ? { ...item, asset: image } : item)
+  }
+  return { ...sketch, elements }
 }
 
 // Полоса субтитров в процентах высоты: те же места, что в scene.mjs. В 9:16 ниже 75% — кнопки соцсетей.

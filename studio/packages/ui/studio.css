@@ -581,6 +581,68 @@ code { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere; }
 .style-actions { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 0; background: var(--bg); border-top: 1px solid var(--line); }
 .style-actions .error, .style-actions .preset-hint { flex-basis: 100%; }
 .style-actions .danger-link { margin-left: auto; }
+/* Clients: each one stands on its own colours, so a client is recognised before the name is read */
+.client-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 26px 22px; margin: 8px 0 0; padding: 0; list-style: none; }
+.client-card { display: grid; gap: 4px; color: var(--text); }
+.client-card strong { margin-top: 10px; font-size: 18px; font-weight: 600; }
+.client-card small { color: var(--text2); font-size: 14px; }
+.client-plate { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; background: var(--s3); border-radius: 18px; box-shadow: inset 0 1px 0 var(--edge), 0 14px 30px #0006; transition: transform .16s ease-out; }
+.client-plate::after { content: ""; position: absolute; inset: auto 0 0; height: 6px; background: var(--accent, transparent); }
+.client-plate img { width: 56%; height: 44%; object-fit: contain; }
+.client-plate b { padding: 0 16px; font-size: 26px; font-weight: 700; text-align: center; overflow-wrap: anywhere; }
+.client-card:hover .client-plate { transform: translateY(-3px); }
+.client-card:active .client-plate { transform: translateY(1px); }
+.client-new { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.client-new label { flex: 0 1 340px; }
+.client-new .error { flex-basis: 100%; }
+.client-title { display: flex; align-items: center; gap: 18px; }
+.client-title .client-plate { width: 112px; border-radius: 14px; }
+.client-title .client-plate b { font-size: 14px; }
+.client-section { display: flex; align-items: baseline; gap: 14px; }
+.client-section h3 small { margin-left: 8px; color: var(--muted); font-weight: 400; }
+.client-empty { display: grid; justify-items: start; gap: 12px; }
+.client-empty p, .client-notes h3 { color: var(--text2); }
+.client-notes { display: grid; gap: 8px; }
+.client-notes h3 { font-size: 14px; font-weight: 600; }
+.client-document { display: grid; justify-items: start; gap: 14px; max-width: 860px; padding: 22px 26px; background: var(--s1); border-radius: 16px; }
+.client-document > div { width: 100%; }
+.client-document.folded > div { max-height: 340px; overflow: hidden; mask-image: linear-gradient(#000 70%, transparent); }
+.client-rules-form { display: grid; gap: 12px; max-width: 860px; }
+.client-rules-form textarea { font-family: var(--mono); font-size: 13px; line-height: 1.55; }
+.client-reels { display: grid; gap: 1px; max-width: 760px; margin: 0; padding: 0; list-style: none; }
+.client-reels a { display: block; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.client-reels a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.client-files { display: grid; justify-items: start; gap: 12px; margin-top: 8px; }
+.client-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 16px 14px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.client-tiles li { display: grid; gap: 6px; min-width: 0; }
+.client-tiles small { overflow: hidden; color: var(--text2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+/* A middle grey: both the white and the black version of a logo stay visible on it. */
+.client-tile { display: grid; place-items: center; aspect-ratio: 1; padding: 10px; background: #8A7F82; border-radius: 12px; color: #fff; }
+.client-tile img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.client-tile b { font-size: 24px; }
+.client-rows { width: min(100%, 760px); margin: 0; padding: 0; list-style: none; }
+.client-rows li { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.client-rows small { color: var(--muted); font-size: 13px; }
+.client-rows span small { display: block; font-size: 12px; }
+.client-kind { display: grid; place-items: center; color: var(--muted); }
+
+/* Client rules, written as Markdown */
+.markdown { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; color: var(--text2); line-height: 1.55; overflow-wrap: anywhere; }
+.markdown > * { margin: 0; }
+.markdown :is(h3, h4, h5, h6) { margin-top: 10px; color: var(--text); font-size: 15px; }
+.markdown h3 { font-size: 21px; }
+.markdown h4 { font-size: 18px; }
+.markdown :is(ul, ol) { display: grid; gap: 5px; padding-left: 22px; }
+.markdown strong { color: var(--text); }
+.markdown a { color: var(--acc); text-decoration: underline; text-underline-offset: 3px; }
+.markdown :is(code, pre) { font-family: var(--mono); font-size: .86em; }
+.markdown pre { padding: 12px 14px; overflow-x: auto; background: var(--well); border-radius: 10px; white-space: pre; }
+.markdown blockquote { padding-left: 14px; border-left: 3px solid var(--line2); }
+.markdown-table { overflow-x: auto; }
+.markdown table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.markdown :is(th, td) { padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.markdown th { color: var(--text); font-weight: 600; }
+
 .client-rules { display: grid; gap: 4px; max-width: 70ch; margin: 0; padding-left: 20px; color: var(--text2); }
 .format-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .format-row strong { margin-right: 6px; }

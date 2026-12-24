@@ -1,4 +1,4 @@
-import { captionBox, contrast, fonts, readableOn, fittedBox, spaceOf, tidy, wordWidth } from '../contracts/looks.mjs'
+import { ownFamily, captionBox, contrast, fonts, readableOn, fittedBox, spaceOf, tidy, wordWidth } from '../contracts/looks.mjs'
 import { captionBand, icons } from '../contracts/sketch.mjs'
 import { besideOf, halfOf, onVideo, panelBox, panelShare } from './stage.mjs'
 
@@ -11,7 +11,7 @@ const inOut = value => { const v = clamp(value); return v < 0.5 ? 4 * v ** 3 : 1
 const back = value => { const v = clamp(value) - 1; return 1 + 2.4 * v ** 3 + 1.4 * v ** 2 }
 const speed = { calm: 520, snappy: 200, bouncy: 380, typed: 260 }
 // Знака нет в основном шрифте (например ₽) — берётся второй шрифт стиля.
-const family = (key, look) => [...new Set([key, look.fonts.body, 'golos'])].map(name => '"' + fonts[name].family + '"').join(', ') + ', Arial, sans-serif'
+const family = (key, look) => [...new Set([key, look.fonts.body, 'golos'])].map(name => '"' + (name === 'own' ? ownFamily(look.fontFile) : fonts[name].family) + '"').join(', ') + ', Arial, sans-serif'
 
 // Одинаковая «случайность» в каждом кадре.
 function seeded(text) {
@@ -190,7 +190,7 @@ export function createScene(h) {
         color: colorOf(look, item.color ?? base), textWrap: 'balance', whiteSpace: item.kind === 'number' ? 'nowrap' : 'pre-line',
         fontVariantNumeric: 'lining-nums tabular-nums',
         ...(onDark && !plate && kind !== 'marker' && contrast(colorOf(look, item.color ?? base), '#000000') > 7 ? { textShadow: `0 ${px(0.25)}px ${px(1.6)}px rgba(0,0,0,.8), 0 0 ${px(0.5)}px rgba(0,0,0,.75), 0 0 ${px(4)}px rgba(0,0,0,.6)` } : {}),
-        ...plate, ...(plate && item.color ? { color: colorOf(look, item.color) } : {}), ...(plate && look.tilt ? { rotate: -look.tilt + 'deg' } : {})
+        ...plate, ...(plate && item.color && contrast(colorOf(look, item.color), fill) >= 3 ? { color: colorOf(look, item.color) } : {}), ...(plate && look.tilt ? { rotate: -look.tilt + 'deg' } : {})
       } }, mark ? h('span', { style: { ...mark, ...(slow ? { padding: 0 } : { boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }), ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner,
       // Зачёркивание: та же строка поверх, но видна только черта, поэтому она точно ложится на каждую строку.
       struck > 0 && h('div', { key: 'strike', style: { position: 'absolute', inset: 0, padding: 'inherit' } }, h('span', { style: { color: 'transparent', textShadow: 'none', backgroundImage: `linear-gradient(${colorOf(look, 'accent')}, ${colorOf(look, 'accent')})`,
@@ -370,6 +370,7 @@ export function createScene(h) {
           const said = word.startMs !== undefined && t >= word.startMs && t < (list[index + 1]?.startMs ?? word.endMs + 400)
           const style = !said || captions.active === 'none' ? {} : captions.active === 'color' ? (under && contrast(active, under) < 3 ? {} : { color: active }) :
             captions.active === 'scale' ? { display: 'inline-block', transform: 'scale(1.1)' } :
+            captions.active === 'underline' ? { backgroundImage: `linear-gradient(${active}, ${active})`, backgroundRepeat: 'no-repeat', backgroundSize: '100% .13em', backgroundPosition: '0 100%', paddingBottom: '.06em' } :
               { backgroundColor: active, color: readableOn(active, look.colors), boxShadow: `${size * 0.13}px 0 0 ${active}, ${-size * 0.13}px 0 0 ${active}`, borderRadius: Math.min(look.radius * side / 100, size * 0.2) }
           return [index ? ' ' : null, h('span', { key: index, style }, word.text)]
         })))

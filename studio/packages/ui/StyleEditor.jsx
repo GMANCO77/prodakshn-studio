@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fonts, lookRemarks, looks } from '../contracts/looks.mjs'
+import { fonts, lookRemarks, looks, ownFamily } from '../contracts/looks.mjs'
 import { findGraphic, sketchOf } from '../contracts/graphics.mjs'
 import { ScenePreview, useFonts } from './ScenePreview.jsx'
+import { useClientFonts } from './client-files.mjs'
 
 // Стиль руками: те же настройки, что правит нейросеть, но словами и с живым примером рядом.
 const colorFields = [['accent', 'Главный', 'плашки, значки, графики'], ['accent2', 'Второй', 'подложки и мелкие детали'],
@@ -13,7 +14,7 @@ const plates = [['solid', 'Прямая'], ['pill', 'Круглая'], ['outline
 const textures = [['none', 'Гладкий'], ['paper', 'Бумага'], ['grain', 'Зерно'], ['grid', 'Сетка'], ['dots', 'Точки']]
 const motions = [['calm', 'Спокойно'], ['snappy', 'Резко'], ['bouncy', 'С отскоком'], ['typed', 'Печатная машинка']]
 const backs = [['shadow', 'Тень'], ['outline', 'Обводка'], ['box', 'Плашка'], ['none', 'Ничего']]
-const actives = [['none', 'Никак'], ['color', 'Цветом'], ['box', 'Плашкой'], ['scale', 'Крупнее']]
+const actives = [['none', 'Никак'], ['color', 'Цветом'], ['box', 'Плашкой'], ['scale', 'Крупнее'], ['underline', 'Чертой']]
 const enters = [['none', 'Сразу'], ['fade', 'Проявляются'], ['pop', 'Выпрыгивают'], ['rise', 'Поднимаются']]
 const frames = [['none', 'Нет'], ['cinema', 'Полосы, как в кино']]
 
@@ -49,10 +50,13 @@ function ColorField({ title, use, value, onChange }) {
       <input value={text} maxLength={7} spellCheck="false" autoComplete="off" onChange={event => type(event.target.value)} onBlur={() => setText(value)} /></label>
   </div>
 }
-function FontField({ label, value, onChange }) {
+// own — файлы шрифтов клиента. В стиле один свой шрифт: выбрал другой файл — он встанет везде, где стоял прежний.
+function FontField({ label, value, own, file, onChange, onOwn }) {
   return <fieldset className="style-choice style-fonts">
     <legend>{label}</legend>
-    <div>{Object.entries(fonts).map(([key, font]) => <button type="button" key={key} aria-pressed={key === value} onClick={() => onChange(key)}>
+    <div>{own.map(font => <button type="button" key={font.path} aria-pressed={value === 'own' && file === font.path} onClick={() => onOwn(font.path)}>
+      <b style={{ fontFamily: '"' + ownFamily(font.path) + '"' }}>Привет</b><small>{font.name}</small></button>)}
+      {Object.entries(fonts).filter(([key]) => key !== 'own').map(([key, font]) => <button type="button" key={key} aria-pressed={key === value} onClick={() => onChange(key)}>
       <b style={{ fontFamily: '"' + font.family + '"' }}>Привет</b><small>{font.title.split(' — ')[0]}</small></button>)}</div>
   </fieldset>
 }
@@ -93,6 +97,17 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
   const [error, setError] = useState('')
   const heading = useRef(null)
   useFonts(Object.keys(fonts))
+  // Свои шрифты: из папки клиента и тот, что уже стоит в стиле.
+  const [clientFonts, setClientFonts] = useState([])
+  useEffect(() => {
+    if (!start.client) return
+    bridge?.clients?.list().then(list => setClientFonts(list.find(item => item.name.toLowerCase() === start.client.toLowerCase())?.groups
+      .flatMap(group => group.files).filter(file => file.kind === 'font') ?? [])).catch(() => {})
+  }, [])
+  const own = clientFonts.some(font => font.path === look.fontFile) || !look.fontFile ? clientFonts :
+    [{ path: look.fontFile, name: look.fontFile.split('/').at(-1).replace(/\.\w+$/, '') }, ...clientFonts]
+  useClientFonts(own.map(font => font.path))
+  const ownFont = key => ({ own, file: look.fontFile, onOwn: path => { setLook(current => ({ ...current, fontFile: path, fonts: { ...current.fonts, [key]: 'own' } })); setError('') } })
   useEffect(() => { heading.current?.focus({ preventScroll: true }); scrollTo(0, 0) }, [step])
 
   const dirty = JSON.stringify([look, name, notes, dropped]) !== JSON.stringify([origin.look, origin.title, origin.notes, []])
@@ -132,7 +147,7 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
     const value = { ...look, name: titled }
     if (!saves) { onApply(value); return }
     attempt(async () => {
-      const saved = await bridge.editStyle({ name: start.name, look: value, notesBefore: lines(origin.notes), notes: lines(notes),
+      const saved = await bridge.editStyle({ name: start.name, client: start.client, look: value, notesBefore: lines(origin.notes), notes: lines(notes),
         dropGraphics: dropped, graphics: takeDrawn ? start.drawn : [] })
       onSaved(saved)
     })
@@ -183,8 +198,8 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
       </section>}
 
       {on(2) && <section><h2>Шрифты</h2>
-        <FontField label="Заголовки" {...field('fonts', 'head')} />
-        <FontField label="Текст и подписи" {...field('fonts', 'body')} />
+        <FontField label="Заголовки" {...field('fonts', 'head')} {...ownFont('head')} />
+        <FontField label="Текст и подписи" {...field('fonts', 'body')} {...ownFont('body')} />
         <Slider label="Размер субтитров" min={3.5} max={14} step={0.1} {...field('captions', 'size')} />
       </section>}
 
@@ -206,7 +221,7 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
             <Choice label="Под буквами" options={backs} {...field('captions', 'back')} />
             <Swatches label="Цвет букв" colors={look.colors} {...field('captions', 'color')} />
             <Choice label="Выделять слово, которое звучит" options={actives} {...field('captions', 'active')} />
-            {['color', 'box'].includes(look.captions.active) && <Swatches label="Цвет выделения" colors={look.colors} {...field('captions', 'activeColor')} />}
+            {['color', 'box', 'underline'].includes(look.captions.active) && <Swatches label="Цвет выделения" colors={look.colors} {...field('captions', 'activeColor')} />}
             <Choice label="Как появляются" options={enters} {...field('captions', 'enter')} />
           </section>
           <section><h2>Плашки и фон</h2>

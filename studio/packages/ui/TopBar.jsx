@@ -7,7 +7,7 @@ import { soundOn, switchSound } from './sounds.mjs'
 
 const labOrigin = 'https://library.example.invalid'
 
-// current: { view: 'home' | 'project' | 'trash' | 'presets' | 'usage' | 'diagnostics' | 'workshop', projectId, revisionId }
+// current: { view: 'home' | 'project' | 'trash' | 'presets' | 'clients' | 'usage' | 'diagnostics' | 'workshop', projectId, revisionId }
 // Everyday sections stand in the bar; rare ones and the account wait behind the name.
 export function TopBar({ data, current, sync, money, onSettings, onSignOut, bridge, appInfo }) {
   const [sound, setSound] = useState(soundOn)
@@ -20,6 +20,7 @@ export function TopBar({ data, current, sync, money, onSettings, onSignOut, brid
     <nav aria-label="Разделы" className="topbar-sections">
       <a href="#/" aria-current={current.view === 'home' ? 'page' : current.view === 'project' ? 'true' : undefined}>Ролики</a>
       {link('presets', catalogHref(current.projectId, current.revisionId), 'Стили и приёмы')}
+      {bridge?.clients && link('clients', '#/clients', 'Клиенты')}
       {bridge?.workshop && link('workshop', '#/workshop', 'Мастерская')}
     </nav>
     <div className="topbar-side">

@@ -5,6 +5,7 @@ import { styles } from '../contracts/style-techniques.mjs'
 import { formats, lookOf, looks } from '../contracts/looks.mjs'
 import { findGraphic, graphicParameters, graphics, sketchOf } from '../contracts/graphics.mjs'
 import { sketchPreset } from '../contracts/sketch.mjs'
+import { withPaths } from '../contracts/client-files.mjs'
 import { icon, icons } from './parts.jsx'
 import { ScenePreview } from './ScenePreview.jsx'
 import { failureText, StyleEditor } from './StyleEditor.jsx'
@@ -28,11 +29,11 @@ const example = (id, look, vertical = true, parameters) => {
   return sketchOf({ presetId: id, parameters: parameters ?? item.example, startMs: 0, endMs: item.durationMs }, vertical, look)
 }
 
-function LookCard({ id, title, use, look, current, chosen, onChoose, children }) {
+export function LookCard({ id, title, use, look, current, chosen, label = 'Примерить стиль', onChoose, children }) {
   const [heading, caption] = sampleOf(id)
   const [cover, over] = useMemo(() => [example('g-title', look, true, { text: heading }), example('g-note', look, true, { text: heading })], [look, heading])
   return <article className={'look-card' + (chosen ? ' chosen' : '')}>
-    <button type="button" className="look-frames" aria-pressed={chosen} aria-label={'Примерить стиль ' + title} onClick={onChoose}>
+    <button type="button" className="look-frames" aria-pressed={chosen} aria-label={label + ' ' + title} onClick={onChoose}>
       <ScenePreview look={look} sketch={cover} duration={2600} label={'Заставка в стиле ' + title} />
       <ScenePreview look={look} sketch={over} caption={caption.split(' ').slice(0, look.captions.words).join(' ')} duration={2600} label={'Плашка и субтитры в стиле ' + title} />
     </button>
@@ -46,6 +47,16 @@ function LookCard({ id, title, use, look, current, chosen, onChoose, children })
 
 // Правка, которую не сохранили и не закрыли: вернулся на экран — продолжаешь с того же места.
 let unfinished = null
+const startOf = (value, { style, client, basis = value.name, title = '', step = 1, drawn = [] } = {}) => {
+  const start = { look: value, name: style?.look.name ?? null, client: style?.client ?? client, basis, step, title: style?.look.name ?? title, notes: (style?.notes ?? []).join('\n'),
+    graphics: style?.graphics ?? [], dropped: [], drawn }
+  return { ...start, takeDrawn: drawn.length > 0, origin: { look: start.look, title: start.title, notes: start.notes } }
+}
+// С экрана «Клиенты»: настроить его стиль или собрать новый. Незаконченную правку того же стиля продолжаем.
+export function startStyle({ client, style }) {
+  if (unfinished && unfinished.client === client && unfinished.name === (style?.look.name ?? null)) return
+  unfinished = style ? startOf(style.look, { style }) : startOf(looks[0].look, { client, title: client, step: 0 })
+}
 
 export function PresetCatalog({ available, stylesAvailable, sync, project, selected, onApply, readLibrary, readRevision, bridge }) {
   const [body, setBody] = useState(null)
@@ -53,6 +64,7 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
   const [tried, setTried] = useState(null)
   const [editing, setEditing] = useState(unfinished)
   const [notice, setNotice] = useState(null)
+  const [owner, setOwner] = useState(null)
   const readClients = () => bridge?.styleShelf?.().then(value => { setShelf(value); return value }).catch(() => {})
   useEffect(() => { readClients() }, [])
   useEffect(() => {
@@ -62,11 +74,13 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
     return () => { current = false }
   }, [selected?.id])
   const canApply = Boolean(available && stylesAvailable && selected)
+  const owners = [...new Set(shelf.map(style => style.client))].sort((a, b) => a.localeCompare(b, 'ru'))
+  const shownOwner = owners.includes(owner) ? owner : null
   const inUse = body && lookOf(body)
   const look = tried ?? inUse ?? looks[0].look
   const client = shelf.find(style => style.look.name === look.name)
   const isClient = style => body?.look && [style.look.name, ...style.was].includes(body.look.name)
-  const drawn = (body?.inserts ?? []).filter(insert => insert.sketch?.name).map(insert => insert.sketch)
+  const drawn = (body?.inserts ?? []).filter(insert => insert.sketch?.name).map(insert => withPaths(insert.sketch, body.assets))
   const format = body?.format ?? (body ? body.compositionId === 'studio-vox' ? '9:16' : '16:9' : '9:16')
   const vertical = ['9:16', '4:5'].includes(format)
   const apply = value => onApply({ ...value, wholeVideo: true })
@@ -75,11 +89,9 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
   const isKnown = name => looks.some(item => item.title === name)
   const ownLook = body?.look && !shelf.some(isClient) && !looks.some(item => JSON.stringify(item.look) === JSON.stringify(body.look)) ? body.look : null
   // Стиль клиента правим на месте, из готового делаем новый.
-  function edit(value, { style, basis = value.name, title = '', step = 1 } = {}) {
-    const start = { look: value, name: style?.look.name ?? null, basis, step, title: style?.look.name ?? title, notes: (style?.notes ?? []).join('\n'),
-      graphics: style?.graphics ?? [], dropped: [], drawn: body && lookOf(body).name === value.name ? drawn : [] }
+  function edit(value, options = {}) {
     setNotice(null)
-    setEditing({ ...start, takeDrawn: start.drawn.length > 0, origin: { look: start.look, title: start.title, notes: start.notes } })
+    setEditing(startOf(value, { ...options, drawn: body && lookOf(body).name === value.name ? drawn : [] }))
   }
   const editButton = (value, label, options) => canEdit && <button type="button" className="outline-button" onClick={() => edit(value, options)}>{icon(icons.settings, 16)}{label}</button>
   const voxLook = lookOf({ styleId: 'vox' })
@@ -146,11 +158,15 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
     </>}
     {shelf.length > 0 && <>
       <h2 className="section-title">Стили клиентов</h2>
-      <div className="look-grid">{shelf.map(style => <LookCard key={style.look.name} title={style.look.name} look={style.look}
+      {owners.length > 1 && <div className="format-row" role="group" aria-label="Чьи стили показать">
+        {[null, ...owners].map(name => <button type="button" key={name ?? ''} aria-pressed={name === shownOwner} onClick={() => setOwner(name)}>{name ?? 'Все'}</button>)}
+      </div>}
+      <div className="look-grid">{shelf.filter(style => !shownOwner || style.client === shownOwner).map(style => <LookCard key={style.look.name} title={style.look.name} look={style.look}
         use={'Правил: ' + style.notes.length + ', своей графики: ' + style.graphics.length} current={isClient(style)}
         chosen={look.name === style.look.name} onChoose={() => setTried(style.look)}>
         <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ look: style.look, title: 'Стиль «' + style.look.name + '»' })}>Поставить в ролик</button>
         {bridge?.editStyle && editButton(style.look, 'Изменить', { style })}
+        {bridge?.clients && <a className="quiet" href={'#/clients/' + encodeURIComponent(style.client)}>Всё о клиенте</a>}
       </LookCard>)}</div>
     </>}
     <h2 className="section-title">{shelf.length || ownLook ? 'Готовые стили' : 'Стиль ролика'}</h2>

@@ -35,6 +35,19 @@ function findWords(phrase, wanted) {
   return match((a, b) => a === b) ?? match((a, b) => a.length > 3 && b.length > 3 && root(a) === root(b))
 }
 
+// Экран без голоса: вопрос на весь кадр или концовка. Держится столько, чтобы надписи успели прочитать.
+function screenOf(entry) {
+  const extra = Object.keys(entry).find(key => !['screen', 'seconds'].includes(key))
+  if (extra) throw new StudioError(400, 'поля «' + extra + '» у экрана нет. Есть screen, seconds, а у заготовки клиента ещё texts и image.')
+  const sketch = sketchValue(entry.screen, id => id)
+  if (onFootage.includes(sketch.background) || sketch.place) throw new StudioError(400, 'экрану нужен сплошной фон: paper, ink, accent, accent2 или свой цвет, и без place.')
+  let length = entry.seconds ?? sketch.seconds ?? 3
+  if (!Number.isFinite(length) || length < 1 || length > 10) throw new StudioError(400, 'seconds: от 1 до 10.')
+  while (length < 10 && !readInTime(sketch, length * 1000)) length = Math.round(length * 10 + 1) / 10
+  return { sketch, seconds: length }
+}
+const onFootage = ['none', 'dim', 'shade']
+
 // Отрезки исходника. Паузы между фразами уходят сами; соседние фразы без паузы не режем.
 // fast — быстрый монтаж: паузы длиннее 0,22 с уходят и внутри фразы.
 function segmentsOf(keep, phrases, sourceSeconds, problems, fast) {
@@ -43,6 +56,10 @@ function segmentsOf(keep, phrases, sourceSeconds, problems, fast) {
   const pieces = []
   keep.forEach((item, index) => {
     const entry = isObject(item) ? item : { phrase: item }
+    if (entry.screen !== undefined) {
+      try { pieces.push(screenOf(entry)) } catch (error) { problems.push('keep, строка ' + (index + 1) + ': ' + error.message) }
+      return
+    }
     const phrase = phrases.find(({ number }) => number === entry.phrase)
     const where = 'keep, строка ' + (index + 1)
     const extra = Object.keys(entry).find(key => !['phrase', 'from', 'to'].includes(key))
@@ -63,10 +80,20 @@ function segmentsOf(keep, phrases, sourceSeconds, problems, fast) {
   const segments = []
   const [lead, tail, joined] = fast ? [0.05, 0.1, 0.22] : [0.08, 0.2, 0.35]
   // Самые длинные паузы внутри фраз; отрезков в карте не больше 150.
-  const breaks = new Set(!fast ? [] : pieces.flatMap(({ from, to }) => all.slice(from, to).map((word, offset) => [from + offset, all[from + offset + 1].start - word.end]))
+  const breaks = new Set(!fast ? [] : pieces.filter(piece => !piece.sketch).flatMap(({ from, to }) => all.slice(from, to).map((word, offset) => [from + offset, all[from + offset + 1].start - word.end]))
     .filter(([, pause]) => pause > joined).sort((a, b) => b[1] - a[1]).slice(0, Math.max(0, 148 - pieces.length)).map(([index]) => index))
   let last = null
-  for (const piece of pieces) {
+  for (const [index, piece] of pieces.entries()) {
+    if (piece.sketch) {
+      // Картинку закроет экран, а звук отрезка сборщик заглушит, поэтому годится любое место исходника — берём рядом с речью.
+      const near = last ? all[last.to].end : (after => after ? all[after.from].start : 0)(pieces.slice(index).find(item => !item.sketch))
+      const start = Math.min(near, sourceSeconds - piece.seconds)
+      if (start < 0) { problems.push('экран на ' + piece.seconds + ' с длиннее самого исходника.'); return null }
+      segments.push({ start, end: start + piece.seconds, mute: true })
+      piece.segment = segments.length - 1
+      last = null
+      continue
+    }
     const [start, end] = [all[piece.from], all[piece.to]]
     const [before, after] = [all[piece.from - 1], all[piece.to + 1]]
     const cutStart = Math.max(0, start.start - lead, before ? Math.min(start.start, (before.end + start.start) / 2) : 0)
@@ -93,7 +120,8 @@ function segmentsOf(keep, phrases, sourceSeconds, problems, fast) {
     const { segment } = piece.parts.findLast(({ from }) => all[from].start <= second + 0.001) ?? piece.parts[0]
     return Math.round((offsets[segment] + Math.min(second, segments[segment].end) - segments[segment].start) * 1000)
   }
-  return { segments, pieces, all, first, timeOf, totalMs: Math.round(total * 1000) }
+  const screens = pieces.filter(piece => piece.sketch).map(piece => ({ ...piece, startMs: Math.round(offsets[piece.segment] * 1000) }))
+  return { segments, pieces: pieces.filter(piece => !piece.sketch), screens, all, first, timeOf, totalMs: Math.round(total * 1000) }
 }
 
 const kinds = ['graphic', 'zoom', 'drawing', 'technique', 'picture', 'sound']
@@ -115,7 +143,9 @@ function sceneOf(item, vertical, look, fast, turn) {
   }
   if (kind === 'sound') {
     only(['volume'])
-    if (!sounds.includes(item.sound)) throw new StudioError(400, 'звук: выбери ' + sounds.join(', ') + '.')
+    const file = /^[0-9a-f-]{36}$/i.test(item.sound) // звук клиента: путь программа уже заменила на id
+    if (!file && !sounds.includes(item.sound)) throw new StudioError(400, 'звук: выбери ' + sounds.join(', ') + ' или путь к своему.')
+    if (file) return { kind, cue: { assetId: item.sound, volume: item.volume ?? 0.5 } }
     return { kind, cue: { sound: item.sound, volume: item.volume ?? 0.6 } }
   }
   if (kind === 'zoom') {
@@ -162,13 +192,14 @@ function sceneOf(item, vertical, look, fast, turn) {
   // Рост рисуется от старого числа к новому, поэтому входит раньше слова.
   // В быстром монтаже графика не висит дольше, чем нужно прочитать.
   if (fast) usualMs = Math.min(usualMs, 2000)
+  if (insert.sketch?.seconds) usualMs = minMs = Math.max(minMs, insert.sketch.seconds * 1000)
   return { kind, minMs, usualMs: Math.max(usualMs, minMs), leadMs: insert.parameters?.from !== undefined ? 800 : 250, last: insert.presetId === 'g-end', insert }
 }
 
 // Начало каждой вставки — как можно ближе к своему слову, но чтобы всем хватило времени.
 function spread(scenes, totalMs) {
   const starts = []
-  scenes.forEach((scene, index) => { starts[index] = Math.max(scene.wantMs, index ? starts[index - 1] + scenes[index - 1].minMs : 0) })
+  scenes.forEach((scene, index) => { starts[index] = scene.fixed ? scene.wantMs : Math.max(scene.wantMs, index ? starts[index - 1] + scenes[index - 1].minMs : 0) })
   let limit = totalMs
   for (let index = scenes.length - 1; index >= 0; index--) {
     limit = Math.min(limit - scenes[index].minMs, starts[index])
@@ -189,9 +220,11 @@ export function layoutPlan(plan, { phrases, sourceSeconds = Infinity, vertical =
   let pictures = 0
   const cut = segmentsOf(plan.keep, phrases, sourceSeconds, problems, fast)
   if (!cut) fail(problems)
-  const { segments, pieces, all, first, timeOf, totalMs } = cut
+  const { segments, pieces, screens, all, first, timeOf, totalMs } = cut
+  if (!pieces.length) fail(['keep: нужна хотя бы одна фраза, одних экранов мало.'])
   const cues = []
-  let scenes = []
+  let scenes = screens.map(({ sketch, startMs, seconds: length }) => ({ kind: 'screen', fixed: true, minMs: length * 1000, usualMs: length * 1000, order: -1,
+    phrase: 'экране «' + (sketch.name ?? 'без названия') + '»', wantMs: startMs, saidMs: startMs + length * 1000, insert: { presetId: sketchPreset, text: sketch.name ?? 'Экран', sketch } }))
   show.forEach((item, index) => {
     const where = 'show, строка ' + (index + 1)
     try {
@@ -234,6 +267,9 @@ export function layoutPlan(plan, { phrases, sourceSeconds = Infinity, vertical =
     fail(['графика не помещается: чтобы её прочитать, нужно ' + seconds(needs) + ' с, а в ролике ' + seconds(totalMs) + ' с. Убери одну: ' +
       scenes.map(({ insert, phrase, minMs }) => insert.presetId + ' на фразе ' + phrase + ' (' + seconds(minMs) + ' с)').join(', ') + '.'])
   }
+  // Экран стоит на своей паузе и не двигается: соседней графике рядом с ним не хватило места.
+  const crowded = scenes.findIndex((scene, index) => scene.fixed ? starts[index] !== scene.wantMs : scene.fixed === undefined && index > 0 && scenes[index - 1].fixed && starts[index] < starts[index - 1] + scenes[index - 1].minMs)
+  if (crowded >= 0) fail(['рядом с экраном тесно: убери графику на соседней фразе (' + scenes.filter(scene => !scene.fixed).map(({ insert, phrase }) => insert.presetId + ' на фразе ' + phrase).join(', ') + ').'])
   const inserts = scenes.map((scene, index) => {
     const startMs = starts[index]
     const next = index + 1 < scenes.length ? starts[index + 1] : totalMs
@@ -250,10 +286,11 @@ export function layoutPlan(plan, { phrases, sourceSeconds = Infinity, vertical =
   // «магазинов, супермаркетов» без выброшенного «там много…» звучит как «их нет». Конец, выбранный через to, — нарочно.
   const ended = ({ text }) => /[.!?]$/.test(text) && !text.endsWith('...')
   const quote = words => words.map(word => word.text).join(' ')
-  const torn = plan.keep.flatMap((item, index) => {
+  const speech = plan.keep.filter(item => item?.screen === undefined)
+  const torn = speech.flatMap((item, index) => {
     const at = phrases.findIndex(({ number }) => number === (item?.phrase ?? item))
     const [before, phrase, next] = [phrases[at - 1], phrases[at], phrases[at + 1]]
-    const [kept, after] = [plan.keep[index - 1], plan.keep[index + 1]].map(near => near?.phrase ?? near)
+    const [kept, after] = [speech[index - 1], speech[index + 1]].map(near => near?.phrase ?? near)
     const lines = []
     if (before && !ended(before) && phrase.start - before.end <= 2.5 && kept !== before.number && kept !== phrase.number) {
       lines.push('фраза ' + phrase.number + ' («' + quote(phrase.words.slice(0, 3)) + '…») продолжает фразу ' + before.number + ' («…' + quote(before.words.slice(-4)) + '»), а её в ролике нет')
@@ -276,6 +313,7 @@ export function planText() {
     '          {"phrase": 4, "word": "лучшее", "zoom": true}]}',
     '"pace": "fast" — если просят динамику или быстрый монтаж: программа сама вырежет паузы и сменит план каждые 1–2 секунды.',
     'keep — номера фраз из brief в порядке ролика. Сильную фразу можно поставить первой. Кусок фразы — from и to, слова из неё. Паузы уходят сами.',
+    'Экран без голоса (вопрос зрителя, концовка с призывом) — тоже строка keep: {"screen": {рисунок}, "seconds": 3}. Фон у него сплошной.',
     'show — что показать. phrase — на какой фразе, word — на каких её словах (без него — с начала фразы). Дальше одно из:',
     '- graphic и его поля (ниже); zoom: true — наезд на лицо; sound — звук (' + sounds.join(', ') + ');',
     '- picture — смешная картинка вылетает на слово, со звуком; имя или путь к своей: ' + Object.entries(stickers).map(([name, use]) => name + ' (' + use + ')').join(', ') + '.',

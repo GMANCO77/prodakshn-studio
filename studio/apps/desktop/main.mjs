@@ -12,7 +12,8 @@ import { createSignIn, createVault } from './session.mjs'
 import { startLoopback } from './loopback.mjs'
 import { importSource } from './import-source.mjs'
 import { looks, lookValue, nearestFormat, sketchValue, sourceAsset, sourceExtensions } from './contracts.mjs'
-import { editOnShelf, readShelf, removeFromShelf, returnToShelf } from './style-shelf.mjs'
+import { clientOf, editOnShelf, readShelf, removeFromShelf, returnToShelf } from './style-shelf.mjs'
+import { addClientFiles, clientFile, createClient, fileKind, openableFolder, readClients, saveRules } from './clients.mjs'
 import { createDesktopDiagnostics, failureCode } from './diagnostics.mjs'
 import { initialSourceTiming, editBaseline } from './duration.mjs'
 import { authorizeBuild, draftSnapshot, replaceDraft, rememberBuild } from './draft-state.mjs'
@@ -145,9 +146,12 @@ async function chooseMedia(title, name, extensions, maxSize) {
   if (!info.isFile() || !extensions.includes(extname(path).slice(1).toLowerCase()) || !info.size || info.size > maxSize) {
     throw new Error('Файл не подходит по формату или размеру.')
   }
+  return mediaAsset(media, path, info.size)
+}
+async function mediaAsset(media, path, size) {
   const hash = createHash('sha256')
   for await (const buffer of createReadStream(path)) hash.update(buffer)
-  return { id: randomUUID(), path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size: info.size }
+  return { id: randomUUID(), path: relative(media, path).split(sep).join('/'), sha256: hash.digest('hex'), size }
 }
 async function saveSourceDraft(directory, before, projectId, engineReleaseId, asset, probeResult) {
   if (typeof engineReleaseId !== 'string' || !/^[0-9a-f]{40}$/i.test(engineReleaseId)) throw new Error('Проверь поле версия движка.')
@@ -424,16 +428,52 @@ bind('use-project-source', async (projectId, release, asset) => {
   })
 }, 'source_use')
 // Стили клиентов на экране «Стили и приёмы»: чтение без вопросов, если общая папка ещё не выбрана — пусто.
-bind('style-shelf', () => readShelf(settings.media))
+bind('style-shelf', async () => (await readShelf(settings.media)).map(style => ({ ...style, client: clientOf(style) })))
 const some = (value, length) => (Array.isArray(value) ? value : []).slice(0, length)
 bind('style-edit', async change => {
   const { style, isNew, skipped } = await editOnShelf(await mediaFolder(), { name: change?.name ? String(change.name) : null, look: lookValue(change?.look),
+    client: change?.client ? String(change.client) : undefined,
     notesBefore: some(change.notesBefore, 200).map(String), notes: some(change.notes, 200).map(String), dropGraphics: some(change.dropGraphics, 80).map(String),
     graphics: some(change.graphics, 80).map(sketch => sketchValue(sketch, id => id)) })
   return { name: style.look.name, isNew, skipped }
 }, 'style_save')
 bind('style-remove', async name => removeFromShelf(await mediaFolder(), String(name ?? '')), 'style_remove')
 bind('style-return', async ticket => returnToShelf(await mediaFolder(), String(ticket ?? '')), 'style_return')
+// Экран «Клиенты»: правила и файлы из общей папки. Файл в окно отдаём сам, картинку — уменьшенной.
+bind('clients', () => readClients(settings.media))
+bind('client-create', async name => createClient(await mediaFolder(), name), 'client_create')
+bind('client-rules', async (name, change) => saveRules(await mediaFolder(), name, { before: String(change?.before ?? ''), text: String(change?.text ?? '') }), 'client_rules')
+bind('client-add', async (name, group) => {
+  const media = await mediaFolder()
+  const { filePaths } = await dialog.showOpenDialog(window, { title: 'Добавить файлы клиенту', properties: ['openFile', 'multiSelections'],
+    filters: [{ name: 'Картинки, шрифты, звук, видео, правила', extensions: ['png', 'jpg', 'jpeg', 'webp', 'ttf', 'otf', 'woff2', 'mp3', 'wav', 'm4a', 'mp4', 'mov', 'm4v', 'webm', 'md'] }] })
+  return filePaths.length ? addClientFiles(media, name, filePaths, group === undefined ? undefined : String(group)) : null
+}, 'client_files')
+bind('client-folder', async name => { await shell.openPath(await openableFolder(await mediaFolder(), name)) })
+bind('client-file', async (path, size) => {
+  const file = await clientFile(settings.media, path)
+  const kind = fileKind(file)
+  if (!['image', 'font', 'sound'].includes(kind)) throw new Error('Такой файл открой в папке клиента.')
+  if ((await stat(file)).size > 40 * 1024 ** 2) throw new Error('Файл слишком большой для показа.')
+  if (kind === 'image') {
+    const picture = nativeImage.createFromPath(file)
+    const wide = picture.isEmpty() ? null : picture.getSize()
+    const limit = Math.min(1200, Math.max(80, Number(size) || 320))
+    if (wide) return (Math.max(wide.width, wide.height) > limit ? picture.resize(wide.width >= wide.height ? { width: limit } : { height: limit }) : picture).toDataURL()
+  }
+  const types = { ttf: 'font/ttf', otf: 'font/otf', woff2: 'font/woff2', mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', webp: 'image/webp' }
+  return 'data:' + (types[extname(file).slice(1).toLowerCase()] ?? 'application/octet-stream') + ';base64,' + (await readFile(file)).toString('base64')
+})
+// Файлы клиента для версии ролика: с контрольной суммой, как их ждёт сборщик.
+bind('client-assets', async paths => {
+  const media = await mediaFolder()
+  const result = []
+  for (const path of some(paths, 12)) {
+    const file = await clientFile(media, path)
+    result.push(await mediaAsset(media, file, (await stat(file)).size))
+  }
+  return result
+})
 bind('pick-style-image', () => chooseMedia('Выбери изображение из общей папки', 'Изображения', ['png', 'jpg', 'jpeg', 'webp'], 50 * 1024 ** 2))
 bind('request', async (path, options) => {
   if (!settings.server || options?.origin !== settings.server || typeof path !== 'string' || !/^[a-z0-9/-]{1,180}$/.test(path) || path.startsWith('worker/') ||
