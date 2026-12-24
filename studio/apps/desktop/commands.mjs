@@ -52,10 +52,12 @@ const plain = text => text.toLowerCase().replaceAll('ё', 'е').replace(/[^\p{L}
 const isVertical = card => card.format ? ['9:16', '4:5'].includes(card.format) : card.compositionId === 'studio-vox'
 
 // Что пройдёт проверку, но будет плохо смотреться: мелко, на месте субтитров, не успеют прочитать.
-function designAdvice(card) {
+// own — заготовки клиента: их вид уже одобрил человек, переделывать не просим.
+function designAdvice(card, own = []) {
   const lines = card.look ? lookWarnings(card.look).map(text => 'стиль: ' + text) : []
   const captions = Boolean(card.captions.length || card.transcriptAssetId)
-  const sketches = card.inserts.map(insert => sketchOf(insert, isVertical(card), card.look))
+  const ready = insert => own.some(({ name, background }) => name === insert.sketch?.name && background === insert.sketch.background)
+  const sketches = card.inserts.map(insert => ready(insert) ? null : sketchOf(insert, isVertical(card), card.look))
   if (card.look) lines.push(...reelWarnings({ inserts: card.inserts, sketches, segments: card.cut.segments, durationMs: timelineDurationMs(card.cut.segments) }).map(text => 'ролик: ' + text))
   card.inserts.forEach((insert, index) => {
     const sketch = sketches[index]
@@ -131,8 +133,20 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     return { asset }
   }
 
+  // Стиль клиента, на котором собран черновик: по нему узнаём, чьи файлы и заготовки брать.
+  async function ownStyle() {
+    const look = (await draft().catch(() => null))?.look
+    return look ? findOnShelf(await readShelf(mediaRoot), look.name) : null
+  }
+
   async function files(args) {
-    const { root, path } = await resolveMedia(args.join(' ').trim(), { folder: true })
+    let asked = args.join(' ').trim()
+    if (/^клиент(\/|$)/i.test(asked)) {
+      const style = await ownStyle()
+      if (!style) throw new CommandError('Стиль клиента ещё не поставлен: style <название>. Список его файлов есть и в brief.')
+      asked = clientsFolder + '/' + clientOf(style) + asked.slice('клиент'.length)
+    }
+    const { root, path } = await resolveMedia(asked, { folder: true })
     const found = []
     async function walk(directory) {
       const entries = await readdir(directory, { withFileTypes: true }).catch(() => [])
@@ -142,6 +156,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
         if (entry.name.startsWith('.')) continue
         const full = join(directory, entry.name)
         if (full === join(root, 'Финалы')) continue // готовые ролики — не материал для новых
+        if ([clientsFolder, shelfFolder].some(folder => full === join(root, ...folder.split('/')))) continue // файлы клиента — в brief и по «files клиент», чужие не предлагаем
         if (entry.isDirectory()) await walk(full)
         else if (entry.isFile()) {
           const info = await stat(full)
@@ -468,7 +483,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const { warning } = reviewTiming(checked.revision, local)
     const text = warning ? 'Проверь нарезку: build соберёт её без вопроса. ' + warning :
       checked.text + (checked.revision.transcriptAssetId ? ' ' + captionsSummary(checked.revision) : '')
-    const advice = designAdvice(checked.revision)
+    const advice = designAdvice(checked.revision, (await ownStyle())?.graphics)
     return text + (advice.length ? '\nПоправь, чтобы хорошо смотрелось:\n' + advice.map(line => '- ' + line).join('\n') : '')
   }
 
@@ -569,7 +584,7 @@ export function createCommands({ draftDir, mediaRoot, projectId, api, confirmBui
     const checked = explainRevision(next)
     if (!checked.ok) throw new CommandError(checked.text)
     await mkdir(join(draftDir, '.studio'), { recursive: true })
-    const advice = designAdvice(checked.revision)
+    const advice = designAdvice(checked.revision, next.look && findOnShelf(await readShelf(mediaRoot), next.look.name)?.graphics)
     // Свой рисунок с ошибкой возвращаем один раз: на совет в конце удачного ответа нейросеть не смотрит. Потом решает она — до следующей версии.
     const poor = advice.filter(line => line.includes('(' + sketchPreset + ')'))
     if (poor.length && !await readObject(join(draftDir, '.studio'), askedFile, true).catch(() => null)) {

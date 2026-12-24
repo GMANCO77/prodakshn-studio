@@ -12,7 +12,7 @@ const python = ['python3', 'python'].find(name => available(name, ['-c', 'import
 const ready = python && available('ffmpeg', ['-version']) && available('ffprobe', ['-version'])
 
 // Яркость кадра — его номер: видно, какой именно кадр исходника попал в нарезку.
-async function cut(t, segments, { size = '320x180', rate = '30000/1001', fit, rotate } = {}) {
+async function cut(t, segments, { size = '320x180', rate = '30000/1001', fit, rotate, levels = [] } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'studio-cut-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   const source = join(directory, 'source.mp4'), out = join(directory, 'cut.mp4')
@@ -28,7 +28,8 @@ async function cut(t, segments, { size = '320x180', rate = '30000/1001', fit, ro
   const { streams } = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,width,height,duration', '-of', 'json', out]))
   const video = streams.find(item => item.codec_type === 'video'), audio = streams.find(item => item.codec_type === 'audio')
   const pixels = execFileSync('ffmpeg', ['-v', 'error', '-i', out, '-map', '0:v:0', '-vf', 'extractplanes=y,crop=16:16', '-fps_mode', 'passthrough', '-f', 'rawvideo', '-'])
-  return { frames: [...pixels].filter((_, index) => index % 256 === 0).map(level => (level - 20) / 2), video, audio }
+  const loud = levels.map(([from, to]) => Number(/mean_volume: (\S+)/.exec(spawnSync('ffmpeg', ['-ss', String(from), '-t', String(to - from), '-i', out, '-map', '0:a:0', '-af', 'volumedetect', '-f', 'null', '-'], { encoding: 'utf8' }).stderr)?.[1].replace('-inf', '-Infinity')))
+  return { loud, frames: [...pixels].filter((_, index) => index % 256 === 0).map(level => (level - 20) / 2), video, audio }
 }
 
 test('pieces put in another order keep every frame, and the sound keeps the same length', { skip: !ready }, async t => {
@@ -45,4 +46,11 @@ test('a phone video gets only as large as the reel needs, a small one is not str
   assert.deepEqual([phone.video.width, phone.video.height], [450, 800])
   const small = await cut(t, whole, { fit: '900x1600' })
   assert.deepEqual([small.video.width, small.video.height], [320, 180])
+})
+
+test('a silent screen keeps its length and loses the voice', { skip: !ready }, async t => {
+  const { frames, video, audio, loud } = await cut(t, [{ start: 0, end: 1 }, { start: 1, end: 2, mute: true }], { rate: '25', levels: [[0.2, 0.8], [1.2, 1.8]] })
+  assert.equal(frames.length, 50)
+  assert.ok(Math.abs(video.duration - audio.duration) < 0.03)
+  assert.ok(loud[0] > -30 && loud[1] < -70, loud.join())
 })

@@ -242,7 +242,7 @@ test('commands put a style on the draft, save it for the client and give design 
     assert.match(await run('style-save', ['Кофейня', 'Зерно']), /создан: «Кофейня Зерно», своей графики 1/)
     assert.match(await run('style-note', ['цены', 'крупно']), /Записано/)
     assert.match(await run('styles'), /«Кофейня Зерно» · правил 1 · своей графики 1/)
-    assert.match(await run('graphic', ['Мелко']), /Своя графика клиента «Мелко»/)
+    assert.match(await run('graphic', ['Мелко']), /Заготовка клиента «Мелко»/)
     assert.match(await run('graphic', ['list']), /items \(список строк 2–5/)
     assert.match(await run('drawing'), /Кадр вертикальный/)
     await run('style', ['vox'])
