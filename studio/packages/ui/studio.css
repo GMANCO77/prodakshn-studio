@@ -474,9 +474,31 @@ code { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere; }
 .look-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .style-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; width: fit-content; padding: 10px 16px; background: var(--s3); border-radius: 13px; }
 
+/* A new style, step by step */
+.page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.style-choose { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.style-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.style-steps button { gap: 9px; padding: 7px 14px 7px 8px; background: none; box-shadow: none; color: var(--text2); font-weight: 500; }
+.style-steps b { display: grid; place-items: center; width: 24px; height: 24px; background: var(--s3); border-radius: 50%; font-size: 12px; }
+.style-steps [aria-current] { background: var(--raised); box-shadow: inset 0 1px 0 var(--edge); color: var(--text); }
+.style-steps [aria-current] b { background: var(--acc); color: var(--on-acc); }
+@media (max-width: 480px) {
+  .style-steps { flex-wrap: nowrap; justify-content: space-between; gap: 2px; }
+  .style-steps button { padding: 9px 10px; font-size: 14px; }
+  .style-steps b { display: none; }
+}
+.base-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 24px 20px; }
+.base-card { display: grid; align-content: start; justify-items: start; gap: 5px; padding: 10px 10px 14px; background: var(--s1); border-radius: 18px; text-align: left; }
+.base-frames { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; width: 100%; margin-bottom: 7px; overflow: hidden; border-radius: 10px; }
+.base-card strong { padding-inline: 4px; font-size: 16px; font-weight: 600; }
+.base-card small { padding-inline: 4px; color: var(--text2); font-size: 13px; font-weight: 400; }
+.style-more { padding: 14px 16px; background: var(--s1); border-radius: 14px; }
+.style-more summary { font-weight: 600; }
+.style-more[open] summary { margin-bottom: 20px; }
+
 /* Style editor: the reel in this style stays in sight, the settings scroll beside it */
 .style-editor { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; gap: 22px 40px; }
-.style-editor > .page-head { grid-column: 1 / -1; }
+.style-editor > :is(.page-head, .style-steps) { grid-column: 1 / -1; }
 .style-editor h1:focus { outline: none; }
 .style-stage { position: sticky; top: 20px; display: grid; gap: 14px; }
 .style-frames { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; overflow: hidden; border-radius: 14px; box-shadow: 0 24px 60px #0008; }

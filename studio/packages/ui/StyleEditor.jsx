@@ -64,9 +64,25 @@ const previewOf = (id, parameters, look, vertical) => {
   return sketchOf({ presetId: id, parameters: { ...item.example, ...parameters }, startMs: 0, endMs: item.durationMs }, vertical, look)
 }
 
-// start: { look, name — какой стиль клиента правим, notes, graphics — его правила и рисунки, drawn — рисунки из открытого ролика }.
-export function StyleEditor({ start, format, bridge, canApply, onChange, onClose, onSaved, onRemoved, onApply }) {
-  const { origin } = start
+// Новый стиль собирается по шагам: на каждом экране одно решение. Готовый стиль клиента открывается сразу целиком.
+const steps = ['Основа', 'Цвета', 'Шрифты', 'Название']
+const naming = steps.length - 1
+
+function BaseCard({ item, onChoose }) {
+  const [cover, over] = useMemo(() => [previewOf('g-title', { text: 'Открываемся в субботу', sub: 'с девяти утра' }, item.look, true),
+    previewOf('g-bars', {}, item.look, true)], [item])
+  return <button type="button" className="base-card" onClick={() => onChoose(item)}>
+    <span className="base-frames"><ScenePreview look={item.look} sketch={cover} duration={2600} label={'Заголовок в стиле ' + item.title} />
+      <ScenePreview look={item.look} sketch={over} duration={2600} label={'График в стиле ' + item.title} /></span>
+    <strong>{item.title}</strong><small>{item.use}</small>
+  </button>
+}
+
+// start: { look, name — какой стиль клиента правим, step — с какого шага начать новый, notes, graphics — его правила и рисунки, drawn — рисунки из открытого ролика }.
+export function StyleEditor({ start, bases, format, bridge, canApply, onChange, onClose, onSaved, onRemoved, onApply }) {
+  const [origin, setOrigin] = useState(start.origin)
+  const [basis, setBasis] = useState(start.basis)
+  const [step, setStep] = useState(start.name ? null : start.step)
   const [look, setLook] = useState(start.look)
   const [name, setName] = useState(start.title)
   const [notes, setNotes] = useState(start.notes)
@@ -77,11 +93,12 @@ export function StyleEditor({ start, format, bridge, canApply, onChange, onClose
   const [error, setError] = useState('')
   const heading = useRef(null)
   useFonts(Object.keys(fonts))
-  useEffect(() => { heading.current?.focus(); scrollTo(0, 0) }, [])
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); scrollTo(0, 0) }, [step])
 
   const dirty = JSON.stringify([look, name, notes, dropped]) !== JSON.stringify([origin.look, origin.title, origin.notes, []])
   // Незаконченная правка переживает переход на другой экран.
-  useEffect(() => onChange(dirty ? { ...start, look, title: name, notes, dropped, takeDrawn } : null), [look, name, notes, dropped, takeDrawn, dirty])
+  useEffect(() => onChange(dirty ? { ...start, origin, basis, step, look, title: name, notes, dropped, takeDrawn } : null),
+    [look, name, notes, dropped, takeDrawn, dirty, step, basis])
 
   const field = (...path) => ({ value: get(look, path), onChange: value => { setLook(current => put(current, path, value)); setError('') } })
   const vertical = ['9:16', '4:5'].includes(format)
@@ -92,7 +109,17 @@ export function StyleEditor({ start, format, bridge, canApply, onChange, onClose
   const saves = Boolean(bridge?.editStyle)
   const titled = name.trim()
   const badName = titled && isReady(titled) ? 'Так называется готовый стиль. Назови по клиенту.' : ''
+  const whole = step === null
+  const on = index => whole || step === index
 
+  function choose(item) {
+    // Та же основа — просто идём дальше: выбранные цвета остаются.
+    if (item.title === basis) { setStep(1); return }
+    setLook(item.look)
+    setOrigin(current => ({ ...current, look: item.look }))
+    setBasis(item.title)
+    setStep(1)
+  }
   async function attempt(action) {
     setBusy(true)
     setError('')
@@ -100,6 +127,7 @@ export function StyleEditor({ start, format, bridge, canApply, onChange, onClose
   }
   function submit(event) {
     event.preventDefault()
+    if (!whole && step < naming) { setStep(step + 1); return }
     if (busy || badName) return
     const value = { ...look, name: titled }
     if (!saves) { onApply(value); return }
@@ -110,15 +138,26 @@ export function StyleEditor({ start, format, bridge, canApply, onChange, onClose
     })
   }
 
+  const leave = <button type="button" className="outline-button" disabled={busy} onClick={() => dirty && asking !== 'leave' ? setAsking('leave') : onClose()}>
+    {asking === 'leave' && dirty ? 'Точно выйти без сохранения?' : 'К стилям'}</button>
+  const head = <header className="page-head">
+    <div>
+      <h1 ref={heading} tabIndex={-1}>{whole ? 'Стиль «' + start.name + '»' : 'Новый стиль'}</h1>
+      <p>{whole ? 'Готовые ролики не изменятся, пока не поставишь в них стиль заново.' : step === 0 ? 'Выбери, на что он будет похож. Дальше поменяешь цвета и шрифты.' :
+        'За основу взят «' + basis + '». Он сам не изменится.'}</p>
+    </div>
+    {leave}
+  </header>
+  const path = !whole && <ol className="style-steps">{steps.map((title, index) => <li key={title}>
+    <button type="button" aria-current={index === step ? 'step' : undefined} disabled={index > step} onClick={() => setStep(index)}><b>{index + 1}</b>{title}</button></li>)}</ol>
+
+  if (step === 0) return <div className="style-choose">
+    {head}{path}
+    <div className="base-grid">{bases.map(item => <BaseCard key={item.id} item={item} onChoose={choose} />)}</div>
+  </div>
+
   return <form className="style-editor" onSubmit={submit}>
-    <header className="page-head">
-      <div>
-        <h1 ref={heading} tabIndex={-1}>{start.name ? 'Стиль «' + start.name + '»' : 'Новый стиль'}</h1>
-        <p>{start.name ? 'Готовые ролики не изменятся, пока не поставишь в них стиль заново.' : 'За основу взят «' + start.basis + '». Он сам не изменится.'}</p>
-      </div>
-      <button type="button" className="outline-button" disabled={busy} onClick={() => dirty && asking !== 'leave' ? setAsking('leave') : onClose()}>
-        {asking === 'leave' && dirty ? 'Точно выйти без сохранения?' : 'К стилям'}</button>
-    </header>
+    {head}{path}
 
     <div className={'style-stage' + (vertical ? '' : ' wide')}>
       <div className="style-frames" key={motion}>
@@ -131,60 +170,68 @@ export function StyleEditor({ start, format, bridge, canApply, onChange, onClose
     </div>
 
     <div className="style-settings">
-      <label className="style-name">Название
-        <input value={name} maxLength={60} required placeholder="Кофейня Зерно" onChange={event => { setName(event.target.value); setError('') }}
-          aria-invalid={Boolean(badName)} aria-describedby="style-name-hint" />
-        <small id="style-name-hint">{badName || 'По клиенту: нейросеть найдёт стиль по имени в задании.'}</small></label>
+      {on(3) && <section>{!whole && <h2>Как назвать</h2>}
+        <label className="style-name">Название
+          <input value={name} maxLength={60} required placeholder="Кофейня Зерно" onChange={event => { setName(event.target.value); setError('') }}
+            aria-invalid={Boolean(badName)} aria-describedby="style-name-hint" />
+          <small id="style-name-hint">{badName || 'По клиенту: нейросеть найдёт стиль по имени в задании.'}</small></label>
+      </section>}
 
-      <section><h2>Цвета</h2>
+      {on(1) && <section><h2>Цвета</h2>
+        {!whole && <p className="preset-hint">Начни с главного. Нажми на цветной квадрат или впиши код цвета клиента.</p>}
         <div className="style-colors">{colorFields.map(([key, title, use]) => <ColorField key={key} title={title} use={use} {...field('colors', key)} />)}</div>
-      </section>
+      </section>}
 
-      <section><h2>Заголовки</h2>
-        <FontField label="Шрифт заголовков" {...field('fonts', 'head')} />
-        <Choice label="Толщина" options={weights} {...field('headWeight')} value={nearest(look.headWeight, weights)} />
-        <Choice label="Буквы" options={cases} {...field('headCase')} />
-        <Choice label="Наклон" options={[[false, 'Прямые'], [true, 'Курсив']]} {...field('headItalic')} />
-        <Choice label="Выравнивание" options={[['left', 'По левому краю'], ['center', 'По центру']]} {...field('align')} />
-        <Slider label="Размер графики" min={0.7} max={1.6} step={0.05} unit="×" {...field('scale')} />
-      </section>
+      {on(2) && <section><h2>Шрифты</h2>
+        <FontField label="Заголовки" {...field('fonts', 'head')} />
+        <FontField label="Текст и подписи" {...field('fonts', 'body')} />
+        <Slider label="Размер субтитров" min={3.5} max={14} step={0.1} {...field('captions', 'size')} />
+      </section>}
 
-      <section><h2>Субтитры</h2>
-        <FontField label="Шрифт текста" {...field('fonts', 'body')} />
-        <Choice label="Чем писать субтитры" options={[['body', 'Шрифтом текста'], ['head', 'Шрифтом заголовков']]} {...field('captions', 'font')} />
-        <Slider label="Размер" min={3.5} max={14} step={0.1} {...field('captions', 'size')} />
-        <Slider label="Слов сразу, не больше" min={1} max={10} step={1} {...field('captions', 'words')} />
-        <Choice label="Толщина" options={weights} {...field('captions', 'weight')} value={nearest(look.captions.weight, weights)} />
-        <Choice label="Буквы" options={cases} {...field('captions', 'case')} />
-        <Choice label="Под буквами" options={backs} {...field('captions', 'back')} />
-        <Swatches label="Цвет букв" colors={look.colors} {...field('captions', 'color')} />
-        <Choice label="Выделять слово, которое звучит" options={actives} {...field('captions', 'active')} />
-        {['color', 'box'].includes(look.captions.active) && <Swatches label="Цвет выделения" colors={look.colors} {...field('captions', 'activeColor')} />}
-        <Choice label="Как появляются" options={enters} {...field('captions', 'enter')} />
-      </section>
+      {on(3) && <details className="style-more">
+        <summary>Ещё настройки: субтитры, плашки, движение</summary>
+        <div className="style-settings">
+          <section><h2>Заголовки</h2>
+            <Choice label="Толщина" options={weights} {...field('headWeight')} value={nearest(look.headWeight, weights)} />
+            <Choice label="Буквы" options={cases} {...field('headCase')} />
+            <Choice label="Наклон" options={[[false, 'Прямые'], [true, 'Курсив']]} {...field('headItalic')} />
+            <Choice label="Выравнивание" options={[['left', 'По левому краю'], ['center', 'По центру']]} {...field('align')} />
+            <Slider label="Размер графики" min={0.7} max={1.6} step={0.05} unit="×" {...field('scale')} />
+          </section>
+          <section><h2>Субтитры</h2>
+            <Choice label="Чем писать" options={[['body', 'Шрифтом текста'], ['head', 'Шрифтом заголовков']]} {...field('captions', 'font')} />
+            <Slider label="Слов сразу, не больше" min={1} max={10} step={1} {...field('captions', 'words')} />
+            <Choice label="Толщина" options={weights} {...field('captions', 'weight')} value={nearest(look.captions.weight, weights)} />
+            <Choice label="Буквы" options={cases} {...field('captions', 'case')} />
+            <Choice label="Под буквами" options={backs} {...field('captions', 'back')} />
+            <Swatches label="Цвет букв" colors={look.colors} {...field('captions', 'color')} />
+            <Choice label="Выделять слово, которое звучит" options={actives} {...field('captions', 'active')} />
+            {['color', 'box'].includes(look.captions.active) && <Swatches label="Цвет выделения" colors={look.colors} {...field('captions', 'activeColor')} />}
+            <Choice label="Как появляются" options={enters} {...field('captions', 'enter')} />
+          </section>
+          <section><h2>Плашки и фон</h2>
+            <Choice label="Плашка под текстом" options={plates} {...field('plate')} />
+            <Slider label="Скругление углов" min={0} max={8} step={0.1} {...field('radius')} />
+            <Slider label="Наклон плашек" min={0} max={8} step={0.5} unit="°" {...field('tilt')} />
+            <Slider label="Толщина линий" min={0.1} max={4} step={0.05} {...field('line')} />
+            <Choice label="Линии" options={[[false, 'Ровные'], [true, 'Как от руки']]} {...field('rough')} />
+            <Choice label="Фон графики" options={textures} {...field('texture')} />
+            <Choice label="Рамка кадра" options={frames} {...field('frame')} />
+          </section>
+          <section><h2>Движение</h2>
+            <Choice label="Как двигается графика" options={motions} {...field('motion')} />
+          </section>
+        </div>
+      </details>}
 
-      <section><h2>Плашки и фон</h2>
-        <Choice label="Плашка под текстом" options={plates} {...field('plate')} />
-        <Slider label="Скругление углов" min={0} max={8} step={0.1} {...field('radius')} />
-        <Slider label="Наклон плашек" min={0} max={8} step={0.5} unit="°" {...field('tilt')} />
-        <Slider label="Толщина линий" min={0.1} max={4} step={0.05} {...field('line')} />
-        <Choice label="Линии" options={[[false, 'Ровные'], [true, 'Как от руки']]} {...field('rough')} />
-        <Choice label="Фон графики" options={textures} {...field('texture')} />
-        <Choice label="Рамка кадра" options={frames} {...field('frame')} />
-      </section>
-
-      <section><h2>Движение</h2>
-        <Choice label="Как двигается графика" options={motions} {...field('motion')} />
-      </section>
-
-      {saves && <section><h2>Правила для нейросети</h2>
-        <label>Каждое с новой строки
+      {on(3) && saves && <section><h2>Правила для нейросети</h2>
+        <label>Если есть. Каждое с новой строки
           <textarea rows={Math.min(12, Math.max(3, notes.split('\n').length + 1))} value={notes} onChange={event => { setNotes(event.target.value); setError('') }}
             placeholder={'Без красного\nЦены всегда крупно'} /></label>
         <p className="preset-hint">Она прочитает их перед каждым роликом этого клиента.</p>
       </section>}
 
-      {saves && (start.graphics.length > 0 || start.drawn.length > 0) && <section><h2>Рисунки клиента</h2>
+      {on(3) && saves && (start.graphics.length > 0 || start.drawn.length > 0) && <section><h2>Рисунки клиента</h2>
         {start.graphics.length > 0 && <div className={'graphic-grid' + (vertical ? '' : ' wide')}>{start.graphics.map(sketch => {
           const gone = dropped.includes(sketch.name)
           return <article className={'graphic-card' + (gone ? ' gone' : '')} key={sketch.name}>
@@ -200,13 +247,15 @@ export function StyleEditor({ start, format, bridge, canApply, onChange, onClose
 
       <footer className="style-actions">
         {error && <p role="alert" className="error">{error}</p>}
-        <button className="primary-button" disabled={busy || Boolean(badName) || (!saves && !canApply)}>{busy ? 'Сохраняем…' : saves ? 'Сохранить стиль' : 'Поставить в ролик'}</button>
-        {dirty && <button type="button" className="outline-button" disabled={busy} onClick={() => {
+        {!whole && <button type="button" className="outline-button" disabled={busy} onClick={() => setStep(step - 1)}>Назад</button>}
+        {!whole && step < naming ? <button className="primary-button">Дальше: {steps[step + 1].toLowerCase()}</button> :
+          <button className="primary-button" disabled={busy || Boolean(badName) || (!saves && !canApply)}>{busy ? 'Сохраняем…' : saves ? 'Сохранить стиль' : 'Поставить в ролик'}</button>}
+        {whole && dirty && <button type="button" className="outline-button" disabled={busy} onClick={() => {
           setLook(origin.look); setName(origin.title); setNotes(origin.notes); setDropped([]); setError(''); setAsking(null) }}>Вернуть как было</button>}
         {start.name && <button type="button" className="quiet danger-link" disabled={busy} onBlur={() => setAsking(null)}
           onClick={() => asking === 'remove' ? attempt(async () => onRemoved(await bridge.removeStyle(start.name))) : setAsking('remove')}>
           {asking === 'remove' ? 'Точно убрать «' + start.name + '»?' : 'Убрать стиль'}</button>}
-        {!saves && <p className="preset-hint">Сохранить стиль для клиента можно в программе Studio.</p>}
+        {!saves && on(3) && <p className="preset-hint">Сохранить стиль для клиента можно в программе Studio.</p>}
       </footer>
     </div>
   </form>
