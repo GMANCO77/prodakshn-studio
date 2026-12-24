@@ -1,7 +1,7 @@
 import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { loadFrame, savedFrame } from './frames.mjs'
-import { commentMarkers, hotkey, stages, timecode, timelineLanes } from './model.mjs'
-import { clock, icon, icons } from './parts.jsx'
+import { commentMarkers, hotkey, jobLabel, timecode, timelineLanes } from './model.mjs'
+import { BuildBar, clock, icon, icons } from './parts.jsx'
 import { LayerList, LayerSheets } from './Layers.jsx'
 import { play as sound } from './sounds.mjs'
 
@@ -172,8 +172,8 @@ export function Player({ playback, artifact, preview, selected, revisionMap, not
         onError={onVideoError} /> :
         <div className="monitor-empty">{icon(icons.film, 30)}
           <strong>{artifact ? 'Загружаем превью…' : preview && preview.state !== 'succeeded' ?
-            stages[preview.phase ?? preview.state] : 'Здесь появится превью'}</strong>
-          {['queued', 'running'].includes(preview?.state) && <i className="working" aria-hidden="true" />}
+            jobLabel(preview) : 'Здесь появится превью'}</strong>
+          {['queued', 'running'].includes(preview?.state) && <BuildBar percent={preview.percent} />}
         </div>}
     </div>
     {layered && <LayerSheets revisionMap={revisionMap} time={time} vertical={vertical} chosen={layer} onChoose={setLayer} />}

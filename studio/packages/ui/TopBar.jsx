@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Brand, catalogHref, icon, icons, onlineWorkers } from './parts.jsx'
+import { Brand, BuildBar, catalogHref, icon, icons, onlineWorkers } from './parts.jsx'
 import { dollars } from './model.mjs'
 import { AboutStudio } from './AboutStudio.jsx'
 import { LocalBuilder } from './LocalBuilder.jsx'
@@ -72,13 +72,15 @@ function Menu({ className, label, title, place, children }) {
   </div>
 }
 
-function builderStates({ workers, jobs }) {
+function builderStates({ workers, jobs, revisions = [], projects = [] }) {
   const online = onlineWorkers(workers)
   const running = jobs.filter(job => job.state === 'running')
   return workers.map(worker => {
     const live = online.includes(worker)
-    const busy = live && running.some(job => job.worker_name === worker.name)
-    return { key: worker.id ?? worker.name, name: worker.name, tone: busy ? 'busy' : live ? 'live' : '', state: busy ? 'собирает' : live ? 'готов' : 'не в сети' }
+    const job = live ? running.find(item => item.worker_name === worker.name) : null
+    const busy = Boolean(job), percent = job?.percent
+    const project = job && projects.find(item => item.id === revisions.find(revision => revision.id === job.revision_id)?.project_id)
+    return { key: worker.id ?? worker.name, name: worker.name, tone: busy ? 'busy' : live ? 'live' : '', state: busy ? 'собирает' + (Number.isFinite(percent) ? ' ' + percent + '%' : '') : live ? 'готов' : 'не в сети', job, percent, title: project?.title }
   })
 }
 
@@ -98,7 +100,9 @@ function BuilderList({ data, sync }) {
   return <section className="builders" aria-label="Сборщики">
     {data.workers.length === 0 && <p>Сборщиков пока нет</p>}
     {builderStates(data).map(item => <p key={item.key}><i className={'dot ' + item.tone} />
-      <span className="builder-name">{item.name}</span><span className="builder-state">{item.state}</span></p>)}
+      <span className="builder-name">{item.name}</span><span className="builder-state">{item.state}</span>
+      {item.job && <span className="builder-job"><span>{item.title ?? 'Ролик'}{item.job.profile === 'final' ? ', финал' : ''}</span>
+        <BuildBar percent={item.percent} /></span>}</p>)}
     {queued > 0 && <p className="builders-queue">В очереди: {queued}</p>}
   </section>
 }

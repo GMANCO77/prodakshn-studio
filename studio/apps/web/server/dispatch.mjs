@@ -121,7 +121,9 @@ async function workerRoutes(request, path, store, correlate) {
   const action = match[2]
   if (action === 'heartbeat') {
     if (!['preparing', 'rendering', 'uploading'].includes(data.stage)) throw new StudioError(400, 'Неизвестный этап.')
-    return json(required(await store.rpc('studio_heartbeat', { ...args, phase: data.stage })))
+    // Прежний сборщик процентов не присылает.
+    const percent = Number.isInteger(data.percent) && data.percent >= 0 && data.percent <= 100 ? ':' + data.percent : ''
+    return json(required(await store.rpc('studio_heartbeat', { ...args, phase: data.stage + percent })))
   }
   if (action === 'fail') return json(required(await store.rpc('studio_fail', {
     ...args, explanation: label(data.explanation, 'причина', 300)
@@ -222,6 +224,12 @@ function brief(value) {
 
 const engine = value => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value) ? value.toLowerCase() : null
 
+// В базе этап и проценты лежат вместе: «rendering:62». Наружу отдаём порознь, чтобы прежние программы понимали этап как раньше.
+function withPercent(job) {
+  const [phase, percent] = String(job.phase ?? '').split(':')
+  return percent ? { ...job, phase, percent: Number(percent) } : job
+}
+
 export async function dispatch(request, store, env = process.env, correlate = () => {}) {
   try {
     const url = new URL(request.url)
@@ -247,7 +255,7 @@ export async function dispatch(request, store, env = process.env, correlate = ()
     const styleEngine = engine(env.STUDIO_STYLE_LIBRARY_ENGINE_RELEASE)
     if (path === 'state' && request.method === 'GET') {
       const state = await store.rpc('studio_state', { actor })
-      return json({ ...state, sharedDraftEnabled: true, diagnosticsEnabled: true, projectPurgeEnabled: true, usageEnabled: true,
+      return json({ ...state, ...(Array.isArray(state?.jobs) ? { jobs: state.jobs.map(withPercent) } : {}), sharedDraftEnabled: true, diagnosticsEnabled: true, projectPurgeEnabled: true, usageEnabled: true,
         presetsEnabled: Boolean(styleEngine ?? presetEngine), stylesEnabled: Boolean(styleEngine),
         expectedEngineRelease: styleEngine ?? presetEngine,
         sourceChecksEnabled: Array.isArray(state?.sources) })

@@ -153,8 +153,11 @@ button:disabled, .upload[aria-disabled] { opacity: .5; cursor: default; }
 .menu-actions { display: flex; gap: 8px; }
 .menu-actions button { flex: 1; }
 .builders { display: grid; gap: 8px; }
-.builders p { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.builders p { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; min-width: 0; }
 .builder-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.builder-job { display: grid; gap: 7px; flex-basis: 100%; padding-left: 17px; color: var(--text2); font-size: 13px; }
+.builder-job > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.builder-job .working { width: 100%; }
 .builder-state { margin-left: auto; flex: none; color: var(--text2); font-size: 13px; }
 .builders-queue { color: var(--text2); font-size: 13px; }
 .local-builder { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line2); }
@@ -334,6 +337,7 @@ button:disabled, .upload[aria-disabled] { opacity: .5; cursor: default; }
 .monitor-empty strong { font-weight: 500; }
 .working { width: 120px; height: 4px; overflow: hidden; background: var(--well); border-radius: 2px; }
 .working::before { content: ''; display: block; width: 40%; height: 100%; background: var(--gold); border-radius: 2px; animation: slide 1.6s ease-in-out infinite; }
+.working.known::before { width: var(--done); animation: none; transition: width .8s ease-out; }
 @keyframes slide { from { translate: -100%; } to { translate: 250%; } }
 
 /* Taken apart: the video at the back, sheets of glass in front of it. */

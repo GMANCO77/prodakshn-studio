@@ -62,6 +62,12 @@ export function Tabs({ id, label, tabs, current, onChoose, className }) {
   </div>
 }
 
+// Полоса сборки. Пока процентов нет, она просто движется.
+export function BuildBar({ percent }) {
+  return Number.isFinite(percent) ? <i className="working known" role="progressbar" aria-label="Готово" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent}
+    style={{ '--done': percent + '%' }} /> : <i className="working" aria-hidden="true" />
+}
+
 export function Brand() {
   return <div className="brand">Production <span>Studio</span></div>
 }

@@ -7,6 +7,10 @@ import { StudioTransportError } from '../observability/request.mjs'
 export const stages = { queued: 'В очереди', preparing: 'Подготовка', rendering: 'Рендер', uploading: 'Загрузка',
   running: 'Сборка', succeeded: 'Готово', failed: 'Ошибка сборки' }
 
+// Этап сборки словами и сколько примерно готово: «Рендер, 62%». Проценты есть не всегда: их не шлёт прежний сборщик.
+export const jobLabel = job => (stages[job.phase ?? job.state] ?? stages.running) +
+  (job.state === 'running' && Number.isFinite(job.percent) ? ', ' + job.percent + '%' : '')
+
 export const palette = { bg: '#1D1519', s1: '#2B2024', s2: '#241A1E', s3: '#3B2D32', line: '#44353A', line2: '#6D5A61',
   text: '#FFF9F6', text2: '#DACBC7', muted: '#B7A5A3', acc: '#FFF1EA', onAcc: '#25181B', ok: '#7FE3B0', bad: '#FF9C92',
   gold: '#FFC857', coral: '#FF8A65', violet: '#B99CFF', mint: '#7FE3B0' }
@@ -35,7 +39,7 @@ export function versionStatus(revisionId, jobs = [], artifacts = []) {
   const has = profile => artifacts.some(item => item.revision_id === revisionId && item.profile === profile)
   if (has('final')) return { key: 'final', label: 'Финал готов' }
   const active = ownJobs.find(job => job.state === 'queued' || job.state === 'running')
-  if (active) return { key: 'building', label: stages[active.phase ?? active.state] }
+  if (active) return { key: 'building', label: jobLabel(active) }
   if (has('preview')) return { key: 'preview', label: 'Превью готово' }
   if (ownJobs.some(job => job.profile === 'preview' && job.state === 'failed')) return { key: 'failed', label: 'Ошибка сборки' }
   return { key: 'none', label: 'Не собрано' }
@@ -238,7 +242,8 @@ export function nextStep({ desktop, hasSource, selected, details, wrongEngine, p
   const { artifact, preview, final, finalJob, notes } = details
   const active = job => job?.state === 'queued' || job?.state === 'running'
   const rebuild = { action: 'rebuild', label: 'Пересобрать на текущем движке' }
-  const waiting = (name, job, hint) => ({ tone: 'wait', title: name + ': ' + stages[job.phase ?? job.state].toLocaleLowerCase('ru-RU'),
+  const waiting = (name, job, hint) => ({ tone: 'wait', title: name + ': ' + jobLabel(job).toLocaleLowerCase('ru-RU'),
+    ...(job.state === 'running' && Number.isFinite(job.percent) ? { percent: job.percent } : {}),
     text: job.state === 'queued' ? hint : job.worker_name ? 'Собирает ' + job.worker_name + '.' : '',
     ...(job.state === 'queued' && wrongEngine ? rebuild : { action: null }) })
   const failed = (name, job) => ({ tone: 'bad', title: name + ' не удалось собрать',

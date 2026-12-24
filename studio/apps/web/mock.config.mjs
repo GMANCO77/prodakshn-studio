@@ -46,7 +46,7 @@ const state = {
   jobs: [
     { revision_id: rev(review, 3), profile: 'preview', state: 'succeeded' },
     { revision_id: rev(review, 2), profile: 'preview', state: 'succeeded' },
-    { revision_id: rev(building, 1), profile: 'preview', state: 'running', phase: 'rendering', worker_name: 'Windows автора' },
+    { revision_id: rev(building, 1), profile: 'preview', state: 'running', phase: 'rendering', percent: 62, worker_name: 'Windows автора' },
     { revision_id: rev(final, 2), profile: 'preview', state: 'succeeded' },
     { revision_id: rev(final, 2), profile: 'final', state: 'succeeded' },
     { revision_id: rev(long, 1), profile: 'preview', state: 'succeeded' }

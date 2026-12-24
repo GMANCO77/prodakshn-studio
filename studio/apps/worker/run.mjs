@@ -13,6 +13,7 @@ import { startDelivery } from './diagnostics/delivery.mjs'
 import { prepareTranscript, whisperSettings } from './transcribe.mjs'
 import { createDiagnostics, diagnosticsConfig, elapsed } from './diagnostics/logger.mjs'
 import { heartbeatObserver } from './diagnostics/heartbeat.mjs'
+import { buildProgress } from './progress.mjs'
 import { captureProcessLogs, captureToolLifecycle, observeRemotionProgress } from './diagnostics/process-logs.mjs'
 
 // Windows передаёт путь к просьбе сама (tools/windows-worker.ps1). На Маке его пишет «Обновить сборщик.command» и сам же
@@ -49,7 +50,7 @@ const renderProcess = {
 const validationMessage = /^(?:Исходник отсутствует|Исходник должен|Неподдерживаемая версия|Неподдерживаемый формат|Нужна расшифровка|Склейка выходит|Звуковое событие|FFprobe вернул|Длительность превью)/
 const mediaMessage = /^Исходник отсутствует/
 
-function renderChild(config, args, signal, log, context) {
+function renderChild(config, args, signal, log, context, done) {
   const start = performance.now()
   let validationError
   let mediaError
@@ -81,11 +82,15 @@ function renderChild(config, args, signal, log, context) {
     signal.addEventListener('abort', stop, { once: true })
     const progress = observeRemotionProgress(log, context)
     const finishOutput = captureProcessLogs(child, log, context, line => {
+      if (done.output(line)) return false
       if (progress.output(line)) return false
       if (!validationError && validationMessage.test(line)) validationError = line
       if (!mediaError && mediaMessage.test(line)) mediaError = line
     })
-    const finishTools = captureToolLifecycle(child.stdio[3], log, context, progress.stage)
+    const finishTools = captureToolLifecycle(child.stdio[3], log, context, record => {
+      progress.stage(record)
+      done.stage(record)
+    })
     child.once('spawn', () => log.emit('INFO', 'render.process.started', { context, attributes: renderProcess }))
     // close follows both process exit and closure of the stdio streams.
     child.once('close', (code, exitSignal) => {
@@ -197,6 +202,7 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
   const signal = AbortSignal.any([aborter.signal, shutdown])
   const observed = heartbeatObserver(log, context)
   let stage = 'preparing'
+  const done = buildProgress()
   let healthyAt = Date.now()
   let folder
   let abortReason
@@ -205,7 +211,7 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
       try { await wait(15000, undefined, { signal }) } catch { break }
       if (signal.aborted) break
       try {
-        await transport.request(target('heartbeat'), { ...info, stage }, context)
+        await transport.request(target('heartbeat'), { ...info, stage, percent: done.percent }, context)
         healthyAt = Date.now()
         observed.recovered(stage)
       } catch (error) {
@@ -230,7 +236,7 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
     await writeFile(input, JSON.stringify(data))
     stage = 'rendering'
     const rendering = performance.now()
-    await renderChild(config, [join(config.root, 'tools', 'studio_render.py'), input, config.media, folder, job.profile], signal, log, context)
+    await renderChild(config, [join(config.root, 'tools', 'studio_render.py'), input, config.media, folder, job.profile], signal, log, context, done)
     const readStarted = performance.now()
     log.emit('DEBUG', 'render.result.read.started', { context })
     let metadata
@@ -250,6 +256,7 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
       context, durationMs: elapsed(rendering), attributes: { ...attributes, bytes: metadata?.size, duration_ms: metadata?.durationMs }
     })
     stage = 'uploading'
+    done.uploading()
     await uploadArtifact(transport, job, target, info, folder, metadata, signal, log, context)
     await reportArtifact(transport, target, 'complete', { ...info, ...metadata }, log, context)
     log.emit('INFO', 'job.completed', { context, durationMs: elapsed(start), attributes })
