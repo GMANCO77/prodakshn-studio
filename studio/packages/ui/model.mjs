@@ -11,6 +11,10 @@ export const stages = { queued: 'В очереди', preparing: 'Подгото�
 export const jobLabel = job => (stages[job.phase ?? job.state] ?? stages.running) +
   (job.state === 'running' && Number.isFinite(job.percent) ? ', ' + job.percent + '%' : '')
 
+// Шаг экрана загрузки: 1 — окно открылось, 2 — вход подтверждён, 4 — проекты пришли, null — показывать кольцо незачем.
+export const openingStep = ({ configuration, resuming, session, sync }) => configuration ? null :
+  !session ? resuming === 'checking' ? 1 : null : sync === 'loading' ? 2 : sync === 'ready' ? 4 : null
+
 export const palette = { bg: '#1D1519', s1: '#2B2024', s2: '#241A1E', s3: '#3B2D32', line: '#44353A', line2: '#6D5A61',
   text: '#FFF9F6', text2: '#DACBC7', muted: '#B7A5A3', acc: '#FFF1EA', onAcc: '#25181B', ok: '#7FE3B0', bad: '#FF9C92',
   gold: '#FFC857', coral: '#FF8A65', violet: '#B99CFF', mint: '#7FE3B0' }

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildProgress } from '../apps/worker/progress.mjs'
-import { jobLabel, nextStep, versionStatus } from '../packages/ui/model.mjs'
+import { jobLabel, nextStep, openingStep, versionStatus } from '../packages/ui/model.mjs'
 
 test('the percentage follows real frames and never goes back', () => {
   const done = buildProgress()
@@ -55,4 +55,15 @@ test('the server keeps the percentage with the step and hands them out separatel
   const response = await dispatch(new Request('https://studio.test/api/v1/state', { headers: { authorization: 'Bearer ' + 'x'.repeat(40) } }), store, {})
   const { jobs } = await response.json()
   assert.deepEqual([jobs[0].phase, jobs[0].percent, jobs[1].phase], ['rendering', 62, null])
+})
+
+test('the opening ring follows real steps and gets out of the way of sign-in and of a lost connection', () => {
+  const at = value => openingStep({ configuration: false, resuming: 'checking', session: null, sync: 'loading', ...value })
+  assert.equal(at({}), 1)
+  assert.equal(at({ resuming: null, session: {} }), 2)
+  assert.equal(at({ resuming: null, session: {}, sync: 'ready' }), 4)
+  assert.equal(at({ resuming: null }), null) // вход с паролем
+  assert.equal(at({ resuming: 'offline' }), null)
+  assert.equal(at({ resuming: null, session: {}, sync: 'offline' }), null)
+  assert.equal(at({ configuration: true }), null)
 })

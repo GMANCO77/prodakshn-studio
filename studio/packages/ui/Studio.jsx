@@ -3,7 +3,7 @@ import { withCurrentEngine } from '../contracts/engine.mjs'
 import { revision } from '../contracts/revision.mjs'
 import { sourceOf } from '../contracts/source-media.mjs'
 import { PresetCatalog, PresetDialog } from './Presets.jsx'
-import { archiveWithReadback, freshArtifacts, latestCheck, originalSources, taskTitle, timelineLanes, queueHint, sourceSummary, speechNamesOf, versionDetails } from './model.mjs'
+import { archiveWithReadback, freshArtifacts, latestCheck, originalSources, taskTitle, timelineLanes, queueHint, sourceSummary, speechNamesOf, versionDetails, openingStep } from './model.mjs'
 import { clearFrames } from './frames.mjs'
 import { Brand, date, icon, icons, onlineWorkers, projectHref } from './parts.jsx'
 import { Player } from './Player.jsx'
@@ -19,6 +19,7 @@ import { createDelivery } from '../observability/delivery.mjs'
 import { readDiagnosticLines } from '../observability/report.mjs'
 import { DiagnosticsPage, Usage } from './Usage.jsx'
 import { AboutStudio } from './AboutStudio.jsx'
+import { Opening } from './Opening.jsx'
 import { Workshop } from './Workshop.jsx'
 import { buildHeader, diagnosticBuildId, StudioTransportError, traceHeader } from '../observability/request.mjs'
 import { diagnosticTraceId } from '../contracts/diagnostic-event.mjs'
@@ -39,7 +40,13 @@ const leaving = {
 // Имя клиента в адресе закодировано; испорченный адрес показываем как есть.
 const clientName = part => { try { return part && decodeURIComponent(part) } catch { return part } }
 
-export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {}) {
+// Кольцо живёт отдельно от экранов: вход сменяется студией, а оно не начинается заново.
+export function Studio(props) {
+  const [step, setStep] = useState(1)
+  return <><Workspace {...props} onStep={setStep} /><Opening step={step} /></>
+}
+
+function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }) {
   const [origin, setOrigin] = useState(bridge ? null : '')
   const [configuration, setConfiguration] = useState(false)
   const [appInfo, setAppInfo] = useState(null)
@@ -63,6 +70,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   const [presetDialog, setPresetDialog] = useState(null)
   const [presetError, setPresetError] = useState('')
   const [sync, setSync] = useState('loading')
+  useEffect(() => { onStep(openingStep({ configuration, resuming, session, sync })) }, [configuration, resuming, session, sync])
   const [stagedId, setStagedId] = useState(null) // the reel on the stage of the home page
   const [pickSource, setPickSource] = useState(null) // a project just made from a task: ask for its video
   const [usage, setUsage] = useState(noUsage)
@@ -586,7 +594,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
   if (!session && !configuration && resuming) return <div className="sign-in">
     <div className="sign-in-panel">
       <Brand />
-      {resuming === 'checking' ? <p role="status">Открываем студию…</p> : <>
+      {resuming === 'checking' ? null : <>
         <div className="sign-in-title"><h1>Нет связи со студией</h1><p>Проверь интернет и попробуй ещё раз. Входить заново не нужно.</p></div>
         <button className="primary-button" onClick={resume}>Повторить</button>
         <button className="text-button" onClick={() => setResuming(null)}>Войти с паролем</button></>}
@@ -641,7 +649,7 @@ export function Studio({ request = globalThis.fetch, diagnostics, webBuild } = {
         view === 'workshop' ? <Workshop bridge={bridge.workshop} /> :
         view === 'clients' ? <Clients bridge={bridge} name={clientName(path[1])} projects={data.projects} /> :
         sync === 'loading' ? <section className="studio-loading" aria-busy="true">
-        <p role="status">Загружаем проекты…</p><div aria-hidden="true" />
+        <p>Загружаем проекты…</p><div aria-hidden="true" />
       </section> : view === 'usage' && data.usageEnabled ?
         <DiagnosticsPage tab="usage" usageEnabled><Usage usage={usage} onReload={readUsage} /></DiagnosticsPage> :
         ['usage', 'diagnostics'].includes(view) && data.diagnosticsEnabled ?
