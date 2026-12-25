@@ -35,6 +35,22 @@ export function fittedBox(text, size, maxWidth, maxHeight, font, upper, lineHeig
   while (result > size * 0.3 && linesAt(result) * result * lineHeight > maxHeight) result *= 0.96
   return result
 }
+// Строки текста при таком кегле, поровну: последнее слово не остаётся одно.
+export function linesOf(text, size, maxWidth, font, upper) {
+  const words = wordsOf(text)
+  const wide = words.map(word => wordWidth(word, font, upper) * slackOf(font, 0.94) * size)
+  const space = spaceOf(font) * size
+  const cut = limit => words.reduce((lines, word, index) => {
+    const last = lines.at(-1)
+    if (last && last.width + space + wide[index] <= limit) { last.words.push(word); last.width += space + wide[index] } else lines.push({ words: [word], width: wide[index] })
+    return lines
+  }, [])
+  const count = cut(maxWidth).length
+  let limit = maxWidth
+  while (limit > maxWidth * 0.4 && cut(limit * 0.96).length === count) limit *= 0.96
+  return cut(limit).map(line => line.words.join(' '))
+}
+
 export const fonts = {
   golos: { family: 'Golos Text', title: 'Golos — ровный современный', glyph: [0.66, 0.8],
     files: [...web('golos-text', 500), ...web('golos-text', 700), ...web('golos-text', 900)] },
@@ -52,7 +68,7 @@ export const fonts = {
     files: [...web('spectral', 400), ...web('spectral', 400, 'italic'), ...web('spectral', 700)] },
   martian: { family: 'Martian Mono', title: 'Martian Mono — технический', glyph: [0.7, 0.7], space: 0.7,
     files: [...web('martian-mono', 400), ...web('martian-mono', 700)] },
-  caveat: { family: 'Caveat', title: 'Caveat — от руки', glyph: [0.43, 0.61], small: 1.3,
+  caveat: { family: 'Caveat', title: 'Caveat — от руки', glyph: [0.46, 0.64], small: 1.3,
     files: [{ file: 'styles/vox/fonts/Caveat.ttf', weight: '400 700' }] },
   // Фирменный шрифт клиента: файл лежит в его папке, путь — look.fontFile. Ширину букв берём с запасом.
   own: { family: 'Studio Own', title: 'Свой шрифт клиента', glyph: [0.7, 0.84], files: [] }
@@ -113,7 +129,7 @@ export const looks = [
   look('cinema', 'Кино', 'Путешествия, атмосфера, рассказ: полосы сверху и снизу, мало графики.', {
     colors: { accent: '#9A5B2E', accent2: '#5F726D', ink: '#1B2220', paper: '#D9DDDC', text: '#F4EBDD' },
     fonts: { head: 'spectral', body: 'spectral' }, headWeight: 400, headCase: 'normal', align: 'left', scale: 0.95, headItalic: true,
-    captions: { font: 'body', size: 4.8, weight: 400, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'fade', words: 7 },
+    captions: { font: 'body', size: 5.4, weight: 700, case: 'normal', color: 'text', back: 'shadow', active: 'none', activeColor: 'accent', enter: 'fade', words: 6 },
     plate: 'none', radius: 0, tilt: 0, texture: 'grain', line: 0.25, rough: false, motion: 'calm', frame: 'cinema' })
 ]
 

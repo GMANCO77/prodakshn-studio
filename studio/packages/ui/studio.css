@@ -672,9 +672,10 @@ code { font-family: var(--mono); font-size: .88em; overflow-wrap: anywhere; }
 .graphic-grid, .technique-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); gap: 26px 18px; max-width: 1180px; }
 .graphic-grid.wide, .technique-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
 .graphic-card { display: grid; grid-template-rows: auto auto 1fr auto; justify-items: start; gap: 6px; min-width: 0; }
-.graphic-card .scene-preview, .graphic-card img { width: 100%; margin-bottom: 4px; border-radius: 10px; }
+.graphic-card .scene-preview, .graphic-card video { display: block; width: 100%; margin-bottom: 4px; border-radius: 10px; }
 .graphic-card h3, .graphic-card h4 { font-size: 15px; }
 .graphic-card p { font-size: 14px; }
+.graphic-card video { aspect-ratio: 16 / 9; object-fit: cover; background: #1D1519; }
 .technique-grid .graphic-card { grid-template-rows: auto auto 1fr auto auto; }
 .graphic-card .needs-photo { color: var(--muted); font-size: 13px; }
 .quick-list { display: grid; gap: 1px; max-width: 760px; margin: 0; padding: 0; list-style: none; }

@@ -1,6 +1,6 @@
 import { refuse } from './errors.mjs'
 import { sketchValue } from './sketch.mjs'
-import { contrast, fittedBox, fonts, mix } from './looks.mjs'
+import { contrast, fitted, fonts, linesOf, mix } from './looks.mjs'
 
 // Готовая графика, которая работает в любом стиле и не требует фото. Каждая — рисунок (sketch.mjs), собранный из полей:
 // цвета, шрифты, плашки и движение берутся из стиля ролика, раскладка — из формата кадра.
@@ -30,6 +30,9 @@ function stage(p, vertical, half = 50, open = 'slide') {
   return { x0, x1, y0, y1, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, at, tall: share => (y1 - y0) * share, beside,
     ground: (background, elements) => ({ background, ...(beside ? { place: 'beside', ...(half === 50 ? {} : { half }), ...(open === 'slide' ? {} : { open }) } : {}), elements }) }
 }
+// Сколько кадра отдать словам: короткому списку хватает половины, длинному — больше, иначе буквы мельчают.
+// Не больше 56%: дальше у человека срезает рот (проверка рендером 2026-12-25).
+const roomFor = items => items.length > 3 || items.join('').length > 70 ? 56 : 50
 const quoted = value => /^[«"“]/.test(value) ? value : '«' + value + '»'
 const unit = value => /^[\p{L}₽$€]/u.test(value) ? '\u00a0' + value : value
 const origin = (p, s, left, at) => p.source ? [{ kind: 'text', text: p.source, x: s.cx, y: s.y1, w: s.w, h: s.tall(0.1), valign: 'bottom', ...left, size: 4.2, font: 'body', weight: 500, opacity: 0.75, at, enter: 'fade' }] : []
@@ -45,16 +48,16 @@ export const graphics = [
   graphic('list', 'Список под речь', 'Перечисление: новый пункт яркий, сказанные бледнеют. Время пунктов — под слова.', 5000,
     [text('title', 'Заголовок списка', 40, false), lines('items', 'Пункты, каждый с новой строки', 2, 5, 46)],
     { title: 'Что проверить', items: ['Документы на квартиру', 'Долги по коммуналке', 'Кто прописан'] },
-    (p, { vertical, durationMs, left, even }) => {
-      const s = stage(p, vertical)
+    (p, { vertical, durationMs, left, stack }) => {
+      const s = stage(p, vertical, vertical ? roomFor(p.items) : 50)
       const count = p.items.length
-      const from = p.title ? 0.2 : 0
-      const row = (1 - from) / count
+      const from = p.title ? 0.24 : 0
       const step = Math.min(1500, durationMs * 0.78 / count)
+      const { size, rows } = stack(p.items, s, from, 0.97, 11)
       return s.ground('paper', [
-        ...(p.title ? [{ kind: 'text', text: p.title, x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(0.16), size: 5, ...left, font: 'body', weight: 500, opacity: 0.75, at: 80, enter: 'fade' }] : []),
-        ...p.items.map((item, index) => ({ kind: 'text', text: item, x: s.cx, y: s.at(from + row * (index + 0.5)), w: s.w, h: s.tall(row * 0.86), size: even(p.items, s, row * 0.86, 11), ...left, plate: 'accent', at: 220 + step * index,
-          ...(index ? {} : { sound: 'swish' }), ...(index < count - 1 ? { to: { opacity: 0.55, at: 520 + step * (index + 1), ms: 300 } } : {}) }))
+        ...(p.title ? [{ kind: 'text', text: p.title, x: s.cx, y: s.y0, valign: 'top', w: s.w, h: s.tall(0.16), size: 5, ...left, font: 'body', weight: 500, opacity: 0.8, at: 80, enter: 'fade' }] : []),
+        ...p.items.map((item, index) => ({ kind: 'text', text: item, x: s.cx, ...rows[index], w: s.w, size, ...left, plate: 'accent', at: 220 + step * index,
+          ...(index ? {} : { sound: 'swish' }), ...(index < count - 1 ? { to: { opacity: 0.6, at: 520 + step * (index + 1), ms: 300 } } : {}) }))
       ])
     }),
   graphic('compare', 'Было и стало', 'Старое зачёркивается, новое встаёт на его место: до и после, миф и правда.', 4200,
@@ -85,14 +88,21 @@ export const graphics = [
         { kind: 'number', value: p.value, ...sign, x, y: vertical ? 57 : 38, w, align: 'left', size: vertical ? 18 : 22, at: 60, enter: 'rise', sound: 'thud' },
         ...line(p.caption, vertical ? 66.4 : 58, vertical ? 6.6 : 14, 7.4, 420), ...line(p.source, vertical ? 71.6 : 70, vertical ? 3 : 6, 4.2, 760, { weight: 500, opacity: 0.8 })
       ] }
+      // Подпись и источник вместе: число и полоса поднимаются, чтобы не лечь на слова.
+      const full = Boolean(p.caption && p.source)
       // Длина полос — настоящее отношение чисел.
       const max = Math.max(Math.abs(p.from), Math.abs(p.value), 1e-9)
-      const bar = (value, y, color, line, at) => ({ kind: 'line', points: [[s.x0 + 1, s.at(y)], [s.x0 + 1 + (s.w - 2) * Math.max(0.03, Math.abs(value) / max), s.at(y)]], color, line, at, enterMs: 620 })
+      // Полосы стоят там же, где числа: слева или по центру, как выравнивает стиль.
+      const bar = (value, y, color, line, at) => {
+        const long = (s.w - 2) * Math.max(0.03, Math.abs(value) / max)
+        const from = left.align === 'left' ? s.x0 + 1 : s.cx - long / 2
+        return { kind: 'line', points: [[from, s.at(y)], [from + long, s.at(y)]], color, line, at, enterMs: 620 }
+      }
       return s.ground('paper', [
         { kind: 'number', value: p.from, ...sign, x: s.cx, y: s.y0, valign: 'top', w: s.w, ...left, size: 6, font: 'body', weight: 700, at: 60, enter: 'fade' },
         { ...bar(p.from, 0.22, 'ink', 2.4, 140), opacity: 0.45 },
-        { kind: 'number', value: p.value, ...sign, x: s.cx, y: s.at(0.46), w: s.w, ...left, size: 17, at: 860, enter: 'fade' },
-        { ...bar(p.value, 0.7, strong, 4.4, 760), sound: 'riser' },
+        { kind: 'number', value: p.value, ...sign, x: s.cx, y: s.at(full ? 0.4 : 0.46), w: s.w, ...left, size: full ? 13 : 17, at: 860, enter: 'fade' },
+        { ...bar(p.value, full ? 0.6 : 0.7, strong, full ? 3.4 : 4.4, 760), sound: 'riser' },
         ...about(1, 1300), ...origin(p, s, left, 1400)
       ])
     }),
@@ -110,7 +120,7 @@ export const graphics = [
       return s.ground('paper', [
         ...Array.from({ length: 10 }, (_, index) => ({ kind: 'path', d: person, x: s.x0 + step * (index % columns + 0.5), y: s.at(rows > 1 ? 0.1 + 0.22 * Math.floor(index / columns) : 0.14), size,
           fill: index < count ? strong : 'ink', opacity: index < count ? 1 : 0.16, at: index < count ? 260 + index * 60 : 80, enter: index < count ? 'rise' : 'fade', ...(index === 0 ? { sound: 'swish' } : {}) })),
-        { kind: 'number', value: p.value, suffix: '%', x: s.cx, y: s.at(rows > 1 ? p.source ? 0.54 : 0.6 : p.source ? 0.44 : 0.5), w: s.w, ...left, size: vertical ? p.source ? 14 : 19 : 16, at: 300 + count * 60, enter: 'rise' },
+        { kind: 'number', value: p.value, suffix: '%', x: s.cx, y: s.at(rows > 1 ? p.source ? 0.54 : 0.6 : p.source ? 0.46 : 0.53), w: s.w, ...left, size: vertical ? p.source ? 13 : 17 : 16, at: 300 + count * 60, enter: 'rise' },
         ...(p.caption ? [{ kind: 'text', text: p.caption, x: s.cx, y: s.at(p.source ? 0.85 : 1), valign: 'bottom', w: s.w, h: s.tall(p.source ? 0.18 : 0.2), ...left, size: 6, font: 'body', weight: 700, at: 620 + count * 60, enter: 'fade' }] : []),
         ...origin(p, s, left, 1000)
       ])
@@ -182,26 +192,27 @@ export const graphics = [
   graphic('name', 'Имя и роль', 'Представить говорящего один раз. Стоит поверх видео, на лицо не ложится.', 3000,
     [text('text', 'Имя', 40), text('role', 'Кто это', 50, false)],
     { text: 'Анна Петрова', role: 'юрист по недвижимости' },
-    (p, { vertical }) => ({ background: 'none', elements: [
-      { kind: 'text', text: p.text, x: vertical ? 47 : 31, y: vertical ? 53 : 64.5, w: vertical ? 78 : 50, h: vertical ? 6 : 10, size: 8, align: 'left', plate: 'auto', at: 40, sound: 'swish' },
-      ...(p.role ? [{ kind: 'text', text: p.role, x: vertical ? 47 : 31, y: vertical ? 58.6 : 74.5, w: vertical ? 78 : 50, h: vertical ? 4 : 7, size: 4.8, align: 'left', font: 'body', weight: 700, plate: 'none', at: 240, enter: 'fade' }] : [])
+    (p, { vertical, bare }) => ({ background: bare ? 'shade' : 'none', elements: [
+      { kind: 'text', text: p.text, x: vertical ? 47 : 31, y: vertical ? 53 : 64, w: vertical ? 78 : 50, h: vertical ? 4.9 : 9, size: 8, align: 'left', plate: 'auto', at: 40, sound: 'swish' },
+      ...(p.role ? [{ kind: 'text', text: p.role, x: vertical ? 47 : 31, y: vertical ? 59.2 : 75, w: vertical ? 78 : 50, h: vertical ? 4.4 : 7, size: 5.4, align: 'left', font: 'body', weight: 700, plate: 'none', at: 240, enter: 'fade' }] : [])
     ] })),
   graphic('note', 'Тезис поверх видео', 'Короткий вывод на плашке, пока человек говорит. На лицо не ложится.', 2400,
     [text('text', 'Тезис', 50)], { text: 'Сначала договор, потом деньги' },
-    (p, { vertical }) => ({ background: 'none', elements: [
+    (p, { vertical, bare }) => ({ background: bare ? 'shade' : 'none', elements: [
       { kind: 'text', text: p.text, x: 50, y: vertical ? 56 : 69, w: 82, h: vertical ? 10 : 16, size: 9, plate: 'auto', at: 0, sound: 'pop' }
     ] })),
   graphic('chat', 'Вопрос и ответ', 'Диалог словами: вопросы клиента слева, ответы справа, по очереди.', 4800,
     [lines('items', 'Реплики по очереди, каждая с новой строки', 2, 4, 60)],
     { items: ['Сколько стоит ремонт?', 'Скажу точно после замера', 'А замер платный?'] },
-    (p, { vertical, durationMs, even }) => {
-      const s = stage(p, vertical)
+    (p, { vertical, durationMs, stack }) => {
+      const s = stage(p, vertical, vertical ? roomFor(p.items) : 50)
       const count = p.items.length
-      const size = even(p.items, { ...s, w: s.w * 0.7 }, 0.84 / count, 9)
       const step = Math.min(1500, durationMs * 0.78 / count)
+      const { size, rows, broken } = stack(p.items, { ...s, w: s.w * 0.74 }, 0, 1, 9)
       return s.ground('paper', p.items.map((item, index) => {
         const mine = index % 2 === 1
-        return { kind: 'text', text: item, x: mine ? s.x1 - s.w * 0.42 : s.x0 + s.w * 0.42, y: s.at((index + 0.5) / count), w: s.w * 0.84, h: s.tall(0.84 / count), size, align: mine ? 'right' : 'left',
+        // Строки разбиты заранее, поэтому плашка ответа обнимает слова, а не тянется пустой на всю ширину.
+        return { kind: 'text', text: broken[index], x: mine ? s.x1 - s.w * 0.44 : s.x0 + s.w * 0.44, ...rows[index], w: s.w * 0.88, size, align: mine ? 'right' : 'left',
           plate: mine ? 'solid' : 'none', at: 160 + step * index, enter: mine ? 'right' : 'left', ...(index ? {} : { sound: 'pop' }) }
       }))
     }),
@@ -217,14 +228,36 @@ export const graphics = [
 // Раскладка под кадр и стиль: выравнивание и размер крупных слов.
 const layout = (vertical, durationMs, look) => ({ vertical, durationMs, left: look?.align === 'left' ? { align: 'left' } : {},
   scale: size => Math.min(40, size * (look?.scale ?? 1)),
+  // Стиль без плашек: надпись поверх видео держится на затемнении, иначе на светлой одежде её не видно.
+  bare: Boolean(look) && ['none', 'underline'].includes(look.plate),
   // Бледный акцент (розовый на розовом, жёлтый на белом) для линий и фигур не годится: берём следующий заметный цвет стиля.
   strong: look ? ['accent', 'accent2'].find(key => contrast(look.colors[key], look.colors.paper) >= 2.4) ?? 'ink' : 'accent',
   tint: look ? mix(look.colors.accent, look.colors.paper, 0.38) : 'accent2',
-  // Один кегль на все строки списка: наибольший, при котором помещается каждая.
-  even: (items, s, share, size) => {
+  // Один кегль на весь список: наибольший, при котором все пункты помещаются друг под другом. Длинный пункт занимает две строки,
+  // короткому лишнее место не достаётся. rows — где стоит каждый пункт, broken — его строки.
+  stack: (items, s, from, to, limit) => {
     const font = look?.fonts.head ?? 'golos'
-    const [wide, tall] = vertical ? [s.w, s.h * share * 1.778] : [s.w * 1.778, s.h * share]
-    return Math.max(3.4, Math.min(...items.map(item => fittedBox(item, size * (look?.scale ?? 1), wide, tall, font, look?.headCase === 'upper', 1.24))))
+    const upper = look?.headCase === 'upper'
+    const ratio = vertical ? 1.778 : 0.5625 // во сколько раз высота кадра больше ширины
+    const wide = vertical ? s.w : s.w / ratio // ширина и высота в процентах короткой стороны
+    const tall = s.h * (to - from) * (vertical ? ratio : 1)
+    const [line, gap] = [1.2, 0.42]
+    const count = (text, size) => linesOf(text, size, wide * 0.96, font, upper)
+    let size = Math.min(limit * (look?.scale ?? 1), ...items.map(item => fitted(item, 40, wide * 0.96, font, upper)))
+    const need = value => items.reduce((sum, item) => sum + count(item, value).length * line * value, 0) + (items.length - 1) * gap * value
+    while (size > 3.4 && (need(size) > tall || items.some(item => count(item, size).length > 3))) size *= 0.97
+    const broken = items.map(item => count(item, size).join('\n'))
+    const unit = s.h * (to - from) / tall // процент короткой стороны в процентах высоты кадра
+    // Свободное место делится между пунктами, но список не разваливается.
+    const air = Math.min(gap * 2.2 * size, gap * size + (tall - need(size)) / Math.max(1, items.length - 1))
+    let y = s.at(from) + (tall - need(size) - (air - gap * size) * (items.length - 1)) * unit / 2
+    const rows = broken.map(text => {
+      const h = text.split('\n').length * line * size * unit
+      const row = { y: y + h / 2, h: h * 1.04 }
+      y += h + air * unit
+      return row
+    })
+    return { size, rows, broken }
   } })
 
 export const findGraphic = id => graphics.find(item => item.id === id)

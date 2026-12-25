@@ -5,6 +5,11 @@ import { besideOf, halfOf, onVideo, panelBox, panelShare } from './stage.mjs'
 // Рисует графику и субтитры в стиле ролика для момента времени t. Без React и Remotion внутри: функция h (createElement)
 // приходит снаружи, поэтому один и тот же код работает в сборщике (editor) и на экране «Стили и приёмы» (packages/ui).
 
+// Тень под буквами на видео: плотный тёмный край держит белые буквы даже на белой рубашке, широкий ореол — на пёстром фоне.
+// Слоёв много намеренно: одна мягкая тень на светлом кадре не видна (проверка 2026-12-24).
+export const letterShadow = unit => [[0, 0.03, 0.04, 0.9], [0, 0, 0.07, 0.85], [0, 0, 0.13, 0.7], [0, 0.04, 0.3, 0.6], [0, 0, 0.6, 0.45]]
+  .map(([x, y, blur, alpha]) => `${x}px ${(unit * y).toFixed(2)}px ${(unit * blur).toFixed(2)}px rgba(0,0,0,${alpha})`).join(', ')
+
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value))
 const ease = value => 1 - (1 - clamp(value)) ** 3
 const inOut = value => { const v = clamp(value); return v < 0.5 ? 4 * v ** 3 : 1 - (-2 * v + 2) ** 3 / 2 }
@@ -37,8 +42,8 @@ function torn(seed) {
 const noise = (frequency, alpha, size) => 'url("data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size +
   '"><filter id="n"><feTurbulence type="fractalNoise" baseFrequency="' + frequency + '" numOctaves="3" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 ' + alpha +
   '"/></filter><rect width="100%" height="100%" filter="url(#n)"/></svg>') + '")'
-const paperNoise = 'radial-gradient(circle at 50% 42%, rgba(255,255,255,.16), rgba(0,0,0,.07) 100%),' + noise('0.55 0.8', '0.5 -0.22', 320)
-const grainNoise = noise('0.9', '0.6 -0.27', 260)
+const paperNoise = 'radial-gradient(circle at 50% 42%, rgba(255,255,255,.16), rgba(0,0,0,.07) 100%),' + noise('0.55 0.8', '0.34 -0.16', 320)
+const grainNoise = noise('0.9', '0.34 -0.17', 260)
 
 function textureStyle(look, side, ink) {
   const thin = Math.max(1, side * 0.0018)
@@ -173,7 +178,7 @@ export function createScene(h) {
         item = { ...item, size: Math.min(item.size, maxWidth / side * 100 / wideAs(say(item.value), font)) }
       }
       const kind = item.kind === 'number' ? 'none' : !item.plate ? 'none' : item.plate === 'auto' ? look.plate : item.plate === 'accent' ? accentMark(look) : item.plate
-      const size = item.kind === 'number' ? px(item.size) : fittedBox(shown, px(item.size), maxWidth * (['none', 'underline', 'marker'].includes(kind) ? 1 : 0.84), item.h ? item.h * height / 100 : 0, font, upper, kind === 'underline' ? 1.24 : head ? 1.08 : 1.2)
+      const size = item.kind === 'number' ? px(item.size) : fittedBox(shown, px(item.size), maxWidth * (['none', 'underline'].includes(kind) ? 1 : kind === 'marker' ? 0.93 : 0.84), item.h ? item.h * height / 100 : 0, font, upper, kind === 'underline' ? 1.24 : head ? 1.08 : 1.2)
       const fill = colorOf(look, item.plateColor ?? 'accent')
       const plate = plateStyle(look, kind, fill, size, shown, side)
       // markMs — маркер идёт по строкам вслед за голосом, а не разом под всем текстом.
@@ -189,7 +194,7 @@ export function createScene(h) {
         textTransform: upper ? 'uppercase' : 'none', lineHeight: kind === 'underline' ? 1.24 : head ? 1.08 : 1.2, letterSpacing: head && size > side * 0.09 ? '-0.015em' : 0,
         color: colorOf(look, item.color ?? base), textWrap: 'balance', whiteSpace: item.kind === 'number' ? 'nowrap' : 'pre-line',
         fontVariantNumeric: 'lining-nums tabular-nums',
-        ...(onDark && !plate && kind !== 'marker' && contrast(colorOf(look, item.color ?? base), '#000000') > 7 ? { textShadow: `0 ${px(0.25)}px ${px(1.6)}px rgba(0,0,0,.8), 0 0 ${px(0.5)}px rgba(0,0,0,.75), 0 0 ${px(4)}px rgba(0,0,0,.6)` } : {}),
+        ...(onDark && !plate && kind !== 'marker' && contrast(colorOf(look, item.color ?? base), '#000000') > 7 ? { textShadow: letterShadow(size) } : {}),
         ...plate, ...(plate && item.color && contrast(colorOf(look, item.color), fill) >= 3 ? { color: colorOf(look, item.color) } : {}), ...(plate && look.tilt ? { rotate: -look.tilt + 'deg' } : {})
       } }, mark ? h('span', { style: { ...mark, ...(slow ? { padding: 0 } : { boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone' }), ...(item.color ? { color: colorOf(look, item.color) } : {}) } }, inner) : inner,
       // Зачёркивание: та же строка поверх, но видна только черта, поэтому она точно ложится на каждую строку.
@@ -347,8 +352,8 @@ export function createScene(h) {
       // Рядом с графикой строки обязаны поместиться в свою полосу.
       maxWidth, beside && vertical ? (bottom - top) / 100 * height : 0, font, upper, 1.21)
     const under = ground ? colorOf(look, ground) : null
-    // Плашка цвета самой графики не видна и только сдвигает строку от общего края.
-    const box = captions.back === 'box' && captionBox(look).toLowerCase() !== under?.toLowerCase()
+    // На самой графике плашка не нужна: фон ровный, а тёмный прямоугольник спорит с рисунком и теснит подписи.
+    const box = captions.back === 'box' && !under
     let color = look.colors[captions.color]
     if (under && !box && contrast(color, under) < 4.5) color = readableOn(under, look.colors)
     const active = look.colors[captions.activeColor]
@@ -358,7 +363,7 @@ export function createScene(h) {
     const outline = size * 0.13
     const effect = under || box || captions.back === 'none' ? {} : captions.back === 'outline' ?
       { WebkitTextStroke: outline + 'px #000', paintOrder: 'stroke fill', textShadow: `0 ${size * 0.07}px ${size * 0.12}px rgba(0,0,0,.5)` } :
-      { textShadow: `0 ${size * 0.03}px ${size * 0.05}px rgba(0,0,0,.55), 0 0 ${size * 0.28}px rgba(0,0,0,.6)` }
+      { textShadow: letterShadow(size) }
     const list = words?.length ? words : text.split(/\s+/).map(word => ({ text: word }))
     return h('div', { style: { position: 'absolute', left: beside && !vertical ? half + '%' : 0, right: 0,
       // В широком кадре строки растут вверх от нижнего края: вторая строка не должна доставать до подбородка.

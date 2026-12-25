@@ -147,8 +147,13 @@ export function clearOfFace(sketch, faces, vertical, bandTop) {
   if (top >= chin || bottom <= head) return sketch
   const below = [chin + 0.5, bandTop], above = [12.5, head - 0.8]
   const fits = ([a, b]) => b - a >= bottom - top
-  const [a, b] = fits(below) ? below : fits(above) ? above : below[1] - below[0] >= above[1] - above[0] ? below : above
+  // Ни под подбородком, ни над головой не хватает места: надпись занимает и полосу субтитра (он на это время прячется),
+  // а не мельчает до нечитаемой.
+  const roomy = [chin + 0.5, 73]
+  const room = ([a, b]) => b - a
+  const chosen = fits(below) ? below : fits(above) ? above : room(roomy) > Math.max(room(below), room(above)) ? roomy : room(below) >= room(above) ? below : above
+  const [a, b] = chosen
   const k = Math.max(0.5, Math.min(1, (b - a) / (bottom - top)))
-  const start = b === bandTop ? a : b - (bottom - top) * k
+  const start = chosen !== above ? a : b - (bottom - top) * k
   return { ...sketch, elements: sketch.elements.map(item => !written(item) ? item : { ...item, y: start + (item.y - top) * k, size: Math.max(4, item.size * k), ...(item.h ? { h: item.h * k } : {}) }) }
 }
