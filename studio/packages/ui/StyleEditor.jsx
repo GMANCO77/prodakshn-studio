@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fonts, lookRemarks, looks, ownFamily } from '../contracts/looks.mjs'
 import { findGraphic, sketchOf } from '../contracts/graphics.mjs'
+import { Button, Counter, Field, More, Options } from './glass.jsx'
 import { ScenePreview, useFonts } from './ScenePreview.jsx'
 import { useClientFonts } from './client-files.mjs'
 
@@ -27,14 +28,12 @@ const lines = text => text.split('\n').map(line => line.trim()).filter(Boolean)
 const isReady = name => [...looks.map(item => item.title), 'vox', 'demo'].some(title => title.toLowerCase() === name.trim().toLowerCase())
 
 function Choice({ label, options, value, onChange }) {
-  return <fieldset className="style-choice">
-    <legend>{label}</legend>
-    <div>{options.map(([option, title]) => <button type="button" key={String(option)} aria-pressed={option === value} onClick={() => onChange(option)}>{title}</button>)}</div>
-  </fieldset>
+  return <Options label={label} value={value} onChoose={onChange} options={options} />
 }
 function Slider({ label, min, max, step, value, unit = '', onChange }) {
-  return <label className="style-slider"><span>{label}<output>{shown(value)}{unit}</output></span>
-    <input type="range" min={min} max={max} step={step} value={value} onChange={event => onChange(Number(event.target.value))} /></label>
+  return <label className="style-slider"><span>{label}<output><Counter value={value} />{unit}</output></span>
+    <input type="range" min={min} max={max} step={step} value={value} aria-valuetext={shown(value) + unit} style={{ '--progress': (value - min) / (max - min) * 100 + '%' }}
+      onChange={event => onChange(Number(event.target.value))} /></label>
 }
 function ColorField({ title, use, value, onChange }) {
   const [text, setText] = useState(value)
@@ -153,8 +152,8 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
     })
   }
 
-  const leave = <button type="button" className="outline-button" disabled={busy} onClick={() => dirty && asking !== 'leave' ? setAsking('leave') : onClose()}>
-    {asking === 'leave' && dirty ? 'Точно выйти без сохранения?' : 'К стилям'}</button>
+  const leave = <Button disabled={busy} onClick={() => dirty && asking !== 'leave' ? setAsking('leave') : onClose()}>
+    {asking === 'leave' && dirty ? 'Точно выйти без сохранения?' : 'К стилям'}</Button>
   const head = <header className="page-head">
     <div>
       <h1 ref={heading} tabIndex={-1}>{whole ? 'Стиль «' + start.name + '»' : 'Новый стиль'}</h1>
@@ -187,7 +186,7 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
     <div className="style-settings">
       {on(3) && <section>{!whole && <h2>Как назвать</h2>}
         <label className="style-name">Название
-          <input value={name} maxLength={60} required placeholder="Кофейня Зерно" onChange={event => { setName(event.target.value); setError('') }}
+          <Field className="w-full" value={name} maxLength={60} required placeholder="Кофейня Зерно" onChange={value => { setName(value); setError('') }}
             aria-invalid={Boolean(badName)} aria-describedby="style-name-hint" />
           <small id="style-name-hint">{badName || 'По клиенту: нейросеть найдёт стиль по имени в задании.'}</small></label>
       </section>}
@@ -203,8 +202,7 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
         <Slider label="Размер субтитров" min={3.5} max={14} step={0.1} {...field('captions', 'size')} />
       </section>}
 
-      {on(3) && <details className="style-more">
-        <summary>Ещё настройки: субтитры, плашки, движение</summary>
+      {on(3) && <More label="Ещё настройки: субтитры, плашки, движение" className="style-more">
         <div className="style-settings">
           <section><h2>Заголовки</h2>
             <Choice label="Толщина" options={weights} {...field('headWeight')} value={nearest(look.headWeight, weights)} />
@@ -237,7 +235,7 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
             <Choice label="Как двигается графика" options={motions} {...field('motion')} />
           </section>
         </div>
-      </details>}
+      </More>}
 
       {on(3) && saves && <section><h2>Правила для нейросети</h2>
         <label>Если есть. Каждое с новой строки
@@ -262,11 +260,11 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
 
       <footer className="style-actions">
         {error && <p role="alert" className="error">{error}</p>}
-        {!whole && <button type="button" className="outline-button" disabled={busy} onClick={() => setStep(step - 1)}>Назад</button>}
-        {!whole && step < naming ? <button className="primary-button">Дальше: {steps[step + 1].toLowerCase()}</button> :
-          <button className="primary-button" disabled={busy || Boolean(badName) || (!saves && !canApply)}>{busy ? 'Сохраняем…' : saves ? 'Сохранить стиль' : 'Поставить в ролик'}</button>}
-        {whole && dirty && <button type="button" className="outline-button" disabled={busy} onClick={() => {
-          setLook(origin.look); setName(origin.title); setNotes(origin.notes); setDropped([]); setError(''); setAsking(null) }}>Вернуть как было</button>}
+        {!whole && <Button disabled={busy} onClick={() => setStep(step - 1)}>Назад</Button>}
+        {!whole && step < naming ? <Button main type="submit">{'Дальше: ' + steps[step + 1].toLowerCase()}</Button> :
+          <Button main type="submit" disabled={busy || Boolean(badName) || (!saves && !canApply)}>{busy ? 'Сохраняем…' : saves ? 'Сохранить стиль' : 'Поставить в ролик'}</Button>}
+        {whole && dirty && <Button disabled={busy} onClick={() => {
+          setLook(origin.look); setName(origin.title); setNotes(origin.notes); setDropped([]); setError(''); setAsking(null) }}>Вернуть как было</Button>}
         {start.name && <button type="button" className="quiet danger-link" disabled={busy} onBlur={() => setAsking(null)}
           onClick={() => asking === 'remove' ? attempt(async () => onRemoved(await bridge.removeStyle(start.name))) : setAsking('remove')}>
           {asking === 'remove' ? 'Точно убрать «' + start.name + '»?' : 'Убрать стиль'}</button>}
@@ -277,9 +275,5 @@ export function StyleEditor({ start, bases, format, bridge, canApply, onChange, 
 }
 
 function Swatches({ label, colors, value, onChange }) {
-  return <fieldset className="style-choice style-swatches">
-    <legend>{label}</legend>
-    <div>{colorFields.map(([key]) => <button type="button" key={key} aria-pressed={key === value} onClick={() => onChange(key)}>
-      <i style={{ background: colors[key] }} />{colorTitles[key]}</button>)}</div>
-  </fieldset>
+  return <Options label={label} value={value} onChoose={onChange} options={colorFields.map(([key]) => [key, <><i className="swatch" style={{ background: colors[key] }} />{colorTitles[key]}</>])} />
 }

@@ -1,5 +1,6 @@
 import { dollars, spendingDays, usageTiles } from './model.mjs'
 import { icon, icons, Tabs } from './parts.jsx'
+import { Button } from './glass.jsx'
 
 const day = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long' })
 const shortDay = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' })
@@ -21,7 +22,7 @@ export function DiagnosticsPage({ tab, usageEnabled, children }) {
 export function Usage({ usage, onReload }) {
   const { value, at, error, busy } = usage
   if (!value) return error ? <><p role="alert" className="error">{error}</p>
-    <button type="button" className="outline-button" disabled={busy} onClick={onReload}>Повторить</button></> :
+    <Button disabled={busy} onClick={onReload}>Повторить</Button></> :
     <p role="status">Считаем расходы и место…</p>
   return <>
     <ul className="usage-tiles">{usageTiles(value).map(tile => <li key={tile.key} className={'usage-tile usage-' + tile.key}>

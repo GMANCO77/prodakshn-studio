@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { checklist, missingCategories, statuses } from '../contracts/workshop.mjs'
+import { Button, More } from './glass.jsx'
 
 const seconds = value => (value / 1000).toLocaleString('ru-RU', { maximumFractionDigits: 3 }) + ' с'
 
@@ -37,11 +38,11 @@ export function Workshop({ bridge }) {
     <h1>Мастерская стилей</h1>
     <p>Выбери ролик, который нравится. Студия разберёт его на кадры и склейки, а Claude опишет, из чего сделан стиль.</p>
     <div className="workshop-actions">
-      <button type="button" className={reference ? 'outline-button' : 'primary-button'} disabled={busy} onClick={() => run(async () => {
+      <Button main={!reference} disabled={busy} onClick={() => run(async () => {
         setReadingVideo(true)
         try { await open(bridge.analyze) } finally { setReadingVideo(false) }
-      })}>{reference ? 'Выбрать другой MP4' : 'Выбрать MP4'}</button>
-      {readingVideo && <button type="button" className="outline-button" onClick={() => bridge.cancelVideo().catch(() => {})}>Отменить извлечение</button>}
+      })}>{reference ? 'Выбрать другой MP4' : 'Выбрать MP4'}</Button>
+      {readingVideo && <Button onClick={() => bridge.cancelVideo().catch(() => {})}>Отменить извлечение</Button>}
       <button type="button" className="quiet" disabled={busy} onClick={() => run(() => open(bridge.open))}>Открыть готовый report.json</button>
     </div>
     {busy && <p role="status">{readingVideo ? 'Разбираем ролик на кадры…' : analyzing ? 'Claude разбирает стиль…' : 'Работаем…'}</p>}
@@ -63,37 +64,36 @@ export function Workshop({ bridge }) {
       </div>
       <h2 className="section-title">Разбор</h2>
       <div className="workshop-actions">
-        <button type="button" className={terminalReady || observations ? 'outline-button' : 'primary-button'} disabled={busy} onClick={() => run(async () => {
+        <Button main={!(terminalReady || observations)} disabled={busy} onClick={() => run(async () => {
           if (await bridge.openClaude(reference.referenceId)) setTerminalReady(true)
-        })}>Открыть Claude Code</button>
-        {terminalReady && <button type="button" className={observations ? 'outline-button' : 'primary-button'} disabled={busy} onClick={() => run(async () => {
+        })}>Открыть Claude Code</Button>
+        {terminalReady && <Button main={!observations} disabled={busy} onClick={() => run(async () => {
           const answer = await bridge.loadClaudeAnswer(reference.referenceId)
           if (answer) setObservations(answer)
-        })}>Загрузить ответ Claude Code</button>}
-        {analyzing && <button type="button" className="outline-button" onClick={() => bridge.cancelClaude(reference.referenceId).catch(() => {})}>Отменить разбор</button>}
-        <button type="button" className={observations ? 'primary-button' : 'outline-button'} disabled={busy || observations === null} onClick={() => run(async () => {
+        })}>Загрузить ответ Claude Code</Button>}
+        {analyzing && <Button onClick={() => bridge.cancelClaude(reference.referenceId).catch(() => {})}>Отменить разбор</Button>}
+        <Button main={observations} disabled={busy || observations === null} onClick={() => run(async () => {
           if (await bridge.exportReport(reference.referenceId)) setNotice('Отчёт сохранён.')
-        })}>Сохранить отчёт</button>
+        })}>Сохранить отчёт</Button>
       </div>
-      <details className="workshop-other">
-        <summary>Другие способы разбора</summary>
+      <More label="Другие способы разбора" className="workshop-other">
         <div className="workshop-actions">
-          <button type="button" className="outline-button" disabled={busy} onClick={() => run(async () => {
+          <Button disabled={busy} onClick={() => run(async () => {
             setAnalyzing(true)
             try {
               const answer = await bridge.claude(reference.referenceId)
               if (answer) setObservations(answer)
             } finally { setAnalyzing(false) }
-          })}>Авторазбор через Anthropic</button>
-          <button type="button" className="outline-button" disabled={busy} onClick={() => run(async () => {
+          })}>Авторазбор через Anthropic</Button>
+          <Button disabled={busy} onClick={() => run(async () => {
             if (await bridge.prepareAi(reference.referenceId)) setNotice('Пакет сохранён. Используй PROMPT.txt и кадры для разбора.')
-          })}>Сохранить пакет для ИИ</button>
-          <button type="button" className="outline-button" disabled={busy} onClick={() => run(async () => {
+          })}>Сохранить пакет для ИИ</Button>
+          <Button disabled={busy} onClick={() => run(async () => {
             const answer = await bridge.readAnswer(reference.referenceId)
             if (answer) setObservations(answer)
-          })}>Импортировать ответ ИИ</button>
+          })}>Импортировать ответ ИИ</Button>
         </div>
-      </details>
+      </More>
       {terminalReady && <p>В терминале попроси Claude Code прочитать <code>PROMPT.txt</code> и сохранить разбор в <code>answer.json</code>.</p>}
       {observations !== null && <div aria-label="Результат разбора">
         {missing.length > 0 && <p role="status">Неполный разбор. Нет наблюдений по разделам: {missing.join(', ')}.</p>}

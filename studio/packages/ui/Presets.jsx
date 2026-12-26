@@ -7,6 +7,7 @@ import { findGraphic, graphicParameters, graphics, sketchOf } from '../contracts
 import { sketchPreset } from '../contracts/sketch.mjs'
 import { withPaths } from '../contracts/client-files.mjs'
 import { icon, icons } from './parts.jsx'
+import { Button, Choice, LinkButton, Window, WindowClose } from './glass.jsx'
 import { ScenePreview } from './ScenePreview.jsx'
 import { failureText, StyleEditor } from './StyleEditor.jsx'
 import { StyleLibrary } from './StyleLibrary.jsx'
@@ -93,7 +94,7 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
     setNotice(null)
     setEditing(startOf(value, { ...options, drawn: body && lookOf(body).name === value.name ? drawn : [] }))
   }
-  const editButton = (value, label, options) => canEdit && <button type="button" className="outline-button" onClick={() => edit(value, options)}>{icon(icons.settings, 16)}{label}</button>
+  const editButton = (value, label, options) => canEdit && <Button onClick={() => edit(value, options)} icon={icon(icons.settings, 16)} iconPosition="start">{label}</Button>
   const voxLook = lookOf({ styleId: 'vox' })
   // Стили клиентов основой не предлагаем: цвета и шрифты одного клиента не должны попасть к другому.
   const bases = [...looks, ...styles.filter(style => style.id === 'vox').map(style => ({ id: style.id, title: 'VOX', use: style.description, look: voxLook }))]
@@ -121,8 +122,8 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
         {project && <p>Для проекта «{project.title}»</p>}
       </div>
       <div className="page-actions">
-        {project && <a className="outline-button" href={'#/' + project.id + (selected ? '/' + selected.id : '')}>Вернуться к проекту</a>}
-        {canEdit && <button type="button" className="primary-button" onClick={() => edit(looks[0].look, { step: 0 })}>{icon(icons.add, 16)}Создать стиль</button>}
+        {project && <LinkButton href={'#/' + project.id + (selected ? '/' + selected.id : '')}>Вернуться к проекту</LinkButton>}
+        {canEdit && <Button main onClick={() => edit(looks[0].look, { step: 0 })} icon={icon(icons.add, 16)} iconPosition="start">Создать стиль</Button>}
       </div>
     </header>
     {!canEdit && <p className="preset-hint">Создать стиль для клиента можно в программе Studio на компьютере.</p>}
@@ -143,10 +144,10 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
         } catch (failure) { setNotice({ text: failureText(failure) }) }
       }}>Вернуть</button>}</p>}</div>
 
-    {selected && body && <div className="format-row" role="group" aria-label="Формат кадра">
+    {selected && body && <div className="format-row">
       <strong>Формат кадра</strong>
-      {Object.keys(formats).map(id => <button type="button" key={id} aria-pressed={id === format} disabled={!canApply || id === format}
-        onClick={() => apply({ format: id, title: 'Формат ' + id + ', ' + formatTitles[id].toLowerCase() })}><b>{id}</b> {formatTitles[id]}</button>)}
+      <Choice label="Формат кадра" value={format} disabled={!canApply} onChoose={id => id !== format && apply({ format: id, title: 'Формат ' + id + ', ' + formatTitles[id].toLowerCase() })}
+        options={Object.keys(formats).map(id => ({ value: id, label: <><b>{id}</b> {formatTitles[id]}</> }))} />
     </div>}
 
     {ownLook && <>
@@ -158,13 +159,12 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
     </>}
     {shelf.length > 0 && <>
       <h2 className="section-title">Стили клиентов</h2>
-      {owners.length > 1 && <div className="format-row" role="group" aria-label="Чьи стили показать">
-        {[null, ...owners].map(name => <button type="button" key={name ?? ''} aria-pressed={name === shownOwner} onClick={() => setOwner(name)}>{name ?? 'Все'}</button>)}
-      </div>}
+      {owners.length > 1 && <Choice label="Чьи стили показать" value={shownOwner ?? ''} onChoose={name => setOwner(name || null)}
+        options={[{ value: '', label: 'Все' }, ...owners.map(name => ({ value: name, label: name }))]} />}
       <div className="look-grid">{shelf.filter(style => !shownOwner || style.client === shownOwner).map(style => <LookCard key={style.look.name} title={style.look.name} look={style.look}
         use={'Правил: ' + style.notes.length + ', своей графики: ' + style.graphics.length} current={isClient(style)}
         chosen={look.name === style.look.name} onChoose={() => setTried(style.look)}>
-        <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ look: style.look, title: 'Стиль «' + style.look.name + '»' })}>Поставить в ролик</button>
+        <Button disabled={!canApply} onClick={() => apply({ look: style.look, title: 'Стиль «' + style.look.name + '»' })}>Поставить в ролик</Button>
         {bridge?.editStyle && editButton(style.look, 'Изменить', { style })}
         {bridge?.clients && <a className="quiet" href={'#/clients/' + encodeURIComponent(style.client)}>Всё о клиенте</a>}
       </LookCard>)}</div>
@@ -172,12 +172,12 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
     <h2 className="section-title">{shelf.length || ownLook ? 'Готовые стили' : 'Стиль ролика'}</h2>
     <div className="look-grid">
       {looks.map(item => <LookCard key={item.id} {...item} current={!ownLook && body?.look?.name === item.title} chosen={look === item.look || (look !== ownLook && look.name === item.title)} onChoose={() => setTried(item.look)}>
-        <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ look: item.look, title: 'Стиль «' + item.title + '»' })}>Поставить в ролик</button>
+        <Button disabled={!canApply} onClick={() => apply({ look: item.look, title: 'Стиль «' + item.title + '»' })}>Поставить в ролик</Button>
         {editButton(item.look, 'Взять за основу')}
       </LookCard>)}
       {styles.filter(style => style.id === 'vox').map(style => <LookCard key={style.id} id={style.id} title="VOX" use={style.description} look={lookOf({ styleId: 'vox' })}
         current={body?.styleId === 'vox'} chosen={look.name === 'VOX'} onChoose={() => setTried(lookOf({ styleId: 'vox' }))}>
-        <button type="button" className="outline-button" disabled={!canApply} onClick={() => apply({ id: 'vox', title: 'Стиль VOX' })}>Поставить в ролик</button>
+        <Button disabled={!canApply} onClick={() => apply({ id: 'vox', title: 'Стиль VOX' })}>Поставить в ролик</Button>
         {editButton(voxLook, 'Взять за основу')}
       </LookCard>)}
     </div>
@@ -190,8 +190,8 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
         {client.graphics.map(sketch => <article className="graphic-card" key={sketch.name}>
           <ScenePreview look={look} sketch={sketch} duration={3000} format={vertical ? '9:16' : '16:9'} label={'Рисунок клиента: ' + sketch.name} />
           <h3>{sketch.name}</h3>
-          <button type="button" className="outline-button" disabled={!canApply}
-            onClick={() => onApply({ id: sketchPreset, title: sketch.name, sketch, fields: [], durationMs: 3000, previewLook: inUse, vertical })}>Добавить</button>
+          <Button disabled={!canApply}
+            onClick={() => onApply({ id: sketchPreset, title: sketch.name, sketch, fields: [], durationMs: 3000, previewLook: inUse, vertical })}>Добавить</Button>
         </article>)}
       </div> : <p className="preset-hint">Своих рисунков пока нет. Попроси нейросеть нарисовать и сохранить стиль — они появятся здесь.</p>}
     </>}
@@ -203,14 +203,14 @@ export function PresetCatalog({ available, stylesAvailable, sync, project, selec
         <ScenePreview look={look} sketch={example(item.id, look, vertical)} duration={item.durationMs} format={vertical ? '9:16' : '16:9'} label={'Пример: ' + item.title} />
         <h3>{item.title}</h3>
         <p>{item.use}</p>
-        <button type="button" className="outline-button" disabled={!canApply} onClick={() => onApply({ ...item, build: undefined, look: undefined, previewLook: inUse, vertical })}>Добавить</button>
+        <Button disabled={!canApply} onClick={() => onApply({ ...item, build: undefined, look: undefined, previewLook: inUse, vertical })}>Добавить</Button>
       </article>)}
     </div>
     <h2 className="section-title">Быстрые вставки</h2>
     <p className="preset-hint">Одно слово или цифра. Место выбирается само, чтобы не закрыть лицо.</p>
     <ul className="quick-list">{presets.map(preset => <li key={preset.id}>
       <div><strong>{preset.title}</strong><p>{preset.use}</p></div>
-      <button type="button" className="outline-button" disabled={!available || !selected} onClick={() => onApply(preset)}>Добавить в ролик</button>
+      <Button disabled={!available || !selected} onClick={() => onApply(preset)}>Добавить в ролик</Button>
     </li>)}</ul>
     <StyleLibrary readLibrary={readLibrary} canApply={canApply} onApply={onApply} />
   </section>
@@ -237,7 +237,6 @@ function GraphicPreview({ preset, form }) {
 }
 
 export function PresetDialog({ preset, projectTitle, versionTitle, baseId, cursorMs, readRevision, pickImage, onClose, onSubmit, busy, error }) {
-  const modal = useRef(null)
   const [revision, setRevision] = useState(null)
   const [added, setAdded] = useState([])
   const [selected, setSelected] = useState({})
@@ -247,15 +246,6 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
   const [attempt, setAttempt] = useState(0)
   const [form, setForm] = useState({})
   const graphic = findGraphic(preset.id)
-  useEffect(() => {
-    const dialog = modal.current
-    const opener = document.activeElement
-    dialog.showModal()
-    return () => {
-      dialog.close()
-      if (opener?.isConnected) opener.focus()
-    }
-  }, [])
   useEffect(() => {
     let current = true
     readRevision(baseId).then(value => {
@@ -328,10 +318,8 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
     const assets = added.filter(asset => preset.fields.some(field => field.type === 'image' && parameters[field.key] === asset.id))
     onSubmit({ ...timing, parameters, assets })
   }
-  return <dialog className="project-dialog preset-dialog" ref={modal} aria-labelledby="preset-dialog-title"
-    onCancel={event => { event.preventDefault(); if (!busy && !picking) onClose() }}>
+  return <Window title={preset.title} className="preset-dialog" busy={busy || picking} onClose={onClose}>
     <form onSubmit={submit} onChange={event => { if (graphic) setForm(Object.fromEntries(new FormData(event.currentTarget))) }}>
-      <h2 id="preset-dialog-title">{preset.title}</h2>
       <p>{projectTitle} · {versionTitle}</p>
       {loadError ? <><p className="dialog-error" role="alert">{loadError}</p>
         <button type="button" onClick={() => { setLoadError(''); setAttempt(value => value + 1) }}>Повторить загрузку</button></> :
@@ -373,9 +361,9 @@ export function PresetDialog({ preset, projectTitle, versionTitle, baseId, curso
         </>}
       {(error || fieldError) && <p className="dialog-error" role="alert">{fieldError || error}</p>}
       <div className="dialog-actions">
-        <button type="button" disabled={busy || picking} onClick={onClose}>Отмена</button>
+        <WindowClose disabled={busy || picking}>Отмена</WindowClose>
         <button className="primary-button" disabled={busy || picking || !enoughTime}>{busy ? 'Отправляем…' : 'Применить и собрать'}</button>
       </div>
     </form>
-  </dialog>
+  </Window>
 }

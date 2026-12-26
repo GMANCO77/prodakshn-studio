@@ -5,6 +5,7 @@ import { createDelivery } from '../observability/delivery.mjs'
 import { history, studioHealth } from './health.mjs'
 import { LocalBuilder } from './LocalBuilder.jsx'
 import { date, onlineWorkers, projectHref } from './parts.jsx'
+import { Button, Field, More, Select } from './glass.jsx'
 
 const componentNames = { desktop: 'Приложение', web: 'Веб', api: 'API', worker: 'Сборщик' }
 const dateLabel = event => date(event.timestamp)
@@ -69,7 +70,7 @@ export function DiagnosticCenter({ data, bridge, ...details }) {
         <p>{item.hint}</p>
         {item.projectId && <a href={projectHref(item.projectId)}>Открыть ролик</a>}
       </li>)}</ul>}
-      {journal.state === 'failed' && <button type="button" className="outline-button" onClick={() => setReload(value => value + 1)}>Проверить ещё раз</button>}
+      {journal.state === 'failed' && <Button onClick={() => setReload(value => value + 1)}>Проверить ещё раз</Button>}
     </section>
 
     <section className="health-builders" aria-label="Сборщики">
@@ -91,10 +92,9 @@ export function DiagnosticCenter({ data, bridge, ...details }) {
       </li>)}</ul> : <p>{journal.state === 'loading' ? 'Загружаем…' : journal.state === 'failed' ? 'Журнал не открылся.' : 'Записей пока нет. Ошибки и запуски сборщика появятся здесь сами.'}</p>}
     </section>
 
-    <details className="health-details">
-      <summary>Подробности для разработчика</summary>
+    <More label="Подробности для разработчика" className="health-details">
       <EventTable projects={data.projects} trash={data.trash ?? []} workers={data.workers} expectedEngineRelease={data.expectedEngineRelease} {...details} />
-    </details>
+    </More>
   </>
 }
 
@@ -174,26 +174,17 @@ function EventTable({
       {builds.map(([label, value]) => <div key={label}><dt>{label}</dt><dd><code title={value}>{value.slice(0, 12)}</code></dd></div>)}
     </dl>}
     <div className="diagnostic-controls">
-      <label>Проект<select value={projectId} onChange={event => setProjectId(event.target.value)} disabled={saving}>
-        <option value="">Рабочее пространство</option>
-        {projects.map(project => <option key={project.id} value={project.id}>{project.title}</option>)}
-        {trash.map(project => <option key={project.id} value={project.id}>{project.title} (в корзине)</option>)}
-      </select></label>
-      <label>Код запроса или задания<input type="search" value={code} onChange={event => setCode(event.target.value)} /></label>
-      <label>Компонент<select value={component} onChange={event => setComponent(event.target.value)}>
-        <option value="">Все компоненты</option>
-        {Object.entries(componentNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-      </select></label>
-      <label>Уровень<select value={level} onChange={event => setLevel(event.target.value)}>
-        <option value="">Все уровни</option>
-        {diagnosticLevels.map(value => <option key={value}>{value}</option>)}
-      </select></label>
-      <button type="button" className="outline-button" disabled={loading || saving}
-        onClick={() => setReload(value => value + 1)}>Обновить</button>
-      {localSnapshot && (!projectId || localComponent === 'desktop') && <button type="button" className="outline-button"
-        disabled={saving} onClick={sendLocal}>{localComponent === 'desktop' ? 'Отправить журнал приложения' : 'Отправить журнал вкладки'}</button>}
-      <button type="button" className="outline-button" disabled={!events.length}
-        onClick={() => download(events)}>Скачать JSONL</button>
+      <Select label="Проект" value={projectId} onChoose={setProjectId} disabled={saving} options={[['', 'Рабочее пространство'],
+        ...projects.map(project => [project.id, project.title]), ...trash.map(project => [project.id, project.title + ' (в корзине)'])]} />
+      <label>Код запроса или задания<Field type="search" className="w-full" value={code} onChange={setCode} /></label>
+      <Select label="Компонент" value={component} onChoose={setComponent} options={[['', 'Все компоненты'], ...Object.entries(componentNames)]} />
+      <Select label="Уровень" value={level} onChoose={setLevel} options={[['', 'Все уровни'], ...diagnosticLevels.map(value => [value, value])]} />
+      <Button disabled={loading || saving}
+        onClick={() => setReload(value => value + 1)}>Обновить</Button>
+      {localSnapshot && (!projectId || localComponent === 'desktop') && <Button
+        disabled={saving} onClick={sendLocal}>{localComponent === 'desktop' ? 'Отправить журнал приложения' : 'Отправить журнал вкладки'}</Button>}
+      <Button disabled={!events.length}
+        onClick={() => download(events)}>Скачать JSONL</Button>
     </div>
     {error && <p role="alert" className="notice error">{error}</p>}
     {notice && <p role="status" className="notice">{notice}</p>}

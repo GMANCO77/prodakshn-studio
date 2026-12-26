@@ -19,6 +19,7 @@ import { createDelivery } from '../observability/delivery.mjs'
 import { readDiagnosticLines } from '../observability/report.mjs'
 import { DiagnosticsPage, Usage } from './Usage.jsx'
 import { AboutStudio } from './AboutStudio.jsx'
+import { Button, Field, Slide, Toast, Window, WindowClose } from './glass.jsx'
 import { Opening } from './Opening.jsx'
 import { Workshop } from './Workshop.jsx'
 import { buildHeader, diagnosticBuildId, StudioTransportError, traceHeader } from '../observability/request.mjs'
@@ -344,7 +345,7 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
 
   async function updateProject(kind, item, title) {
     if (kind !== 'restore') setProjectError('')
-    await run(async () => {
+    return run(async () => {
       const route = kind === 'create' ? 'projects' : 'projects/' + item.id + '/' + kind
       const body = kind === 'purge' ? { confirm: true, archivedAt: item.archived_at } : title === undefined ? undefined : { title }
       const submit = () => http(route, { method: 'POST', body })
@@ -600,7 +601,7 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
       <Brand />
       {resuming === 'checking' ? null : <>
         <div className="sign-in-title"><h1>Нет связи со студией</h1><p>Проверь интернет и попробуй ещё раз. Входить заново не нужно.</p></div>
-        <button className="primary-button" onClick={resume}>Повторить</button>
+        <Button main wide onClick={() => resume()}>Повторить</Button>
         <button className="text-button" onClick={() => setResuming(null)}>Войти с паролем</button></>}
     </div>
   </div>
@@ -615,8 +616,8 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
         event.preventDefault()
         const url = new FormData(event.currentTarget).get('address')
         run(async () => { const value = await bridge.setServer(url); setLogin(null); setOrigin(value); setConfiguration(false) })
-      }}><label>Адрес студии<input name="address" type="url" placeholder="https://studio.example" defaultValue={origin ?? ''} required /></label>
-        <button className="primary-button" disabled={busy}>Подключить</button>
+      }}><label>Адрес студии<Field name="address" type="url" size="lg" className="w-full" clearable={false} placeholder="https://studio.example" defaultValue={origin ?? ''} required /></label>
+        <Button main wide size="lg" type="submit" disabled={busy}>Подключить</Button>
         {session && <button type="button" className="text-button" onClick={() => setConfiguration(false)}>Назад к проектам</button>}</form> :
         <form onSubmit={event => {
           event.preventDefault()
@@ -629,9 +630,9 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
             setLogin(next)
           })
         }}>
-          <label>Почта<input name="email" type="email" autoComplete="username" required /></label>
-          <label>Пароль<input name="password" type="password" autoComplete="current-password" required /></label>
-          <button className="primary-button" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</button>
+          <label>Почта<Field name="email" size="lg" className="w-full" clearable={false} type="email" autoComplete="username" required /></label>
+          <label>Пароль<Field name="password" size="lg" className="w-full" clearable={false} type="password" autoComplete="current-password" required /></label>
+          <Button main wide size="lg" type="submit" disabled={busy || origin === null}>{busy ? 'Подключаемся…' : 'Войти'}</Button>
         </form>}
       {configuration && bridge?.pickMediaFolder && session && <div>
         {mediaFolder && <p>{mediaFolder}</p>}
@@ -665,15 +666,15 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
         {trash.length === 0 ? <p>Корзина пуста. Удалённые проекты попадают сюда, и их можно восстановить.</p> :
           <ul>{trash.map(item => <li key={item.id}>
             <div><strong>{item.title}</strong><span>В корзине с {date(item.archived_at)}</span></div>
-            <button type="button" className="outline-button" disabled={busy || sync !== 'ready'} aria-label={'Восстановить ' + item.title}
-              onClick={() => updateProject('restore', item)}>Восстановить</button>
-            {data.projectPurgeEnabled && <button className="danger-button" type="button" disabled={busy || sync !== 'ready'}
-              aria-label={'Удалить навсегда ' + item.title} onClick={() => showProjectDialog('purge', item)}>Удалить навсегда</button>}
+            <Button disabled={busy || sync !== 'ready'} aria-label={'Восстановить ' + item.title}
+              onClick={() => updateProject('restore', item)}>Восстановить</Button>
+            {data.projectPurgeEnabled && <Button danger disabled={busy || sync !== 'ready'}
+              aria-label={'Удалить навсегда ' + item.title} onClick={() => showProjectDialog('purge', item)}>Удалить навсегда</Button>}
           </li>)}</ul>}
         {data.projectPurgeEnabled && <div className="trash-cleanup">
           <h2>Превью удалённых проектов</h2>
           <p>Через сутки после удаления они стираются сами, когда сборщик свободен. Кнопка стирает их, не дожидаясь сборщика. Исходники и финалы на Google Drive останутся.</p>
-          <button type="button" className="outline-button" disabled={busy || sync !== 'ready'} onClick={cleanupPurgedPreviews}>Стереть превью</button>
+          <Button disabled={busy || sync !== 'ready'} onClick={cleanupPurgedPreviews}>Стереть превью</Button>
         </div>}
       </section> : !project ? <ProjectsHome data={data} sync={sync} busy={busy} desktop={Boolean(bridge)}
         stagedId={stagedId} onStage={setStagedId} onTask={startFromTask} onCreate={() => showProjectDialog('create')} onRetry={() => run(() => refreshStudio())}
@@ -695,9 +696,8 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
       </ProjectView>}
     </main>
     <div className="toasts">
-      {error && <p className="toast bad" role="alert"><span>{error}</span>
-        <button type="button" className="icon-button" aria-label="Закрыть сообщение" onClick={() => setError('')}>{icon(icons.close, 15)}</button></p>}
-      <div className="live-region" role="status">{message && <p className="toast">{message}</p>}</div>
+      {error && <Toast bad role="alert" onClose={() => setError('')}>{error}</Toast>}
+      <div className="live-region" role="status">{message && <Toast>{message}</Toast>}</div>
     </div>
     {projectDialog && <ProjectDialog key={projectDialog.kind} {...projectDialog} busy={busy} error={projectError}
       onClose={() => setProjectDialog(null)} onTrash={() => showProjectDialog('trash')}
@@ -708,49 +708,32 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
 }
 
 function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit }) {
-  const modal = useRef(null)
-  useEffect(() => {
-    const dialog = modal.current
-    const opener = document.activeElement
-    dialog.showModal()
-    dialog.querySelector('[data-dialog-focus]')?.focus()
-    return () => {
-      dialog.close()
-      if (opener?.isConnected) opener.focus()
-    }
-  }, [])
-
   const purging = kind === 'purge'
   const removing = kind === 'trash' || purging
   const creating = kind === 'create'
-  const [confirmed, setConfirmed] = useState(false)
   const titles = { create: 'Новый проект', rename: 'Настройки проекта', trash: 'Переместить в корзину?', purge: 'Удалить проект навсегда?' }
-  return <dialog className="project-dialog" ref={modal} aria-labelledby="project-dialog-title"
-    onCancel={event => { event.preventDefault(); if (!busy) onClose() }}>
+  return <Window title={titles[kind]} busy={busy} onClose={onClose}>
     <form onSubmit={event => {
       event.preventDefault()
       const title = removing ? undefined : new FormData(event.currentTarget).get('title').trim()
-      if (busy || (purging && !confirmed)) return
-      if (removing || title) onSubmit(title)
+      if (!busy && !purging && (removing || title)) onSubmit(title)
     }}>
-      <h2 id="project-dialog-title">{titles[kind]}</h2>
       {purging ? <>
         <p>Проект «{project.title}», его монтажные версии, комментарии и задания будут удалены у всех участников. Восстановить проект будет нельзя.</p>
         <p>Превью будут поставлены в очередь отложенной очистки. Исходники и финалы в Google Drive, общие ассеты и локальные черновики останутся.</p>
-        <label><input type="checkbox" checked={confirmed} required disabled={busy}
-          onChange={event => setConfirmed(event.target.checked)} /> Понимаю, что проект нельзя восстановить.</label>
       </> : removing ? <p>Проект «{project.title}» исчезнет из списка у всех участников.
         Его можно восстановить вместе с версиями и комментариями.</p> :
-        <label>Название проекта<input name="title" data-dialog-focus defaultValue={creating ? '' : project.title}
+        <label>Название проекта<input name="title" data-window-focus defaultValue={creating ? '' : project.title}
           maxLength={100} required /></label>}
       {error && <p className="dialog-error" role="alert">{error}</p>}
+      {purging && <Slide danger pending="Удаляем" done="Удалён" disabled={busy} onConfirm={() => onSubmit()}>Удалить навсегда</Slide>}
       <div className="dialog-actions">
         {kind === 'rename' && <button className="text-button danger-link" type="button" disabled={busy} onClick={onTrash}>Удалить проект…</button>}
-        <button className="dialog-cancel" type="button" disabled={busy} data-dialog-focus={removing ? '' : undefined} onClick={onClose}>Отмена</button>
-        <button className={removing ? 'danger-button' : 'primary-button'} type="submit" disabled={busy || (purging && !confirmed)}>
-          {purging ? 'Удалить навсегда' : removing ? 'Переместить в корзину' : creating ? 'Создать' : 'Сохранить название'}
-        </button>
+        <WindowClose disabled={busy} data-window-focus={removing ? '' : undefined}>Отмена</WindowClose>
+        {!purging && <button className={removing ? 'danger-button' : 'primary-button'} type="submit" disabled={busy}>
+          {removing ? 'Переместить в корзину' : creating ? 'Создать' : 'Сохранить название'}
+        </button>}
       </div>
     </form>
-  </dialog>
+  </Window>
 }

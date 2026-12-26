@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { findTechnique } from '../contracts/style-techniques.mjs'
+import { Button, Field, More } from './glass.jsx'
 
 function SourceLink({ href, children }) {
   return <a href={href} target="_blank" rel="noreferrer">{children} ↗</a>
@@ -32,7 +33,7 @@ function LibraryContent({ library, canApply, onApply }) {
   return <div className="style-library-content">
     <p>Карты, фото в рваных рамках и переходы в журнальном стиле. Для части приёмов нужны фото. Наведи на карточку, чтобы посмотреть движение.</p>
     <label className="style-search">Найти приём
-      <input type="search" value={query} onChange={event => setQuery(event.target.value)}
+      <Field type="search" className="w-full" value={query} onChange={setQuery}
         placeholder="Карта, переход или V08" />
     </label>
     <p className="live-region" role="status">{matches.every(group => !group.entries.length) ? 'Приёмов по этому запросу нет.' : ''}</p>
@@ -46,13 +47,12 @@ function LibraryContent({ library, canApply, onApply }) {
           <h4>{entry.title}</h4>
           <p>{technique?.use}</p>
           {photos > 0 && <p className="needs-photo">{photos > 1 ? 'Нужны фото: ' + photos : 'Нужно фото'}</p>}
-          {technique && <button type="button" className="outline-button" disabled={!canApply} aria-label={'Добавить ' + entry.title}
-            onClick={() => onApply(technique)}>Добавить в ролик</button>}
+          {technique && <Button disabled={!canApply} aria-label={'Добавить ' + entry.title}
+            onClick={() => onApply(technique)}>Добавить в ролик</Button>}
         </article>
       })}</div>
     </section>)}
-    <details className="style-examples">
-      <summary>Правила и исходники стилей</summary>
+    <More label="Правила и исходники стилей" className="style-examples">
       <ul className="style-sources">
         <li><SourceLink href={vox.rules}>Правила монтажа VOX</SourceLink></li>
         <li><SourceLink href={vox.library}>Библиотека VOX</SourceLink></li>
@@ -63,7 +63,7 @@ function LibraryContent({ library, canApply, onApply }) {
       </ul>
       <p>Видео-примеры — на общем Google Диске, «Стили (1)» → «vox (1)» → «Демо (1)»: {vox.demos.join(', ')}.</p>
       <p>Примеры монтажа — «Клиенты (1)» → «test (1)» → «Экспорт (1)»: {cases.map(item => item.title).join(', ')}.</p>
-    </details>
+    </More>
   </div>
 }
 
@@ -80,15 +80,13 @@ function LibraryLoader({ readLibrary, canApply, onApply }) {
   if (library) return <LibraryContent library={library} canApply={canApply} onApply={onApply} />
   if (failed) return <div className="style-library-content">
     <p role="status">Библиотека не загрузилась.</p>
-    <button type="button" onClick={() => { setFailed(false); setAttempt(value => value + 1) }}>Повторить</button>
+    <Button onClick={() => { setFailed(false); setAttempt(value => value + 1) }}>Повторить</Button>
   </div>
   return <p className="style-library-content" role="status">Загружаем библиотеку…</p>
 }
 
 export function StyleLibrary({ readLibrary, canApply, onApply }) {
-  const [opened, setOpened] = useState(false)
-  return <details className="style-library" onToggle={event => { if (event.currentTarget.open) setOpened(true) }}>
-    <summary>Приёмы журнального стиля VOX: карты, фото, переходы</summary>
-    {opened && <LibraryLoader readLibrary={readLibrary} canApply={canApply} onApply={onApply} />}
-  </details>
+  return <More label="Приёмы журнального стиля VOX: карты, фото, переходы" className="style-library">
+    <LibraryLoader readLibrary={readLibrary} canApply={canApply} onApply={onApply} />
+  </More>
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ownFamily } from '../contracts/looks.mjs'
 import { icon, icons } from './parts.jsx'
+import { Button, Field, LinkButton } from './glass.jsx'
 import { forgetClientFiles, useClientFiles, useClientFonts } from './client-files.mjs'
 import { Markdown } from './Markdown.jsx'
 import { LookCard, startStyle } from './Presets.jsx'
@@ -77,12 +78,12 @@ function ClientList({ clients, bridge, projects, error, missing, onChange }) {
   return <section className="page" aria-labelledby="clients-title">
     <header className="page-head">
       <div><h1 id="clients-title">Клиенты</h1><p>Стиль, правила и файлы каждого клиента. Нейросеть берёт их, когда в задании есть его имя.</p></div>
-      {!naming && <button type="button" className="primary-button" onClick={() => setNaming(true)}>{icon(icons.add, 16)}Новый клиент</button>}
+      {!naming && <Button main onClick={() => setNaming(true)} icon={icon(icons.add, 16)} iconPosition="start">Новый клиент</Button>}
     </header>
     {naming && <form className="client-new" onSubmit={create}>
-      <label>Имя клиента<input name="name" autoFocus required maxLength={60} placeholder="Кофейня Зерно" onChange={() => setFailure('')} /></label>
-      <button className="primary-button">Создать</button>
-      <button type="button" className="outline-button" onClick={() => { setNaming(false); setFailure('') }}>Отмена</button>
+      <label>Имя клиента<Field name="name" className="w-full" autoFocus required maxLength={60} placeholder="Кофейня Зерно" onChange={() => setFailure('')} /></label>
+      <Button main type="submit">Создать</Button>
+      <Button onClick={() => { setNaming(false); setFailure('') }}>Отмена</Button>
       {failure && <p className="error" role="alert">{failure}</p>}
     </form>}
     {missing && <p className="notice">Клиента «{missing}» нет в общей папке.</p>}
@@ -123,9 +124,9 @@ function Client({ client, bridge, projects, onChange }) {
     <header className="page-head">
       <div className="client-title"><Plate client={client} /><h1 id="client-title">{client.name}</h1></div>
       <div className="page-actions">
-        <a className="outline-button" href={clientHref()}>Все клиенты</a>
-        <button type="button" className="outline-button" disabled={busy} onClick={() => attempt(() => bridge.clients.openFolder(client.name))}>Открыть папку</button>
-        <button type="button" className="primary-button" disabled={busy} onClick={() => add()}>{icon(icons.add, 16)}Добавить файлы</button>
+        <LinkButton href={clientHref()}>Все клиенты</LinkButton>
+        <Button disabled={busy} onClick={() => attempt(() => bridge.clients.openFolder(client.name))}>Открыть папку</Button>
+        <Button main disabled={busy} onClick={() => add()} icon={icon(icons.add, 16)} iconPosition="start">Добавить файлы</Button>
       </div>
     </header>
     <div role="status" className="live-region">{message && <p className={'notice' + (message.bad ? ' error' : '')}>{message.text}</p>}</div>
@@ -133,9 +134,9 @@ function Client({ client, bridge, projects, onChange }) {
     <h2 className="section-title">Стиль</h2>
     {client.styles.length > 0 ? <div className="look-grid">{client.styles.map(style => <LookCard key={style.look.name} title={style.look.name} look={style.look}
       use={style.reels.length ? 'Роликов на нём: ' + style.reels.length : 'Роликов на нём ещё не было'} onChoose={() => edit(style)} label="Настроить стиль">
-      <button type="button" className="outline-button" onClick={() => edit(style)}>{icon(icons.settings, 16)}Настроить</button>
+      <Button onClick={() => edit(style)} icon={icon(icons.settings, 16)} iconPosition="start">Настроить</Button>
     </LookCard>)}</div> : <div className="client-empty"><p>Стиля ещё нет: ролики выйдут в готовом стиле студии.</p>
-      <button type="button" className="outline-button" onClick={() => edit()}>{icon(icons.add, 16)}Создать стиль</button></div>}
+      <Button onClick={() => edit()} icon={icon(icons.add, 16)} iconPosition="start">Создать стиль</Button></div>}
 
     {graphics.length > 0 && <>
       <h2 className="section-title">Заготовки</h2>
@@ -179,11 +180,11 @@ function Rules({ client, notes, bridge, onChange }) {
     {draft ? <form className="client-rules-form" onSubmit={save}>
       <label>Правила целиком<textarea rows={22} value={draft.text} onChange={event => setDraft({ ...draft, text: event.target.value })} /></label>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="page-actions"><button className="primary-button">Сохранить правила</button>
-        <button type="button" className="outline-button" onClick={() => { setDraft(null); setError('') }}>Отмена</button></div>
+      <div className="page-actions"><Button main type="submit">Сохранить правила</Button>
+        <Button onClick={() => { setDraft(null); setError('') }}>Отмена</Button></div>
     </form> : client.rules ? <div className={'client-document' + (long && !open ? ' folded' : '')}>
       <div inert={long && !open ? true : undefined}><Markdown text={client.rules} /></div>
-      {long && <button type="button" className="outline-button" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Свернуть' : 'Показать целиком'}</button>}
+      {long && <Button aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Свернуть' : 'Показать целиком'}</Button>}
     </div> : !notes.length && <p>Правил ещё нет. Напиши их здесь или добавь готовый файл .md.</p>}
   </>
 }

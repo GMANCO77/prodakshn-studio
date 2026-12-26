@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { localBuilderView } from './model.mjs'
+import { Button } from './glass.jsx'
 
 // Сборщик остановили здесь кнопкой: о таком выключении студия не предупреждает.
 const stoppedKey = 'prodakshn-studio-builder-stopped'
@@ -60,7 +61,7 @@ export function LocalBuilder({ bridge, expected }) {
     await check()
   }
   return <section className="local-builder" aria-label="Сборщик на этом компьютере">
-    <button type="button" className={view.main ? 'primary-button' : 'outline-button'} disabled={view.waiting} onClick={press}>{view.button}</button>
+    <Button main={view.main} disabled={view.waiting} onClick={press}>{view.button}</Button>
     <p role="status">{view.text}</p>
     {status.running && !status.background && !view.waiting && <button type="button" className="quiet" onClick={stop}>Остановить</button>}
     {error && <p className="error" role="alert">{error}</p>}

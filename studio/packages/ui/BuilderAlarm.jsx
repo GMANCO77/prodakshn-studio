@@ -3,6 +3,7 @@ import { failureText } from './StyleEditor.jsx'
 import { when } from './DiagnosticCenter.jsx'
 import { lostBuilders } from './health.mjs'
 import { stoppedHere } from './LocalBuilder.jsx'
+import { Button } from './glass.jsx'
 
 const hiddenKey = 'prodakshn-studio-alarm-hidden'
 const readHidden = () => { try { return sessionStorage.getItem(hiddenKey) } catch { return null } }
@@ -51,7 +52,7 @@ export function BuilderAlarm({ data, bridge }) {
       <p>{starting ? 'Запускаем. Обычно это меньше минуты.' : (queued ? 'Роликов ждёт сборки: ' + queued + '. ' : 'Новые ролики не соберутся. ') +
         (!here ? 'Включи компьютер со сборщиком и нажми в программе «Запустить сборщик».' : local.running ? 'Он включён, но не выходит на связь. Проверь интернет.' : 'Его можно включить прямо здесь.')}</p>
       {error && <p className="error">{error}</p>}</div>
-    {here && !local.running && <button type="button" className="primary-button" disabled={starting} onClick={start}>{starting ? 'Запускаем…' : 'Запустить'}</button>}
+    {here && !local.running && <Button main disabled={starting} onClick={start}>{starting ? 'Запускаем…' : 'Запустить'}</Button>}
     <button type="button" className="quiet" onClick={hide}>Скрыть</button>
   </aside>
 }
