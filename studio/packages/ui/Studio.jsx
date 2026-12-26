@@ -699,7 +699,7 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
       {error && <Toast bad role="alert" onClose={() => setError('')}>{error}</Toast>}
       <div className="live-region" role="status">{message && <Toast>{message}</Toast>}</div>
     </div>
-    {projectDialog && <ProjectDialog key={projectDialog.kind} {...projectDialog} busy={busy} error={projectError}
+    {projectDialog && <ProjectDialog what={projectDialog} key={projectDialog.kind} {...projectDialog} busy={busy} error={projectError}
       onClose={() => setProjectDialog(null)} onTrash={() => showProjectDialog('trash')}
       onSubmit={title => updateProject(projectDialog.kind, projectDialog.project, title)} />}
     {presetDialog && <PresetDialog {...presetDialog} busy={busy} error={presetError} pickImage={bridge?.pickStyleImage}
@@ -707,12 +707,12 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
   </div>
 }
 
-function ProjectDialog({ kind, project, busy, error, onClose, onTrash, onSubmit }) {
+function ProjectDialog({ what, kind, project, busy, error, onClose, onTrash, onSubmit }) {
   const purging = kind === 'purge'
   const removing = kind === 'trash' || purging
   const creating = kind === 'create'
   const titles = { create: 'Новый проект', rename: 'Настройки проекта', trash: 'Переместить в корзину?', purge: 'Удалить проект навсегда?' }
-  return <Window title={titles[kind]} busy={busy} onClose={onClose}>
+  return <Window title={titles[kind]} what={what} busy={busy} onClose={onClose}>
     <form onSubmit={event => {
       event.preventDefault()
       const title = removing ? undefined : new FormData(event.currentTarget).get('title').trim()

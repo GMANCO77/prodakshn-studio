@@ -97,7 +97,7 @@ export function Player({ playback, artifact, preview, selected, revisionMap, not
     const target = event.target
     const action = hotkey({ key: event.key, shiftKey: event.shiftKey, ctrlKey: event.ctrlKey, metaKey: event.metaKey,
       altKey: event.altKey, targetTag: target?.tagName ?? '', editable: Boolean(target?.isContentEditable),
-      dialogOpen: Boolean(document.querySelector('dialog[open]')) })
+      dialogOpen: Boolean(document.querySelector('.window')) })
     if (!action) return
     if (action.type === 'comment') {
       // onCommentKey opens the comment field and says whether there was one; without it (no preview) the key stays.

@@ -40,6 +40,7 @@ export function WarmUp({ onReady }) {
     const drawn = () => [...root.current.querySelectorAll('[data-glass-host]')].every(host => host.hasAttribute('data-glass-ready'))
     let timer
     const check = () => {
+      if (!root.current) return // «Кольцо» уже убрали
       if (performance.now() - started > 40000) return onReady()
       if (!drawn()) return timer = setTimeout(check, 200)
       setOpen(true)
@@ -137,9 +138,12 @@ export function Counter({ value }) {
 const twoDigits = { maximumFractionDigits: 2 }
 
 // Окно поверх студии. busy — закрыть нельзя, идёт работа. Фокус — на [data-window-focus], если он есть.
-export function Window({ title, busy, onClose, className = '', children }) {
+// what — что в окне. Открыли другое, пока прежнее тает, — окно остаётся, а прежнее закрытие отменяется.
+export function Window({ title, busy, what, onClose, className = '', children }) {
   const [open, setOpen] = useState(true)
   const body = useRef(null)
+  const closing = useRef(0)
+  useEffect(() => { setOpen(true); return () => clearTimeout(closing.current) }, [what])
   useEffect(() => {
     const frame = requestAnimationFrame(() => body.current?.querySelector('[data-window-focus]')?.focus())
     return () => cancelAnimationFrame(frame)
@@ -147,7 +151,7 @@ export function Window({ title, busy, onClose, className = '', children }) {
   return <GlassDialog open={open} onOpenChange={next => {
     if (next || busy) return
     setOpen(false)
-    setTimeout(onClose, 160) // окно успевает растаять
+    closing.current = setTimeout(onClose, 160) // окно успевает растаять
   }}>
     <GlassDialogContent dim={0.5} tint={0.86} className="window-pane !w-[min(32rem,calc(100%-2rem))]">
       <GlassDialogTitle>{title}</GlassDialogTitle>

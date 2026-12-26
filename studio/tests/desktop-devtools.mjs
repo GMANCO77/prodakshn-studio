@@ -11,7 +11,8 @@ export async function desktopTarget(log) {
 
 export async function evaluate(url, expression) {
   const socket = new WebSocket(url)
-  const timeout = AbortSignal.timeout(3000)
+  // На чистом профиле окно замирает, пока видеокарта готовит стекло: до 15 секунд за раз.
+  const timeout = AbortSignal.timeout(30_000)
   try {
     await once(socket, 'open', { signal: timeout })
     const reply = once(socket, 'message', { signal: timeout })

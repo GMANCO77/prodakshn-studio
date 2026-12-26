@@ -12,7 +12,8 @@ const firstTime = (() => { try { return !localStorage.getItem(seen) } catch { re
 
 export function Opening({ step: real }) {
   const [ready, setReady] = useState(!firstTime)
-  const step = real === 4 && !ready ? 3 : real
+  // И перед входом: иначе экран входа замер бы без объяснений.
+  const step = (real === 4 || real === null) && !ready ? 3 : real
   const [shown, setShown] = useState(step !== null && step !== 4)
   useEffect(() => {
     if (step === null) return setShown(false)

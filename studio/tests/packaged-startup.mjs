@@ -106,7 +106,7 @@ const store = {
 }
 
 async function until(description, check) {
-  const deadline = Date.now() + 30_000
+  const deadline = Date.now() + 60_000
   while (Date.now() < deadline) {
     if (spawnError) throw spawnError
     if (child.exitCode !== null || child.signalCode !== null) {
@@ -196,11 +196,13 @@ async function reopen() {
 launch()
 const action = (fn, arg) => evaluate(endpoint, '(' + fn.toString() + ')(' + JSON.stringify(arg) + ')')
 const hasText = text => until(text, () => action(value => document.body?.innerText.includes(value), text))
-const submit = fields => action(fields => {
+const submit = fields => until('form ' + Object.keys(fields), () => action(fields => {
   const first = document.querySelector('[name="' + Object.keys(fields)[0] + '"]')
+  if (!first) return false
   for (const [key, value] of Object.entries(fields)) first.form.elements.namedItem(key).value = value
   first.form.requestSubmit()
-}, fields)
+  return true
+}, fields))
 const click = text => until(text, () => action(value => {
   const button = [...document.querySelectorAll('button')].find(item => item.textContent.trim() === value && !item.disabled)
   if (!button) return false
@@ -302,7 +304,7 @@ try {
   await click('Настройки проекта')
   await click('Удалить проект…')
   await click('Отмена')
-  await until('deletion confirmation dismissed', () => action(() => !document.querySelector('dialog[open]')))
+  await until('deletion confirmation dismissed', () => action(() => !document.querySelector('.window')))
   assert.equal(projects[0].archived_at, undefined)
   await click('Настройки проекта')
   await click('Удалить проект…')
@@ -339,7 +341,7 @@ try {
   await reopen()
   await hasText('Тестовый монтажёр')
   assert.equal(refreshes, before + 1, 'The reopened program must sign in without a password')
-  await action(() => document.querySelector('.account-menu .menu-button').click())
+  await action(() => document.querySelector('.topbar button[title="Меню"]').click())
   await click('Выйти')
   await hasText('Войти в студию')
   await until('sign-out revokes the key on the server', () => logouts === 1)
