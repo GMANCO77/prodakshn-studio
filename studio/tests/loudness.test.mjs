@@ -34,6 +34,33 @@ print(*r.loudness(clip))
   } finally { await rm(folder, { recursive: true, force: true }) }
 })
 
+// Хранилище не принимает превью тяжелее 50 МБ: раньше длинный ролик падал после всей сборки.
+test('a heavy preview is squeezed under the limit and keeps size, frames and sound; a light one is untouched', { skip }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'studio-fit-'))
+  try {
+    const script = `
+import json, subprocess, sys
+from pathlib import Path
+import cutlib, studio_render as r
+work = Path(sys.argv[1]); clip = work / "result.mp4"
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=8,noise=alls=40:allf=t", "-f", "lavfi", "-i", "sine=f=220:d=8",
+  "-c:v", "libx264", "-preset", "ultrafast", "-crf", "20", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(clip)], check=True)
+before = cutlib.probe_media(clip); heavy = clip.stat().st_size; data = clip.read_bytes()
+assert not r.fit_preview(clip, 8, work, limit=heavy) and clip.read_bytes() == data
+assert r.fit_preview(clip, 8, work, limit=2_000_000)
+after = cutlib.probe_media(clip)
+print(json.dumps({"heavy": heavy, "size": clip.stat().st_size, "same": [before[k] == after[k] for k in ("width", "height", "rate")],
+  "delta": abs(before["duration"] - after["duration"]), "sound": bool(r.loudness(clip)), "limit": r.PREVIEW_BYTES}))
+`
+    const run = spawnSync(python, ['-c', script, folder], { cwd: tools, encoding: 'utf8', timeout: 60_000 })
+    assert.equal(run.status, 0, run.stderr)
+    const got = JSON.parse(run.stdout.trim().split('\n').at(-1))
+    assert.ok(got.heavy > 4_000_000 && got.size <= 2_000_000 && got.size > 1_000_000, JSON.stringify(got))
+    assert.deepEqual(got.same, [true, true, true])
+    assert.ok(got.delta < 0.1 && got.sound && got.limit < 50_000_000)
+  } finally { await rm(folder, { recursive: true, force: true }) }
+})
+
 // Обычный режим кодировщика AAC (twoloop) в ffmpeg 9.1 на части записей не заканчивается никогда: сборка падала по времени.
 test('every AAC encode in the renderer uses the coder that finishes', async () => {
   for (const name of ['studio_render.py', 'render_cut.py', 'sfx_check.py']) {

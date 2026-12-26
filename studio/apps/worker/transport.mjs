@@ -74,7 +74,12 @@ export function createTransport(config, log, fetcher = fetch, { driveId = readDr
         method: 'PUT', body: createReadStream(file), duplex: 'half', signal: AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]),
         redirect: 'error', headers: { 'content-type': 'video/mp4', 'content-length': String(size), ...headers }
       })
-      if (!result.ok) throw httpError('Загрузка видео не завершилась: HTTP ' + result.status, result.status)
+      if (!result.ok) {
+        // Supabase Storage reports an existing object as HTTP 400 with statusCode 409 in the body.
+        const payload = await result.json().catch(() => undefined)
+        throw Object.assign(httpError('Загрузка видео не завершилась: HTTP ' + result.status, result.status),
+          { duplicate: result.status === 409 || String(payload?.statusCode) === '409' })
+      }
       return result
     })
   }

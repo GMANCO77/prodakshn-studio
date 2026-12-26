@@ -668,7 +668,7 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
           </li>)}</ul>}
         {data.projectPurgeEnabled && <div className="trash-cleanup">
           <h2>Превью удалённых проектов</h2>
-          <p>Они занимают место ещё сутки после удаления, потом их можно стереть. Исходники и финалы на Google Drive останутся.</p>
+          <p>Через сутки после удаления они стираются сами, когда сборщик свободен. Кнопка стирает их, не дожидаясь сборщика. Исходники и финалы на Google Drive останутся.</p>
           <button type="button" className="outline-button" disabled={busy || sync !== 'ready'} onClick={cleanupPurgedPreviews}>Стереть превью</button>
         </div>}
       </section> : !project ? <ProjectsHome data={data} sync={sync} busy={busy} desktop={Boolean(bridge)}

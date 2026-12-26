@@ -86,6 +86,30 @@ function required(value) {
   return value
 }
 
+// Стирает превью одной удалённой сборки. Очередь и сутки ожидания держит база, поэтому шаг можно повторять.
+async function cleanPreview(store, actor) {
+  const next = await store.rpc('studio_preview_cleanup_next', { actor, take_claim: true })
+  if (!next.jobId) return { status: next.pending ? 'waiting' : 'empty', pending: next.pending, removed: false }
+  const jobId = uuid(next.jobId)
+  const claimId = uuid(next.claimId)
+  const finish = outcome => store.rpc('studio_preview_cleanup_finish', {
+    actor, target_job: jobId, expected_claim: claimId, outcome
+  })
+  let result
+  try {
+    result = await store.removePreviewBatch(jobId)
+  } catch {
+    await finish('failed').catch(() => {}) // If Postgres is unavailable, the claim expires on its own.
+    console.warn(JSON.stringify({ event: 'project.preview_cleanup_failed', job_id: jobId }))
+    throw new StudioError(503, 'Очистка превью не завершилась. Очередь сохранена, повтори позже.')
+  }
+  const finished = await finish(result.complete ? 'complete' : 'partial')
+  const remaining = await store.rpc('studio_preview_cleanup_next', { actor })
+  console.info(JSON.stringify({ event: 'project.preview_cleanup', job_id: jobId,
+    complete: result.complete && finished, pending: remaining.pending }))
+  return { status: remaining.pending ? 'pending' : 'empty', pending: remaining.pending, removed: result.complete && finished }
+}
+
 async function workerRoutes(request, path, store, correlate) {
   const worker = await store.worker(bearer(request))
   if (request.method !== 'POST') throw new StudioError(405, 'Метод не поддерживается.')
@@ -104,6 +128,10 @@ async function workerRoutes(request, path, store, correlate) {
     // Название нужно только для имени файла: не нашлось — финал всё равно соберётся.
     if (next?.job?.profile === 'final') next.job.title = await store.projectTitle(next.job.revision.projectId).catch(() => null)
     return json(next)
+  }
+  if (path === 'worker/jobs/cleanup') {
+    const actor = await store.memberOf(worker.workspace_id)
+    return json(actor ? await cleanPreview(store, actor) : { status: 'empty', pending: 0, removed: false })
   }
   if (path === 'worker/jobs/source-report') {
     const data = await bodyOf(request)
@@ -293,26 +321,8 @@ export async function dispatch(request, store, env = process.env, correlate = ()
     if (path === 'trash/preview-cleanup' && request.method === 'POST') {
       const data = await bodyOf(request)
       if (data.confirm !== true) throw new StudioError(400, 'Подтверди очистку превью удалённых проектов.')
-      const next = await store.rpc('studio_preview_cleanup_next', { actor, take_claim: true })
-      if (!next.jobId) return json({ status: next.pending ? 'waiting' : 'empty', pending: next.pending })
-      const jobId = uuid(next.jobId)
-      const claimId = uuid(next.claimId)
-      const finish = outcome => store.rpc('studio_preview_cleanup_finish', {
-        actor, target_job: jobId, expected_claim: claimId, outcome
-      })
-      let result
-      try {
-        result = await store.removePreviewBatch(jobId)
-      } catch {
-        await finish('failed').catch(() => {}) // If Postgres is unavailable, the claim expires on its own.
-        console.warn(JSON.stringify({ event: 'project.preview_cleanup_failed', job_id: jobId }))
-        throw new StudioError(503, 'Очистка превью не завершилась. Очередь сохранена, повтори позже.')
-      }
-      const finished = await finish(result.complete ? 'complete' : 'partial')
-      const remaining = await store.rpc('studio_preview_cleanup_next', { actor })
-      console.info(JSON.stringify({ event: 'project.preview_cleanup', job_id: jobId,
-        complete: result.complete && finished, pending: remaining.pending }))
-      return json({ status: remaining.pending ? 'pending' : 'empty', pending: remaining.pending })
+      const { status, pending } = await cleanPreview(store, actor)
+      return json({ status, pending })
     }
     const change = /^projects\/([^/]+)\/(rename|trash|restore)$/.exec(path)
     if (change && request.method === 'POST') {

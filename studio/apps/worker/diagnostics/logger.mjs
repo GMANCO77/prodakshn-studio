@@ -12,9 +12,9 @@ const eventNames = new Set((
   'diagnostics.events_dropped job.claim.started job.claim.completed job.claim.failed job.claim.empty job.accepted job.rejected ' +
   'job.lease.lost job.completed job.failed job.aborted heartbeat.failed heartbeat.recovered heartbeat.lease_rejected heartbeat.aborted ' +
   'render.preparing render.process.started render.process.exited render.process.failed render.process.output render.process.output_truncated ' +
-  'render.completed render.validation.failed artifact.upload.started artifact.upload.completed artifact.upload.failed ' +
+  'render.completed render.validation.failed artifact.upload.started artifact.upload.completed artifact.upload.failed artifact.upload.retrying ' +
   'artifact.report.completed artifact.report.failed workspace.created workspace.cleanup.started workspace.cleanup.completed workspace.cleanup.failed ' +
-  'api.request.completed api.request.failed source.check.started source.check.observed source.check.resolved source.check.stage ' +
+  'previews.cleanup.completed previews.cleanup.failed api.request.completed api.request.failed source.check.started source.check.observed source.check.resolved source.check.stage ' +
   'source.check.completed source.check.failed source.check.aborted source.check.lease_lost source.read.started source.read.progress ' +
   'source.read.completed source.read.failed source.hash.compared source.report.started source.report.completed source.report.failed ' +
   'source.speech.completed source.speech.failed'

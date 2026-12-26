@@ -100,6 +100,26 @@ test('a partial Storage batch releases its claim without completing the queue it
   assert.deepEqual(outcomes, ['partial'])
 })
 
+test('a worker clears the queue on behalf of a member of its own workspace', async () => {
+  const workspace = '55555555-5555-4555-8555-555555555555'
+  const calls = []
+  const store = {
+    worker: async () => ({ id: 'worker', workspace_id: workspace }),
+    memberOf: async id => { assert.equal(id, workspace); return actor },
+    rpc: async (name, params) => {
+      calls.push([name, params.actor])
+      if (name === 'studio_preview_cleanup_finish') return true
+      return params.take_claim ? { jobId: job, claimId, pending: 1 } : { jobId: null, pending: 0 }
+    },
+    removePreviewBatch: async id => { assert.equal(id, job); return { complete: true } }
+  }
+  const answer = await dispatch(req('worker/jobs/cleanup', {}), store)
+  assert.deepEqual(await answer.json(), { status: 'empty', pending: 0, removed: true })
+  assert.deepEqual(calls.map(([, who]) => who), [actor, actor, actor])
+  const alone = await dispatch(req('worker/jobs/cleanup', {}), { ...store, memberOf: async () => null, rpc: () => assert.fail('без участника базу не трогаем') })
+  assert.deepEqual(await alone.json(), { status: 'empty', pending: 0, removed: false })
+})
+
 test('cleanup reports deferred work without accessing storage', async () => {
   const store={user:async()=>({id:actor}),rpc:async()=>({jobId:null,pending:1})}
   const res=await dispatch(req('trash/preview-cleanup',{confirm:true}),store)
@@ -128,6 +148,17 @@ test('Storage API deletes only exact job filenames, then confirms empty listing'
   assert.equal(calls[0].body.prefix,job)
   assert.equal(calls[1].url,'https://supabase.example/storage/v1/object/studio-previews')
   assert.deepEqual(calls[1].body,{prefixes:[job+'/'+filename]})
+})
+test('the worker carries its workspace, and only members of that workspace are asked for', async () => {
+  const seen = []
+  const store = supabase(env, async url => {
+    seen.push(url)
+    return Response.json(url.includes('studio_workers') ? [{ id: 'w', workspace_id: project }] : url.includes(project) ? [{ user_id: actor }] : [])
+  })
+  assert.equal((await store.worker('token')).workspace_id, project)
+  assert.equal(await store.memberOf(project), actor)
+  assert.equal(await store.memberOf(job), null)
+  assert.match(seen[1], /studio_members\?select=user_id&workspace_id=eq\.8aee103a/)
 })
 test('Storage cleanup refuses unexpected object names and invalid job namespace',async()=>{
   let count=0

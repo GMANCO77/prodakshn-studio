@@ -50,7 +50,7 @@ const allowedWords = {
 }
 const numberFields = new Set([
   ...renderNumbers,
-  'http_status', 'timeout_ms', 'retry_delay_ms', 'consecutive_failures',
+  'count', 'http_status', 'timeout_ms', 'retry_delay_ms', 'consecutive_failures',
   'exit_code', 'process_index', 'bytes', 'expected_bytes', 'actual_bytes', 'read_bytes', 'dropped', 'queue_dropped', 'write_dropped', 'oversized_lines', 'duration_ms'
 ])
 const boolFields = new Set([

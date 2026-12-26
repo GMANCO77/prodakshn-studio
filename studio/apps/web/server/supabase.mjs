@@ -123,10 +123,16 @@ export function supabase(env = process.env, request = fetch, observe = () => {})
     },
     async worker(token) {
       const digest = createHash('sha256').update(token).digest('hex')
-      const result = await call('/rest/v1/studio_workers?select=id&enabled=eq.true&token_hash=eq.' + digest)
+      const result = await call('/rest/v1/studio_workers?select=id,workspace_id&enabled=eq.true&token_hash=eq.' + digest)
       if (!result.response.ok) throw new Error('Worker lookup failed')
       if (!result.payload?.[0]) throw denied()
       return result.payload[0]
+    },
+    // Очистку база разрешает только участнику студии: сборщик делает её от имени любого из своей.
+    async memberOf(workspace) {
+      const { response, payload } = await call('/rest/v1/studio_members?select=user_id&workspace_id=eq.' + encodeURIComponent(workspace) + '&order=user_id&limit=1')
+      if (!response.ok) throw new Error('Membership lookup failed')
+      return payload?.[0]?.user_id ?? null
     },
     async projectTitle(id) {
       const { response, payload } = await call('/rest/v1/studio_projects?select=title&id=eq.' + encodeURIComponent(id) + '&limit=1')

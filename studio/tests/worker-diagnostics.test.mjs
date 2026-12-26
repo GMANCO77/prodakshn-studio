@@ -472,6 +472,161 @@ test('an invalid log directory does not stop the final upload or completion repo
   assert.equal(await readFile(directory, 'utf8'), 'keep this file')
 })
 
+const dropped = () => Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }) })
+
+// Runs one preview job. `put` and `sign` receive the attempt number and answer or throw.
+async function previewUpload(t, { put, sign = () => undefined, heartbeat = () => Response.json({}), pause }) {
+  const { directory, env, job } = await workerFixture(t, fakeRender)
+  const controller = new AbortController()
+  const requests = []
+  const waits = []
+  let failure
+  const count = name => requests.filter(item => item === name).length
+  async function fetcher(url, options) {
+    const endpoint = new URL(url)
+    if (endpoint.hostname === 'storage.test.invalid') {
+      requests.push('storage.put')
+      let bytes = 0
+      for await (const chunk of options.body) bytes += chunk.length
+      assert.equal(bytes, 3, 'every attempt sends the whole file')
+      return put(count('storage.put'))
+    }
+    const action = endpoint.pathname.split('/').at(-1)
+    if (action === 'heartbeat') return heartbeat()
+    requests.push(action)
+    if (action === 'claim') {
+      if (count('claim') === 1) return Response.json({ job })
+      controller.abort()
+      return Response.json({})
+    }
+    if (action === 'upload') {
+      return sign(count('upload')) ?? Response.json({ signed: 'https://storage.test.invalid/preview?signature=leaked-credential' })
+    }
+    if (action === 'fail') failure = JSON.parse(options.body).explanation
+    return Response.json({})
+  }
+  let beat
+  const wait = async (ms, value, options) => {
+    if (ms === 15_000) return new Promise((resolve, reject) => {
+      beat = resolve
+      options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true })
+    })
+    waits.push(ms)
+    await pause?.({ beat: () => beat(), signal: options?.signal })
+  }
+  await runWorker({ env, fetcher, wait, shutdown: controller.signal })
+  return { requests, waits, failure, events: await entries(directory) }
+}
+
+test('a dropped preview upload is repeated without rendering again', { timeout: 8000 }, async t => {
+  const { requests, waits, events } = await previewUpload(t, {
+    put: attempt => { if (attempt < 3) throw dropped(); return new Response(null, { status: 200 }) }
+  })
+  assert.deepEqual(requests, ['claim', 'upload', 'storage.put', 'storage.put', 'storage.put', 'complete', 'claim'])
+  assert.deepEqual(waits, [3000, 10_000])
+  assert.equal(events.filter(event => event.event === 'render.completed').length, 1)
+  const retries = events.filter(event => event.event === 'artifact.upload.retrying')
+  assert.deepEqual(retries.map(event => event.attributes.retry_delay_ms), [3000, 10_000])
+  assert.equal(retries[0].level, 'WARN')
+  assert.ok(events.some(event => event.event === 'job.completed'))
+  assert.equal(JSON.stringify(events).includes('signature='), false)
+})
+
+test('a preview that landed before the connection dropped is accepted on repeat', { timeout: 8000 }, async t => {
+  const { requests, events } = await previewUpload(t, {
+    put: attempt => {
+      if (attempt === 1) throw dropped()
+      return Response.json({ statusCode: '409', error: 'Duplicate', message: 'The resource already exists' }, { status: 400 })
+    }
+  })
+  assert.deepEqual(requests, ['claim', 'upload', 'storage.put', 'storage.put', 'complete', 'claim'])
+  assert.ok(events.some(event => event.event === 'job.completed'))
+})
+
+test('an existing preview on the first attempt stays an error', { timeout: 8000 }, async t => {
+  const { requests } = await previewUpload(t, {
+    put: () => Response.json({ statusCode: '409', error: 'Duplicate' }, { status: 400 })
+  })
+  assert.deepEqual(requests, ['claim', 'upload', 'storage.put', 'fail', 'claim'])
+})
+
+test('preview upload retries are limited and the original failure is reported once', { timeout: 8000 }, async t => {
+  const { requests, waits, failure } = await previewUpload(t, { put: () => { throw dropped() } })
+  assert.equal(requests.filter(item => item === 'storage.put').length, 5)
+  assert.deepEqual(waits, [3000, 10_000, 30_000, 60_000])
+  assert.deepEqual(requests.slice(-2), ['fail', 'claim'])
+  assert.equal(failure, 'fetch failed')
+})
+
+test('slow timeouts do not hold the queue for longer than the retry window', { timeout: 8000 }, async t => {
+  const now = performance.now.bind(performance)
+  let passed = 0
+  t.mock.method(performance, 'now', () => now() + passed)
+  const { requests } = await previewUpload(t, {
+    put: () => { passed += 301_000; throw new DOMException('The operation timed out', 'TimeoutError') }
+  })
+  assert.deepEqual(requests, ['claim', 'upload', 'storage.put', 'storage.put', 'fail', 'claim'])
+})
+
+test('a refused preview upload is not repeated', { timeout: 8000 }, async t => {
+  const { requests, waits } = await previewUpload(t, { put: () => new Response(null, { status: 403 }) })
+  assert.deepEqual(requests, ['claim', 'upload', 'storage.put', 'fail', 'claim'])
+  assert.deepEqual(waits, [])
+})
+
+test('a temporary failure to sign the upload is repeated', { timeout: 8000 }, async t => {
+  const { requests } = await previewUpload(t, {
+    sign: attempt => attempt === 1 ? Response.json({ error: 'Временный сбой' }, { status: 503 }) : undefined,
+    put: () => new Response(null, { status: 200 })
+  })
+  assert.deepEqual(requests, ['claim', 'upload', 'upload', 'storage.put', 'complete', 'claim'])
+})
+
+test('losing the lease between attempts stops the repeats', { timeout: 8000 }, async t => {
+  const { requests, events } = await previewUpload(t, {
+    put: () => { throw dropped() },
+    heartbeat: () => Response.json({ error: 'Задание занято' }, { status: 409 }),
+    pause: ({ beat, signal }) => new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      beat()
+    })
+  })
+  assert.deepEqual(requests, ['claim', 'upload', 'storage.put', 'claim'])
+  assert.ok(events.some(event => event.event === 'job.aborted'))
+})
+
+// Прокручивает часы сборщика на `minutes` за каждый пустой опрос очереди.
+async function idleWorker(t, { polls, minutes, cleanup }) {
+  const { directory, env } = await workerFixture(t, '')
+  const controller = new AbortController()
+  const now = performance.now.bind(performance)
+  let passed = 0
+  t.mock.method(performance, 'now', () => now() + passed)
+  const requests = []
+  const count = name => requests.filter(item => item === name).length
+  await runWorker({ env, shutdown: controller.signal,
+    fetcher: async url => {
+      const action = new URL(url).pathname.split('/').at(-1)
+      requests.push(action)
+      return action === 'cleanup' ? cleanup(count('cleanup')) : Response.json({})
+    },
+    wait: async () => { passed += minutes * 60_000; if (count('claim') >= polls) controller.abort() } })
+  return { requests, events: (await entries(directory)).filter(event => event.event.startsWith('previews.')) }
+}
+
+test('an idle worker clears previews of deleted projects until the queue is empty, then once an hour', { timeout: 8000 }, async t => {
+  const { requests, events } = await idleWorker(t, { polls: 5, minutes: 20,
+    cleanup: number => Response.json(number < 3 ? { status: 'pending', pending: 3 - number, removed: true } : { status: 'waiting', pending: 1, removed: false }) })
+  assert.deepEqual(requests, ['claim', 'claim', 'cleanup', 'cleanup', 'cleanup', 'claim', 'claim', 'claim', 'cleanup'])
+  assert.deepEqual(events.map(event => [event.event, event.attributes.count]), [['previews.cleanup.completed', 2]])
+})
+
+test('a failed cleanup does not stop the queue and waits for the next hour', { timeout: 8000 }, async t => {
+  const { requests, events } = await idleWorker(t, { polls: 4, minutes: 20, cleanup: () => Response.json({ error: 'нет' }, { status: 404 }) })
+  assert.deepEqual(requests, ['claim', 'claim', 'cleanup', 'claim', 'claim'])
+  assert.deepEqual(events.map(event => event.event), ['previews.cleanup.failed'])
+})
+
 test('source diagnostics reports a missing file at the path resolution stage', { timeout: 8000 }, async t => {
   const { directory, env, job } = await workerFixture(t, '')
   const controller = new AbortController()

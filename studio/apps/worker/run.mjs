@@ -152,7 +152,35 @@ async function reportArtifact(transport, target, report, body, log, context) {
   }
 }
 
-async function uploadArtifact(transport, job, target, info, folder, metadata, signal, log, context) {
+const uploadRetryDelays = [3000, 10_000, 30_000, 60_000]
+// An upload may take five minutes to time out, so the total time is limited along with the number of attempts.
+const uploadRetryWindowMs = 600_000
+const retryableUpload = error => error?.code !== 'HTTP_ERROR' || error.status === 408 || error.status === 429 || error.status >= 500
+
+async function publishPreview(transport, target, info, file, size, signal, log, context, wait) {
+  const start = performance.now()
+  let signed
+  let sent = false
+  for (let attempt = 0; ; attempt++) {
+    const repeated = sent
+    try {
+      // The signed address stays valid between attempts. Signing again would fail if the file had already landed.
+      signed ??= (await transport.request(target('upload'), info, context)).signed
+      sent = true
+      await transport.uploadFile('storage.put', context, signed, file, size, signal)
+      return
+    } catch (error) {
+      // An earlier attempt landed but its answer was lost. The server compares the size before completing the job.
+      if (repeated && error.duplicate) return
+      const pause = uploadRetryDelays[attempt]
+      if (signal.aborted || pause === undefined || !retryableUpload(error) || elapsed(start) > uploadRetryWindowMs) throw error
+      log.emit('WARN', 'artifact.upload.retrying', { context, error, retryable: true, attributes: { retry_delay_ms: pause } })
+      await wait(pause, undefined, { signal })
+    }
+  }
+}
+
+async function uploadArtifact(transport, job, target, info, folder, metadata, signal, log, context, wait) {
   const start = performance.now()
   const attributes = { profile: job.profile, target: job.profile === 'preview' ? 'supabase' : 'google-drive', bytes: metadata?.size }
   log.emit('INFO', 'artifact.upload.started', { context, attributes })
@@ -160,8 +188,7 @@ async function uploadArtifact(transport, job, target, info, folder, metadata, si
     const file = join(folder, 'result.mp4')
     if (job.profile === 'preview') {
       if (metadata.size > 50_000_000) throw new Error('Превью превышает лимит 50 МБ.')
-      const { signed } = await transport.request(target('upload'), info, context)
-      await transport.uploadFile('storage.put', context, signed, file, metadata.size, signal)
+      await publishPreview(transport, target, info, file, metadata.size, signal, log, context, wait)
     } else {
       metadata.driveId = await transport.publishDrive(context, job, file, metadata.size, signal)
     }
@@ -257,7 +284,7 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
     })
     stage = 'uploading'
     done.uploading()
-    await uploadArtifact(transport, job, target, info, folder, metadata, signal, log, context)
+    await uploadArtifact(transport, job, target, info, folder, metadata, signal, log, context, wait)
     await reportArtifact(transport, target, 'complete', { ...info, ...metadata }, log, context)
     log.emit('INFO', 'job.completed', { context, durationMs: elapsed(start), attributes })
     console.info('Сборка готова:', job.id)
@@ -291,6 +318,25 @@ async function renderJob(config, transport, job, log, shutdown, wait) {
   }
 }
 
+// Превью проектов, удалённых навсегда, стираются через сутки сами: сервер отдаёт их по одному, пока не кончатся.
+const tidyDelayMs = 300_000, tidyEveryMs = 3_600_000, tidySteps = 40
+async function tidyPreviews(transport, log, shutdown) {
+  const start = performance.now()
+  let count = 0
+  try {
+    for (let step = 0; step < tidySteps && !shutdown.aborted; step++) {
+      const { status, removed } = await transport.request('cleanup', {})
+      if (removed) count++
+      if (status !== 'pending') break
+    }
+  } catch (error) {
+    // 404 — сайт ещё прежней версии. Любой сбой ждёт следующего часа: сборке роликов уборка мешать не должна.
+    log.emit('WARN', 'previews.cleanup.failed', { durationMs: elapsed(start), error, retryable: true, attributes: { count } })
+    return
+  }
+  if (count) log.emit('INFO', 'previews.cleanup.completed', { durationMs: elapsed(start), attributes: { count } })
+}
+
 export async function runWorker({
   env = process.env, log = createDiagnostics(diagnosticsConfig(env)),
   shutdown = new AbortController().signal, fetcher = fetch, wait = delay, driveId, deliver = false
@@ -321,6 +367,7 @@ export async function runWorker({
     const transport = createTransport(config, log, fetcher, { driveId, wait })
     log.emit('INFO', 'worker.ready', { durationMs: elapsed(started) })
     console.info('Исполнитель готов. Версия движка:', config.engine)
+    let tidyAt = performance.now() + tidyDelayMs
     while (!shutdown.aborted) {
       // «Обновить сборщик»: уходим только здесь, между заданиями, чтобы не оборвать сборку.
       if (restartRequested(env)) {
@@ -355,6 +402,10 @@ export async function runWorker({
         })
         else {
           log.emit('TRACE', 'job.claim.empty')
+          if (performance.now() >= tidyAt) {
+            tidyAt = performance.now() + tidyEveryMs
+            await tidyPreviews(transport, log, shutdown)
+          }
           await wait(5000, undefined, { signal: shutdown })
         }
       } catch (error) {

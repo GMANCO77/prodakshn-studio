@@ -12,7 +12,7 @@ const fixedRoutes = new Map(Object.entries({
   state: 'studio.state', login: 'session.login', 'session/refresh': 'session.refresh', 'session/end': 'session.end',
   projects: 'project.create', 'trash/preview-cleanup': 'trash.cleanup',
   'diagnostics/recent': 'diagnostics.read', 'diagnostics/events': 'diagnostics.write',
-  'worker/diagnostics/events': 'worker.diagnostics', 'worker/jobs/claim': 'worker.claim',
+  'worker/diagnostics/events': 'worker.diagnostics', 'worker/jobs/claim': 'worker.claim', 'worker/jobs/cleanup': 'worker.cleanup',
   'worker/jobs/source-report': 'worker.source_report', 'styles/library': 'styles.library', usage: 'studio.usage'
 }))
 const routes = new Set([...fixedRoutes.values(), 'unknown', 'artifact.play', 'revision.read',

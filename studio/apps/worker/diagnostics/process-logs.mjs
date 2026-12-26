@@ -9,6 +9,7 @@ const toolCommands = {
   'ffprobe-video': ['ffprobe', 'ffprobe <video metadata>'],
   'ffmpeg-frame': ['ffmpeg', 'ffmpeg <face detection frame>'],
   'ffmpeg-cut': ['ffmpeg', 'ffmpeg <studio cut>'],
+  'ffmpeg-video': ['ffmpeg', 'ffmpeg <preview size limit>'],
   swiftc: ['swiftc', 'swiftc <face detector>'],
   vision: ['vision', 'faces <frames>'],
   cut: ['python', 'python tools/render_cut.py <cut> --out <output>'],
