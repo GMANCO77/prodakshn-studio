@@ -34,6 +34,6 @@ export function Opening({ step: real }) {
     {!ready && <WarmUp onReady={() => { try { localStorage.setItem(seen, '1') } catch {} setReady(true) }} />}
     <Brand />
     <p role="status">{says[step]}</p>
-    {firstTime && step !== 4 && <small>Первый запуск на этом компьютере: до полуминуты.</small>}
+    {firstTime && step !== 4 && <small>Первый запуск на этом компьютере: около минуты. Дальше сразу.</small>}
   </div>
 }

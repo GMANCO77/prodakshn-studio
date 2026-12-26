@@ -106,7 +106,7 @@ const store = {
 }
 
 async function until(description, check) {
-  const deadline = Date.now() + 60_000
+  const deadline = Date.now() + 120_000
   while (Date.now() < deadline) {
     if (spawnError) throw spawnError
     if (child.exitCode !== null || child.signalCode !== null) {

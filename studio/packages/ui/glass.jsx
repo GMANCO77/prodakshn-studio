@@ -22,15 +22,20 @@ const red = 'bg-[#C9302A] text-white'
 const lens = 'bg-white/25'
 const still = { pointerLight: false }
 
-// Видеокарта готовит стекло один раз, на новом компьютере это несколько секунд. Начинаем, пока крутится «Кольцо».
-// Первой просим заготовку, которая годится для всего на экране. Иначе главная просит свою, а её браузер между
-// запусками не сохраняет: стекло появлялось бы через 6 секунд после каждого открытия.
+// Видеокарта готовит стекло один раз, на новом компьютере это до минуты. Начинаем, пока крутится «Кольцо».
+// Обычно стекло готовит много мелких заготовок рядом со страницей. Часть из них браузер между запусками не сохраняет:
+// стекло появлялось через 10 секунд, а процессор был занят минутами после каждого запуска. Без этого расширения
+// заготовок две, на всё сразу, и они сохраняются. Прячем его только на время создания: файлы стекла не трогаем.
 export function prepareGlass() {
-  getGlassEngine()?.prepare(['frame', 'bend', 'pass'])
+  const gl = globalThis.WebGL2RenderingContext?.prototype
+  if (!gl) return
+  const get = gl.getExtension
+  gl.getExtension = function (name) { return name === 'KHR_parallel_shader_compile' ? null : get.call(this, name) }
+  try { getGlassEngine() } finally { gl.getExtension = get }
 }
 
 // Первый запуск: под «Кольцом» по одному разу рисуется каждое стекло студии, чтобы потом ни одно нажатие не ждало видеокарту.
-// Готово — onReady. Не дождались за 40 секунд — тоже: без стекла детали остаются обычными и работают.
+// Готово — onReady. Не дождались за полторы минуты — тоже: без стекла детали остаются обычными и работают.
 export function WarmUp({ onReady }) {
   const root = useRef(null)
   const [open, setOpen] = useState(false)
@@ -41,7 +46,7 @@ export function WarmUp({ onReady }) {
     let timer
     const check = () => {
       if (!root.current) return // «Кольцо» уже убрали
-      if (performance.now() - started > 40000) return onReady()
+      if (performance.now() - started > 90000) return onReady()
       if (!drawn()) return timer = setTimeout(check, 200)
       setOpen(true)
       // Панель рисуется первым же кадром: он и ждёт видеокарту. Через миг после него всё готово.
