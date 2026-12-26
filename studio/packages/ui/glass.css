@@ -1,0 +1,10 @@
+/* Tailwind здесь нужен только стеклянным деталям из liquid-glass/. Своё оформление студии — в theme.css и studio.css.
+   Без слоя (layer): иначе обычные правила studio.css были бы сильнее. */
+@import 'tailwindcss/theme.css' layer(theme);
+/* Стеклянная кнопка начинается с чистого листа, а не с вида браузера. */
+:where(button[data-glass-host], [data-glass-host] button) { margin: 0; padding: 0; background: none; border: 0; color: inherit; }
+:where([data-glass-host] input) { margin: 0; padding: 0; background: none; border: 0; outline: 0; color: inherit; }
+@import 'tailwindcss/utilities.css' source(none);
+@source './liquid-glass';
+@source './glass.jsx';
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));

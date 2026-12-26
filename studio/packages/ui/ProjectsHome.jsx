@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadFrame, savedFrame } from './frames.mjs'
 import { filterProjects, nextStep, projectStatus, projectSummary, versionDetails } from './model.mjs'
 import { StatusBadge, clock, icon, icons, projectHref } from './parts.jsx'
+import { Button, Choice, Field, LinkButton } from './glass.jsx'
 
 const filters = [['all', 'Все'], ['waiting', 'Ждут тебя'], ['building', 'Собираются'], ['final', 'Готовы']]
 
@@ -19,8 +20,8 @@ export function ProjectsHome({ data, sync, busy, desktop, stagedId, onStage, onC
         <h1>{offline ? 'Проекты недоступны' : 'Начни с первого ролика'}</h1>
         <p>{offline ? 'Проверь подключение к студии и попробуй ещё раз.' :
           'Напиши задачу строкой выше или создай пустой проект. В нём будут исходник, все версии монтажа, правки и финал.'}</p>
-        {offline ? <button className="primary-button" disabled={busy} onClick={onRetry}>Повторить</button> :
-          <button className="outline-button" disabled={busy} onClick={onCreate}>Новый проект</button>}
+        {offline ? <Button main disabled={busy} onClick={() => onRetry()}>Повторить</Button> :
+          <Button disabled={busy} onClick={() => onCreate()}>Новый проект</Button>}
       </div>
     </section>
   }
@@ -43,13 +44,11 @@ export function ProjectsHome({ data, sync, busy, desktop, stagedId, onStage, onC
     <Stage key={staged.id} project={staged} data={data} desktop={desktop} readPlayback={readPlayback} />
     <section className="shelf" aria-label="Все ролики">
       <div className="shelf-head">
-        <div className="home-filters" role="group" aria-label="Показать ролики">
-          {filters.map(([key, label]) => <button key={key} type="button" className="filter" aria-pressed={filter === key}
-            onClick={() => setFilter(key)}>{label}<span>{summary[key]}</span></button>)}
-        </div>
-        <input type="search" className="shelf-search" value={query} aria-label="Найти ролик" placeholder="Найти ролик"
-          onChange={event => setQuery(event.target.value)} />
-        <button type="button" className="outline-button" disabled={busy} onClick={onCreate}>{icon(icons.add, 16)}Новый проект</button>
+        <Choice label="Показать ролики" value={filter} onChoose={setFilter}
+          options={filters.map(([value, label]) => ({ value, label: <>{label} <span className="filter-count">{summary[value]}</span></> }))} />
+        <Field type="search" className="shelf-search" value={query} aria-label="Найти ролик" placeholder="Найти ролик"
+          start={icon(icons.search, 16)} onChange={setQuery} />
+        <Button disabled={busy} onClick={() => onCreate()} icon={icon(icons.add, 16)} iconPosition="start">Новый проект</Button>
       </div>
       <p className="home-none live-region" role="status">{shown.length > 0 ? '' : !query.trim() ? 'Таких роликов сейчас нет.' :
         (filter === 'all' ? 'Ничего не нашлось' : 'С этим фильтром ничего не нашлось') + ' по запросу «' + query.trim() + '».'}</p>
@@ -66,9 +65,9 @@ function TaskForm({ desktop, busy, onTask }) {
     event.preventDefault()
     if (!busy && text.trim()) onTask(text.trim())
   }}>
-    <input value={text} onChange={event => setText(event.target.value)} required maxLength={4000} aria-label="Задача на новый ролик"
+    <Field size="lg" className="w-full" value={text} onChange={setText} required maxLength={4000} aria-label="Задача на новый ролик"
       placeholder="Что смонтировать? Например: рилс для «Зерна» про новый десерт, 15 секунд" />
-    <button className="primary-button" disabled={busy}>{desktop ? 'Выбрать видео' : 'Создать ролик'}</button>
+    <Button main size="lg" type="submit" disabled={busy}>{desktop ? 'Выбрать видео' : 'Создать ролик'}</Button>
   </form>
 }
 
@@ -108,7 +107,7 @@ function Stage({ project, data, desktop, readPlayback }) {
         <p><b>{clock(item.time_ms)}</b> {item.author_name}</p>{item.text}</li>)}
         {notes.length > 2 && <li className="stage-more">Ещё правок: {notes.length - 2}</li>}</ul> :
         <div className="stage-next"><b>{next.title}</b>{next.text && <p>{next.text}</p>}</div>}
-      <a className="primary-button" href={projectHref(project.id)} data-sound="open">Открыть ролик</a>
+      <LinkButton main size="lg" className="stage-open" href={projectHref(project.id)} data-sound="open">Открыть ролик</LinkButton>
     </div>
   </section>
 }

@@ -2,6 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { loadFrame, savedFrame } from './frames.mjs'
 import { commentMarkers, hotkey, jobLabel, timecode, timelineLanes } from './model.mjs'
 import { BuildBar, clock, icon, icons } from './parts.jsx'
+import { Button, GlassButtonGroup, GlassButtonGroupItem, OnVideo } from './glass.jsx'
 import { LayerList, LayerSheets } from './Layers.jsx'
 import { play as sound } from './sounds.mjs'
 
@@ -18,6 +19,8 @@ export function Player({ playback, artifact, preview, selected, revisionMap, not
   const root = useRef(null)
   const frameRef = useRef(null)
   const playerRef = useRef(null)
+  // Стеклу над роликом нужен разрешённый кадр (crossOrigin). Хранилище не разрешило — ролик играет без этого, стекло просто темнее.
+  const [plain, setPlain] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [muted, setMuted] = useState(false)
   const [time, setTime] = useState(0)
@@ -155,13 +158,22 @@ export function Player({ playback, artifact, preview, selected, revisionMap, not
     if (videoWidth && videoHeight) setRatio(videoWidth / videoHeight)
   }
 
+  const tools = Item => <>
+    <Item type="button" aria-label="Горячие клавиши" title="Горячие клавиши" aria-expanded={showKeys} aria-controls="player-keys"
+      onClick={() => setShowKeys(value => !value)}>{icon(icons.keyboard, 18)}</Item>
+    <Item type="button" aria-label="Без звука" title="Без звука" aria-pressed={muted}
+      onClick={() => toggleMute()}>{icon(muted ? icons.soundOff : icons.sound, 18)}</Item>
+    <Item type="button" aria-label={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+      title={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
+      onClick={() => toggleFullscreen()}>{icon(fullscreen ? icons.shrink : icons.expand, 18)}</Item>
+  </>
   const vertical = ratio ? ratio < 1 : revisionMap?.format !== '16:9'
-  return <section className="player" aria-label="Плеер" ref={root}>
+  return <section className={'player' + (playing ? ' playing' : '')} aria-label="Плеер" ref={root}>
     <div className={'player-stage' + (layered ? ' apart' : '')} style={{ '--ratio': ratio ?? (vertical ? 9 / 16 : 16 / 9) }}>
     {layered && <LayerList lanes={lanes} chosen={layer} onChoose={setLayer} time={clock(time)} busy={busy} onNote={artifact && onLayerNote} />}
     <div className="player-space">{light && <img className="stage-light" src={light} alt="" aria-hidden="true" />}<div className="player-solid">
     <div className={(playback ? 'player-frame has-video' : 'player-frame') + (layer ? layer === 'video' ? ' chosen' : ' faded' : '')} ref={frameRef}>
-      {playback ? <video ref={playerRef} src={playback} preload="metadata" playsInline onClick={toggle}
+      {playback ? <video ref={playerRef} src={playback} crossOrigin={plain ? undefined : 'anonymous'} preload="metadata" playsInline onClick={toggle}
         onPlay={() => setPlaying(true)}
         onPause={event => { setPlaying(false); report(event.currentTarget) }}
         onEnded={() => setPlaying(false)}
@@ -169,12 +181,13 @@ export function Player({ playback, artifact, preview, selected, revisionMap, not
         onSeeked={event => report(event.currentTarget)}
         onLoadedMetadata={readDuration} onDurationChange={readDuration}
         onVolumeChange={event => setMuted(event.currentTarget.muted)}
-        onError={onVideoError} /> :
+        onError={event => plain ? onVideoError(event) : setPlain(true)} /> :
         <div className="monitor-empty">{icon(icons.film, 30)}
           <strong>{artifact ? 'Загружаем превью…' : preview && preview.state !== 'succeeded' ?
             jobLabel(preview) : 'Здесь появится превью'}</strong>
           {['queued', 'running'].includes(preview?.state) && <BuildBar percent={preview.percent} />}
         </div>}
+      {playback && !layered && <OnVideo className="video-tools" role="group" aria-label="Плеер">{tools('button')}</OnVideo>}
     </div>
     {layered && <LayerSheets revisionMap={revisionMap} time={time} vertical={vertical} chosen={layer} onChoose={setLayer} />}
     </div></div>
@@ -183,18 +196,10 @@ export function Player({ playback, artifact, preview, selected, revisionMap, not
     {(playback || lanes.durationMs > 0) && <div className={playback ? 'player-body' : 'player-body silent'}>
       {playback && <>
         <div className="player-bar">
-          <button type="button" className="play-button" aria-label={playing ? 'Пауза' : 'Воспроизвести'}
-            data-sound={playing ? 'pause' : 'play'} onClick={toggle}>{icon(playing ? icons.pause : icons.play, 20)}</button>
+          <Button main square size="lg" className="play-button" aria-label={playing ? 'Пауза' : 'Воспроизвести'}
+            data-sound={playing ? 'pause' : 'play'} onClick={() => toggle()} icon={icon(playing ? icons.pause : icons.play, 20)} />
           <span className="player-time">{timecode(time)} <span>/ {timecode(durationMs)}</span></span>
-          <div className="player-tools">
-            <button type="button" className="icon-button" aria-label="Горячие клавиши" title="Горячие клавиши"
-              aria-expanded={showKeys} aria-controls="player-keys" onClick={() => setShowKeys(value => !value)}>{icon(icons.keyboard, 18)}</button>
-            <button type="button" className="icon-button" aria-label="Без звука" title="Без звука" aria-pressed={muted}
-              onClick={toggleMute}>{icon(muted ? icons.soundOff : icons.sound, 18)}</button>
-            <button type="button" className="icon-button" aria-label={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
-              title={fullscreen ? 'Выйти из полноэкранного режима' : 'Во весь экран'}
-              onClick={toggleFullscreen}>{icon(fullscreen ? icons.shrink : icons.expand, 18)}</button>
-          </div>
+          {layered && <GlassButtonGroup size="sm" className="player-tools" aria-label="Плеер">{tools(GlassButtonGroupItem)}</GlassButtonGroup>}
         </div>
         <div className="player-scrub">
           <div className="player-markers">

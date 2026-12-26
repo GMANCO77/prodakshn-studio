@@ -666,7 +666,7 @@ app.on('web-contents-created', (_event, contents) => {
 })
 function show() {
   window = new BrowserWindow({ width: 1320, height: 850, minWidth: 740, minHeight: 600,
-    backgroundColor: '#1D1519', autoHideMenuBar: true,
+    backgroundColor: '#1C1C1E', autoHideMenuBar: true,
     webPreferences: { preload: join(bundled, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true } })
   window.on('closed', clearWorkshop)
   window.loadFile(join(bundled, 'ui', 'index.html')).catch(error => dialog.showErrorBox('Продакшн Студио', error.message))

@@ -5,6 +5,7 @@ import { createScene } from '../graphics/scene.mjs'
 import { onVideo } from '../graphics/stage.mjs'
 import { plural } from './model.mjs'
 import { useLookFonts } from './ScenePreview.jsx'
+import { Button } from './glass.jsx'
 
 const scene = createScene(createElement)
 export const layerNames = { video: 'Видео', graphics: 'Графика', captions: 'Субтитры', sound: 'Звук' }
@@ -38,7 +39,7 @@ export function LayerList({ lanes, chosen, onChoose, time, busy, onNote }) {
       <label htmlFor={id}>{layerNames[chosen]} на {time}</label>
       <textarea id={id} rows={2} maxLength={900} required value={text} placeholder={examples[chosen]}
         onChange={event => setDrafts(current => ({ ...current, [chosen]: event.target.value }))} />
-      <button className="primary-button" data-sound="add" disabled={busy}>Добавить правку</button>
+      <Button main type="submit" data-sound="add" disabled={busy}>Добавить правку</Button>
     </form>}
   </div>
 }

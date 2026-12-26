@@ -168,8 +168,12 @@ function Workspace({ request = globalThis.fetch, diagnostics, webBuild, onStep }
     setBusy(true)
     setError('')
     setMessage('')
-    try { await action() } catch (failure) {
+    try {
+      await action()
+      return true
+    } catch (failure) {
       onFailure(failure.message.replace(/^Error invoking remote method '[^']*': Error: /, ''))
+      return false
     } finally { setBusy(false) }
   }
 

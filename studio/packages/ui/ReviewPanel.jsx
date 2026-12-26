@@ -2,6 +2,7 @@ import { useId, useImperativeHandle, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { versionStatus } from './model.mjs'
 import { clock, date, projectHref, StatusBadge, Tabs } from './parts.jsx'
+import { Button } from './glass.jsx'
 
 // The right column of the project screen: «Правки» (comments of the selected version and the field for a new one)
 // and «Версии» (history of the project). Clicking a comment's timecode calls onSeek(ms); the player moves there.
@@ -46,7 +47,7 @@ export function ReviewPanel({ project, versions, selected, titleOf, notes, artif
         </label>
         {note.trim() && <div className="review-form-foot">
           <span>Ctrl + Enter</span>
-          <button className="primary-button" data-sound="add" disabled={busy}>Добавить правку</button>
+          <Button main type="submit" data-sound="add" disabled={busy}>Добавить правку</Button>
         </div>}
       </form>}
       {ordered.length > 0 ? <ol className="review-notes">{ordered.map(item => <li key={item.id}>

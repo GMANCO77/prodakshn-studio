@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from 'react'
 import { nextStep, projectSteps } from './model.mjs'
 import { catalogHref, icon, icons, projectHref, Tabs } from './parts.jsx'
+import { Button, LinkButton, Slide } from './glass.jsx'
+import { play } from './sounds.mjs'
 
 const tabs = [{ key: 'review', label: 'Смотреть' }, { key: 'layers', label: 'По слоям', panel: 'review' }, { key: 'brief', label: 'Задание' }]
 const briefLimit = 4000
@@ -68,8 +70,8 @@ export function ProjectView({ project, versions, selected, titleOf, details, bri
       <BriefForm key={project.id} initial={project.brief ?? ''} busy={busy} onSave={actions.saveBrief} />
       <NamesForm key={project.id + '/' + names} initial={names} busy={busy} onSave={actions.saveNames} />
       {sharedDraftEnabled && bridge?.syncDraft && <div className="shared-draft" aria-label="Общий черновик">
-        <button type="button" className="outline-button" disabled={busy} onClick={actions.saveSharedDraft}>Сохранить общий черновик</button>
-        <button type="button" className="outline-button" disabled={busy} onClick={actions.openSharedDraft}>Открыть общий в Claude Code</button>
+        <Button disabled={busy} onClick={() => actions.saveSharedDraft()}>Сохранить общий черновик</Button>
+        <Button disabled={busy} onClick={() => actions.openSharedDraft()}>Открыть общий в Claude Code</Button>
       </div>}
     </div>
   </section>
@@ -84,11 +86,14 @@ function NextStep({ next, selected, details, bridge, busy, actions }) {
     buildFinal: Boolean(artifact && !final && !finalJob),
   }
   const labels = { openClaude: 'Открыть в Claude Code', saveVersion: 'Сохранить версию и собрать', buildFinal: 'Собрать финал' }
-  const button = (key, label, className) => key === 'importMap' ?
-    <ImportMap key={key} className={className} label={label} busy={busy} onFile={actions.importMap} /> :
-    key === 'openFinal' ? <a key={key} className={className} href={'https://drive.google.com/file/d/' + final.drive_id + '/view'}
-      target="_blank" rel="noreferrer">{label}</a> :
-    <button key={key} type="button" className={className} disabled={busy} data-sound={key === 'buildFinal' ? 'final' : undefined} onClick={actions[key]}>{label}</button>
+  const button = (key, label, main) => key === 'importMap' ?
+    <ImportMap key={key} className={main ? 'primary-button' : 'outline-button'} label={label} busy={busy} onFile={actions.importMap} /> :
+    key === 'openFinal' ? <LinkButton key={key} main className="w-full" href={'https://drive.google.com/file/d/' + final.drive_id + '/view'}
+      target="_blank" rel="noreferrer">{label}</LinkButton> :
+    // Финал собирается долго, поэтому его не нажимают, а сдвигают: случайно не запустишь.
+    key === 'buildFinal' ? <Slide key={key} size={main ? 'md' : 'sm'} pending="Отправляем" done="В очереди" disabled={busy}
+      onConfirm={() => { play('final'); return actions.buildFinal() }}>{label}</Slide> :
+    <Button key={key} main={main} wide disabled={busy} onClick={() => actions[key]()}>{label}</Button>
   return <div className={'next-step next-' + next.tone}>
     <div className="next-text">
       <b>{next.title}</b>
@@ -96,8 +101,8 @@ function NextStep({ next, selected, details, bridge, busy, actions }) {
     </div>
     <div className="next-actions">
       {Object.keys(can).filter(key => can[key] && key !== next.action && (selected || key !== 'buildFinal'))
-        .map(key => button(key, labels[key], 'outline-button'))}
-      {next.action && button(next.action, next.label, 'primary-button')}
+        .map(key => button(key, labels[key], false))}
+      {next.action && button(next.action, next.label, true)}
     </div>
   </div>
 }
@@ -125,7 +130,7 @@ function BriefForm({ initial, busy, onSave }) {
       <span className="brief-count">{text.length} из {briefLimit}</span>
     </div>
     <div className="brief-save">
-      <button className="primary-button" disabled={busy || !changed}>Сохранить задание</button>
+      <Button main type="submit" disabled={busy || !changed}>Сохранить задание</Button>
       {changed && <span>Есть несохранённые изменения</span>}
     </div>
   </form>
@@ -145,7 +150,7 @@ function NamesForm({ initial, busy, onSave }) {
       <span className="brief-count">{text.length} из {namesLimit}</span>
     </div>
     <div className="brief-save">
-      <button className="outline-button" disabled={busy || !changed}>Сохранить имена</button>
+      <Button type="submit" disabled={busy || !changed}>Сохранить имена</Button>
       {changed && <span>Есть несохранённые изменения</span>}
     </div>
   </form>

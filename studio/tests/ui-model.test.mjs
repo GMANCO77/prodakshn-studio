@@ -6,8 +6,8 @@ import { commentMarkers, contrast, filterProjects, freshArtifacts, taskTitle, ho
   stages, timecode, timelineLanes, versionDetails, versionStatus } from '../packages/ui/model.mjs'
 
 test('palette text pairs meet 4.5:1', () => {
-  for (const [fg, bg] of [['text','bg'],['text2','s2'],['text2','s3'],['muted','bg'],['muted','s1'],['muted','s2'],['acc','bg'],['acc','s1'],['onAcc','acc'],['onAcc','text'],['ok','s1'],['bad','bg'],['bad','s1'],['onAcc','bad'],['text2','s1'],['muted','s3'],
-    ['onAcc','gold'],['onAcc','coral'],['onAcc','violet'],['onAcc','mint'],['gold','bg'],['coral','bg'],['violet','bg']])
+  for (const [fg, bg] of [['text','bg'],['text2','s2'],['text2','s3'],['muted','bg'],['muted','s1'],['muted','s2'],['onAcc','acc'],['bg','text'],['link','bg'],['link','s1'],['link','s3'],['ok','s1'],['bad','bg'],['bad','s1'],['onTone','bad'],['onTone','ok'],['text2','s1'],['muted','s3'],
+    ['onTone','gold'],['onTone','coral'],['onTone','violet'],['onTone','mint'],['gold','bg'],['coral','bg'],['violet','bg']])
     assert.ok(contrast(palette[fg], palette[bg]) >= 4.5, fg + ' on ' + bg)
   assert.equal(contrast('#FFFFFF', '#000000').toFixed(1), '21.0')
 })

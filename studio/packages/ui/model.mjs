@@ -15,9 +15,9 @@ export const jobLabel = job => (stages[job.phase ?? job.state] ?? stages.running
 export const openingStep = ({ configuration, resuming, session, sync }) => configuration ? null :
   !session ? resuming === 'checking' ? 1 : null : sync === 'loading' ? 2 : sync === 'ready' ? 4 : null
 
-export const palette = { bg: '#1D1519', s1: '#2B2024', s2: '#241A1E', s3: '#3B2D32', line: '#44353A', line2: '#6D5A61',
-  text: '#FFF9F6', text2: '#DACBC7', muted: '#B7A5A3', acc: '#FFF1EA', onAcc: '#25181B', ok: '#7FE3B0', bad: '#FF9C92',
-  gold: '#FFC857', coral: '#FF8A65', violet: '#B99CFF', mint: '#7FE3B0' }
+export const palette = { bg: '#1C1C1E', s1: '#2C2C2E', s2: '#242426', s3: '#3A3A3C', line: '#48484A', line2: '#6E6E73',
+  text: '#F5F5F7', text2: '#D1D1D6', muted: '#AEAEB2', acc: '#0071E3', onAcc: '#FFFFFF', link: '#5AABFF', onTone: '#1C1C1E',
+  ok: '#5EDB87', bad: '#FF7B72', gold: '#FFC043', coral: '#FF8A65', violet: '#BF9BFF', mint: '#5EDB9A' }
 
 function luminance(hex) {
   const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)

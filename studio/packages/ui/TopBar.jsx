@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useState } from 'react'
 import { Brand, BuildBar, catalogHref, icon, icons, onlineWorkers } from './parts.jsx'
 import { dollars } from './model.mjs'
 import { AboutStudio } from './AboutStudio.jsx'
 import { LocalBuilder } from './LocalBuilder.jsx'
 import { soundOn, switchSound } from './sounds.mjs'
+import { Button, LensBar, LensLabel, LensMark, lensItem, Popover } from './glass.jsx'
 
 const labOrigin = 'https://library.example.invalid'
 
@@ -15,23 +16,30 @@ export function TopBar({ data, current, sync, money, onSettings, onSignOut, brid
   const name = data.displayName ?? 'Студия'
   const link = (view, href, label, extra) => <a href={href} aria-current={current.view === view ? 'page' : undefined}>{label}{extra}</a>
 
+  const section = current.view === 'project' ? 'home' : current.view
+  const sections = [
+    ['home', '#/', 'Ролики'],
+    ['presets', catalogHref(current.projectId, current.revisionId), 'Стили и приёмы'],
+    bridge?.clients && ['clients', '#/clients', 'Клиенты'],
+    bridge?.workshop && ['workshop', '#/workshop', 'Мастерская']
+  ].filter(Boolean)
+
   return <header className="topbar">
     <Brand />
-    <nav aria-label="Разделы" className="topbar-sections">
-      <a href="#/" aria-current={current.view === 'home' ? 'page' : current.view === 'project' ? 'true' : undefined}>Ролики</a>
-      {link('presets', catalogHref(current.projectId, current.revisionId), 'Стили и приёмы')}
-      {bridge?.clients && link('clients', '#/clients', 'Клиенты')}
-      {bridge?.workshop && link('workshop', '#/workshop', 'Мастерская')}
-    </nav>
+    <LensBar as="nav" aria-label="Разделы" className="topbar-sections" value={section}>
+      {sections.map(([view, href, label]) => <a key={view} href={href} className={lensItem}
+        aria-current={current.view === view ? 'page' : section === view ? 'true' : undefined}>
+        {section === view && <LensMark />}<LensLabel>{label}</LensLabel></a>)}
+    </LensBar>
     <div className="topbar-side">
-      <Menu className="builders-menu" label={<Builders data={data} sync={sync} />} title="Сборщики" place={current}>
+      <Popover label={<Builders data={data} sync={sync} />} title="Сборщики" place={current}>
         <BuilderList data={data} sync={sync} />
         {bridge?.builderStatus && <LocalBuilder bridge={bridge} expected={data.expectedEngineRelease} />}
-      </Menu>
-      <button type="button" className="icon-button" role="switch" aria-checked={sound} aria-label="Звуки кнопок" data-sound="none"
-        title={sound ? 'Звуки кнопок включены' : 'Звуки кнопок выключены'} onClick={() => setSound(switchSound())}>
-        {icon(sound ? icons.sound : icons.soundOff, 18)}</button>
-      <Menu className="account-menu" title="Меню" place={current} label={<>
+      </Popover>
+      <Button square role="switch" aria-checked={sound} aria-label="Звуки кнопок" data-sound="none"
+        title={sound ? 'Звуки кнопок включены' : 'Звуки кнопок выключены'} onClick={() => setSound(switchSound())}
+        icon={icon(sound ? icons.sound : icons.soundOff, 18)} />
+      <Popover title="Меню" place={current} label={<>
         <span className="avatar" aria-hidden="true">{name.trim().charAt(0).toLocaleUpperCase('ru-RU')}</span>
         <span className="identity-name">{name}</span></>}>
         <nav aria-label="Ещё" className="menu-links">
@@ -45,31 +53,9 @@ export function TopBar({ data, current, sync, money, onSettings, onSignOut, brid
           <button type="button" className="outline-button" onClick={onSignOut}>Выйти</button>
         </div>
         <AboutStudio appInfo={appInfo} />
-      </Menu>
+      </Popover>
     </div>
   </header>
-}
-
-// Closes on a click outside, on Escape and after moving to another screen.
-function Menu({ className, label, title, place, children }) {
-  const [open, setOpen] = useState(false)
-  const root = useRef(null)
-  const button = useRef(null)
-  const id = useId()
-  useEffect(() => setOpen(false), [place.view, place.projectId, place.revisionId])
-  useEffect(() => {
-    if (!open) return
-    const outside = event => { if (!root.current?.contains(event.target)) setOpen(false) }
-    const key = event => { if (event.key === 'Escape') { setOpen(false); button.current?.focus() } }
-    document.addEventListener('pointerdown', outside)
-    document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', key) }
-  }, [open])
-  return <div className={'menu ' + className} ref={root}>
-    <button type="button" className="menu-button" ref={button} aria-expanded={open} aria-controls={id} title={title}
-      onClick={() => setOpen(value => !value)}>{label}{icon(icons.down, 14)}</button>
-    {open && <div className="menu-panel" id={id}>{children}</div>}
-  </div>
 }
 
 function builderStates({ workers, jobs, revisions = [], projects = [] }) {

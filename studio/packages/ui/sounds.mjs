@@ -74,7 +74,7 @@ export function roleOf(target) {
   if (!element || element.disabled || element.getAttribute('aria-disabled') === 'true') return null
   if (element.dataset.sound) return element.dataset.sound === 'none' ? null : element.dataset.sound
   if (element.matches('.primary-button')) return 'main'
-  return element.closest('nav, [role="tablist"], [role="group"]') ? 'nav' : 'key'
+  return element.closest('nav, [role="tablist"], [role="radiogroup"], [role="group"]') ? 'nav' : 'key'
 }
 
 export function listenForClicks() {

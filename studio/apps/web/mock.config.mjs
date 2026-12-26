@@ -1,5 +1,6 @@
 // Dev-only: the Studio web UI with a fake /api/v1 so every screen can be looked at (npm run ui:mock, port 5199).
 // Data lives in memory and resets on restart. vite.config.mjs does not import this file, so builds never contain it.
+import tailwindcss from '@tailwindcss/vite'
 import { revision } from '../../packages/contracts/revision.mjs'
 import { looks } from '../../packages/contracts/looks.mjs'
 import { styleLibrary } from './server/style-library.mjs'
@@ -153,6 +154,12 @@ async function handle(req, res, path) {
   if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './presets/vox-big-number.mp4' })
   const revisionRoute = /^revisions\/([^/]+)$/.exec(path)
   if (revisionRoute && method === 'GET') return send(res, { revision: revisionBody(revisionRoute[1]) })
+  const renderRoute = /^revisions\/([^/]+)\/render$/.exec(path)
+  if (renderRoute && method === 'POST') {
+    const { profile } = await readBody(req)
+    state.jobs.push({ revision_id: renderRoute[1], profile, state: 'queued' })
+    return send(res, { queued: true })
+  }
   const commentRoute = /^revisions\/([^/]+)\/comments$/.exec(path)
   if (commentRoute && method === 'POST') {
     const data = await readBody(req)
@@ -229,7 +236,7 @@ export default {
   resolve: { dedupe: ['react', 'react-dom'] },
   esbuild: { jsx: 'automatic' },
   server: { port: 5199, strictPort: true, fs: { allow: ['../../..'] } },
-  plugins: [{
+  plugins: [tailwindcss(), {
     name: 'mock-api',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {

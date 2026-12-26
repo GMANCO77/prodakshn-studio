@@ -1,4 +1,5 @@
 // Small pieces shared by the studio screens.
+import { LensBar, LensLabel, LensMark, lensItem } from './glass.jsx'
 
 export const icon = (path, size = 20) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
   strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
@@ -55,11 +56,11 @@ export function Tabs({ id, label, tabs, current, onChoose, className }) {
     onChoose(key)
     document.getElementById(id + key + '-tab')?.focus()
   }
-  return <div className={className} role="tablist" aria-label={label}>
-    {tabs.map(tab => <button key={tab.key} type="button" id={id + tab.key + '-tab'} role="tab"
+  return <LensBar value={current} className={className} role="tablist" aria-label={label}>
+    {tabs.map(tab => <button key={tab.key} type="button" id={id + tab.key + '-tab'} role="tab" className={lensItem}
       aria-selected={current === tab.key} aria-controls={id + (tab.panel ?? tab.key) + '-panel'} tabIndex={current === tab.key ? 0 : -1}
-      onKeyDown={keyDown} onClick={() => onChoose(tab.key)}>{tab.label}</button>)}
-  </div>
+      onKeyDown={keyDown} onClick={() => onChoose(tab.key)}>{current === tab.key && <LensMark />}<LensLabel>{tab.label}</LensLabel></button>)}
+  </LensBar>
 }
 
 // Полоса сборки. Пока процентов нет, она просто движется.

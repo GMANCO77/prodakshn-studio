@@ -1,12 +1,18 @@
 import { useEffect, useState } from 'react'
 import { Brand } from './parts.jsx'
+import { WarmUp } from './glass.jsx'
 
 // Экран загрузки «Кольцо». Выбрал Автор 2026-12-24 из трёх вариантов. Четверти кольца — настоящие шаги, а не таймер:
 // окно открылось, вход подтверждён, проекты пришли. Готовая студия уже работает под гаснущим кольцом: ждать его не нужно.
-const says = { 1: 'Подключаемся', 2: 'Загружаем проекты', 4: 'Готово' }
+const says = { 1: 'Подключаемся', 2: 'Загружаем проекты', 3: 'Готовим стекло', 4: 'Готово' }
 const leaving = 700
+// Самый первый запуск на компьютере дольше: видеокарта готовит стекло и на это время замирает даже кольцо. Потом берётся готовое.
+const seen = 'prodakshn-studio-glass'
+const firstTime = (() => { try { return !localStorage.getItem(seen) } catch { return false } })()
 
-export function Opening({ step }) {
+export function Opening({ step: real }) {
+  const [ready, setReady] = useState(!firstTime)
+  const step = real === 4 && !ready ? 3 : real
   const [shown, setShown] = useState(step !== null && step !== 4)
   useEffect(() => {
     if (step === null) return setShown(false)
@@ -24,7 +30,9 @@ export function Opening({ step }) {
       </svg>
       <svg className="play" viewBox="0 0 54 60"><path d="M6 6 50 30 6 54Z" /></svg>
     </div>
+    {!ready && <WarmUp onReady={() => { try { localStorage.setItem(seen, '1') } catch {} setReady(true) }} />}
     <Brand />
     <p role="status">{says[step]}</p>
+    {firstTime && step !== 4 && <small>Первый запуск на этом компьютере: до полуминуты.</small>}
   </div>
 }
