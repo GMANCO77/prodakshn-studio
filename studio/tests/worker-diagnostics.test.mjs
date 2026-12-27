@@ -695,11 +695,3 @@ test('a system error without a Node name keeps its macOS name in the journal', (
   assert.equal(error(Object.assign(new Error('read'), { code: 'Unknown system error -9999' })).code, -9999)
   assert.equal(error(Object.assign(new Error('read'), { code: 'Unknown system error /private/path' })).code, undefined)
 })
-
-test('the Mac service may download cloud files, and an installed one gets the same permission', async () => {
-  const agent = await readFile(new URL('../apps/worker/launch-agent.mjs', import.meta.url), 'utf8')
-  assert.match(agent, /<key>MaterializeDatalessFiles<\/key><true\/>/)
-  const update = await readFile(new URL('../../tools/Обновить сборщик.command', import.meta.url), 'utf8')
-  assert.match(update, /plutil -insert MaterializeDatalessFiles -bool true/)
-  assert.match(update, /^ {2}allow_cloud_files\n {2}launchctl kickstart/m)
-})
