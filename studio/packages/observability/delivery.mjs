@@ -2,7 +2,7 @@ import { prepareDiagnosticEvent } from './events.mjs'
 
 // Что уходит в общий журнал само: все ошибки и несколько вех, по которым видно, что беда прошла.
 const milestones = new Set(['worker.started', 'worker.ready', 'worker.shutdown.completed', 'job.completed', 'source.speech.completed',
-  'source.check.completed', 'source_import.finished', 'source_use.finished', 'claude.finished', 'style_save.finished', 'builder_start.finished'])
+  'source.check.completed', 'source_import.finished', 'source_use.finished', 'claude.finished', 'style_save.finished', 'builder_start.finished', 'computer.seen'])
 export const isImportant = event => event.level === 'WARN' || event.level === 'ERROR' || milestones.has(event.event)
 
 const maxBatchEvents = 50

@@ -5,6 +5,7 @@ import { findTechnique } from '../../../packages/contracts/style-techniques.mjs'
 import { findGraphic } from '../../../packages/contracts/graphics.mjs'
 import { sketchPreset } from '../../../packages/contracts/sketch.mjs'
 import { styleLibrary } from './style-library.mjs'
+import { appVersion } from '../../../packages/contracts/app-version.mjs'
 import { planLimits } from './gateway.mjs'
 import { sourceAsset, sourceResults } from '../../../packages/contracts/source-media.mjs'
 import { diagnosticBatch } from './diagnostic-batch.mjs'
@@ -288,6 +289,7 @@ export async function dispatch(request, store, env = process.env, correlate = ()
         expectedEngineRelease: styleEngine ?? presetEngine,
         sourceChecksEnabled: Array.isArray(state?.sources) })
     }
+    if (path === 'computers' && request.method === 'GET') return json({ ...await store.computers(actor), latestVersion: appVersion })
     if (path === 'usage' && request.method === 'GET') {
       const money = await store.credits() // null: Vercel не ответил, остальное всё равно покажем
       return json({ ...await store.rpc('studio_usage', { actor, spent: money?.spent ?? null }), money, limits: planLimits })

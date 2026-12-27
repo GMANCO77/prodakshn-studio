@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { revision } from '../../packages/contracts/revision.mjs'
 import { looks } from '../../packages/contracts/looks.mjs'
 import { styleLibrary } from './server/style-library.mjs'
+import { appVersion } from '../../packages/contracts/app-version.mjs'
 import { sourceAsset } from '../../packages/contracts/source-media.mjs'
 
 const now = Date.now()
@@ -112,7 +113,7 @@ async function handle(req, res, path) {
     const lastSeen = new Date().toISOString()
     const workers = [{ id: uid(801), name: 'Mac редактора', lastSeen, engineReleaseId: engine, canExport: true },
       { id: uid(802), name: 'Windows автора', lastSeen, engineReleaseId: engine, canExport: false }]
-    return send(res, { ...state, workers, diagnosticsEnabled: true, usageEnabled: true, projectPurgeEnabled: true })
+    return send(res, { ...state, workers, expectedEngineRelease: engine, diagnosticsEnabled: true, usageEnabled: true, projectPurgeEnabled: true })
   }
   if (path === 'diagnostics/events' && method === 'POST') {
     const { events } = await readBody(req)
@@ -129,6 +130,11 @@ async function handle(req, res, path) {
     const events = [...diagnosticEvents.values()].reverse().filter(event => !projectId || event.project_id === projectId)
     return send(res, { events: events.slice(0, limit ?? 100) })
   }
+  if (path === 'computers') return send(res, { latestVersion: appVersion,
+    programs: [{ id: uid(811), platform: 'win32', version: appVersion, seenAt: ago(3), builderRelease: engine },
+      { id: uid(812), platform: 'darwin', version: '0.18.1', seenAt: ago(150), builderRelease: 'd'.repeat(40) }],
+    builders: [{ id: uid(803), name: 'Mac редактора', enabled: false, lastSeen: ago(7200), engineReleaseId: 'd'.repeat(40) },
+      { id: uid(802), name: 'Windows автора', enabled: true, lastSeen: new Date().toISOString(), engineReleaseId: engine }] })
   if (path === 'usage') {
     const totals = [[6, 9.1], [5, 9.15], [4, 9.75], [2, 10.1], [1, 11.0], [0, 11.36]]
     const spending = totals.map(([days, total]) => ({ at: new Date(Date.now() - days * 864e5 - 6e4).toISOString(), total }))

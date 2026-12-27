@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { diagnosticLevels } from '../contracts/diagnostic-event.mjs'
 import { diagnosticJsonl, diagnosticReport, readDiagnosticLines } from '../observability/report.mjs'
 import { createDelivery } from '../observability/delivery.mjs'
-import { history, studioHealth } from './health.mjs'
+import { computerRows, history, studioHealth } from './health.mjs'
 import { LocalBuilder } from './LocalBuilder.jsx'
 import { date, onlineWorkers, projectHref } from './parts.jsx'
 import { Button, Field, More, Select } from './glass.jsx'
@@ -29,6 +29,11 @@ export function when(value) {
   return (time.toDateString() === new Date().toDateString() ? '' : dayOf.format(time) + ', ') + clock.format(time)
 }
 
+const builderText = ({ enabled, online, lastSeen, fresh }) => [
+  online ? 'в сети' : !enabled ? 'выключен в студии' : lastSeen ? 'не в сети' : 'ещё не включался',
+  fresh === null ? '' : fresh ? 'версия свежая' : 'версия старая'
+].filter(Boolean).join(', ')
+
 export const sendEvents = request => (projectId, events) =>
   request('diagnostics/events', { method: 'POST', body: { projectId: projectId ?? undefined, events } })
 
@@ -46,6 +51,14 @@ export function DiagnosticCenter({ data, bridge, ...details }) {
     const timer = setInterval(read, 60_000)
     return () => { active = false; clearInterval(timer) }
   }, [reload])
+  const [known, setKnown] = useState(null)
+  useEffect(() => {
+    let active = true
+    const read = () => request('computers').then(value => { if (active && Array.isArray(value?.programs) && Array.isArray(value?.builders)) setKnown(value) }).catch(() => {})
+    read()
+    const timer = setInterval(read, 60_000)
+    return () => { active = false; clearInterval(timer) }
+  }, [])
   // Свои записи, которые ещё не ушли, добавляем сразу: иначе только что случившееся видно лишь через минуту.
   const [own, setOwn] = useState([])
   useEffect(() => {
@@ -59,7 +72,8 @@ export function DiagnosticCenter({ data, bridge, ...details }) {
   }, [journal, own])
   const health = studioHealth({ data, events, journal: journal.state })
   const past = history(events, { projects: [...data.projects, ...(data.trash ?? [])] })
-  const known = new Set(data.projects.map(project => project.id))
+  const projects = new Set(data.projects.map(project => project.id))
+  const computers = computerRows({ workers: data.workers, known, expected: data.expectedEngineRelease })
 
   return <>
     <section className={'health ' + health.tone} aria-label="Состояние студии">
@@ -73,12 +87,21 @@ export function DiagnosticCenter({ data, bridge, ...details }) {
       {journal.state === 'failed' && <Button onClick={() => setReload(value => value + 1)}>Проверить ещё раз</Button>}
     </section>
 
-    <section className="health-builders" aria-label="Сборщики">
-      <h2>Сборщики</h2>
-      {health.builders.length === 0 && <p>Сборщиков пока нет.</p>}
-      <ul>{health.builders.map(row => <li key={row.key}><i className={'dot' + (row.online ? row.old ? ' busy' : ' live' : '')} aria-hidden="true" />
-        <strong>{row.name}</strong><span>{row.online ? row.old ? 'в сети, но версия старая' : 'в сети, версия свежая' :
-          row.lastSeen ? 'не в сети, последний раз ' + when(row.lastSeen) : 'ещё не включался'}</span></li>)}</ul>
+    <section className="health-builders" aria-label="Компьютеры">
+      <h2>Компьютеры</h2>
+      {known?.latestVersion && <p>Последняя версия программы: {known.latestVersion}</p>}
+      {computers.length === 0 && <p>Компьютеров пока нет.</p>}
+      <ul>{computers.map(({ key, name, program, builder }) => <li key={key}>
+        <i className={'dot' + (builder?.online ? builder.fresh === false ? ' busy' : ' live' : '')} aria-hidden="true" />
+        <strong>{name}</strong>
+        <dl>
+          {(program || known) && <div><dt>Программа</dt><dd className={program?.latest ? 'old' : undefined}>{program
+            ? program.version + (program.latest ? ', старая' : ', последняя') : 'версия неизвестна'}
+            {program && <small>по данным за {when(program.seenAt)}</small>}</dd></div>}
+          {builder && <div><dt>Сборщик</dt><dd className={builder.fresh === false ? 'old' : undefined}>{builderText(builder)}
+            {!builder.online && builder.lastSeen && <small>последний раз {when(builder.lastSeen)}</small>}</dd></div>}
+        </dl>
+      </li>)}</ul>
       {bridge?.builderStatus && <LocalBuilder bridge={bridge} expected={data.expectedEngineRelease} />}
     </section>
 
@@ -88,7 +111,7 @@ export function DiagnosticCenter({ data, bridge, ...details }) {
         <time dateTime={item.at}>{when(item.at)}</time>
         <div><strong>{item.text}{item.count > 1 ? ', несколько раз' : ''}</strong>
           {(item.project || item.who || item.reason) && <p>{[[item.project && '«' + item.project + '»', item.who].filter(Boolean).join(', '), item.reason && item.reason[0].toUpperCase() + item.reason.slice(1)].filter(Boolean).join('. ')}</p>}</div>
-        {item.tone === 'bad' && known.has(item.projectId) && <a href={projectHref(item.projectId)}>Открыть ролик</a>}
+        {item.tone === 'bad' && projects.has(item.projectId) && <a href={projectHref(item.projectId)}>Открыть ролик</a>}
       </li>)}</ul> : <p>{journal.state === 'loading' ? 'Загружаем…' : journal.state === 'failed' ? 'Журнал не открылся.' : 'Записей пока нет. Ошибки и запуски сборщика появятся здесь сами.'}</p>}
     </section>
 

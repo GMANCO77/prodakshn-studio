@@ -13,7 +13,7 @@ const fixedRoutes = new Map(Object.entries({
   projects: 'project.create', 'trash/preview-cleanup': 'trash.cleanup',
   'diagnostics/recent': 'diagnostics.read', 'diagnostics/events': 'diagnostics.write',
   'worker/diagnostics/events': 'worker.diagnostics', 'worker/jobs/claim': 'worker.claim', 'worker/jobs/cleanup': 'worker.cleanup',
-  'worker/jobs/source-report': 'worker.source_report', 'styles/library': 'styles.library', usage: 'studio.usage'
+  'worker/jobs/source-report': 'worker.source_report', 'styles/library': 'styles.library', usage: 'studio.usage', computers: 'studio.computers'
 }))
 const routes = new Set([...fixedRoutes.values(), 'unknown', 'artifact.play', 'revision.read',
   'revision.render', 'revision.comments', 'worker.heartbeat', 'worker.upload', 'worker.complete', 'worker.fail',

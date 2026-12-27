@@ -138,6 +138,31 @@ export function supabase(env = process.env, request = fetch, observe = () => {})
       const { response, payload } = await call('/rest/v1/studio_projects?select=title&id=eq.' + encodeURIComponent(id) + '&limit=1')
       return response.ok ? payload?.[0]?.title ?? null : null
     },
+    // Что стоит на компьютерах: программы сами пишут свою версию в журнал, сборщики — в свою строку. Выключенные сборщики тоже нужны.
+    async computers(actor) {
+      const read = async path => {
+        const { response, payload } = await call('/rest/v1/' + path)
+        if (!response.ok || !Array.isArray(payload)) throw new Error('Computer lookup failed')
+        return payload
+      }
+      const workspaces = (await read('studio_members?select=workspace_id&user_id=eq.' + encodeURIComponent(actor))).map(row => row.workspace_id)
+      if (!workspaces.length) throw denied()
+      const inside = 'workspace_id=in.(' + workspaces.map(encodeURIComponent).join(',') + ')'
+      const [seen, builders] = await Promise.all([
+        read('studio_diagnostic_events?select=received_at,device:event->>device_id,platform:event->attributes->>platform,' +
+          'version:event->attributes->>app_version,engine:event->>engine_release&' + inside +
+          '&event->>component=eq.desktop&event->attributes->>app_version=not.is.null&order=received_at.desc&limit=1000'),
+        read('studio_workers?select=id,name,enabled,last_seen,engine_release&' + inside + '&order=name,id')
+      ])
+      const programs = new Map()
+      for (const { device, platform, version, engine, received_at } of seen) {
+        const known = programs.get(device)
+        if (!known) programs.set(device, { id: device, platform, version, seenAt: received_at, builderRelease: engine ?? null })
+        else known.builderRelease ??= engine ?? null
+      }
+      return { programs: [...programs.values()],
+        builders: builders.map(row => ({ id: row.id, name: row.name, enabled: row.enabled, lastSeen: row.last_seen, engineReleaseId: row.engine_release })) }
+    },
     async rpc(name, data) {
       const { response, payload } = await call('/rest/v1/rpc/' + name, { method: 'POST', data })
       if (response.ok) return payload

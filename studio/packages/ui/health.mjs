@@ -115,6 +115,40 @@ export function builderRows(workers, expected, now = Date.now()) {
   })
 }
 
+const systemOf = name => /mac|мак/i.test(name) ? 'darwin' : /win|вин/i.test(name) ? 'win32' : null
+const systemNames = { darwin: 'Mac', win32: 'Windows', linux: 'Linux' }
+const older = (version, latest) => {
+  const [a, b] = [version, latest].map(value => String(value).split('.').map(Number))
+  const index = a.findIndex((part, i) => part !== b[i])
+  return index !== -1 && a[index] < b[index]
+}
+
+// Что стоит на каждом компьютере. known — ответ сервера computers; прежний сайт его не знает, тогда видны только сборщики.
+// Программа и сборщик — один компьютер, если в этой системе и та и другой единственные: общего номера у них нет.
+export function computerRows({ workers, known, expected, now = Date.now() }) {
+  const live = new Map(workers.map(worker => [worker.id ?? worker.name, worker]))
+  const builders = (known?.builders ?? workers.map(worker => ({ ...worker, enabled: true })))
+    .map(item => ({ ...item, ...live.get(item.id ?? item.name) }))
+  const programs = known?.programs ?? []
+  const builderOf = (item, release) => {
+    const online = item.enabled && isOnline(item, now)
+    const version = online ? item.engineReleaseId : release ?? null
+    return { enabled: item.enabled, online, lastSeen: item.lastSeen, fresh: expected && version ? version === expected : null }
+  }
+  const programOf = item => ({ version: item.version, seenAt: item.seenAt,
+    latest: known.latestVersion && older(item.version, known.latestVersion) ? known.latestVersion : null })
+  const used = new Set()
+  const rows = builders.map(item => {
+    const system = systemOf(item.name)
+    const same = programs.filter(program => program.platform === system)
+    const pair = same.length === 1 && builders.filter(other => systemOf(other.name) === system).length === 1 ? same[0] : null
+    if (pair) used.add(pair.id)
+    return { key: item.id ?? item.name, name: item.name, builder: builderOf(item, pair?.builderRelease), program: pair && programOf(pair) }
+  })
+  return [...rows, ...programs.filter(program => !used.has(program.id)).map(program =>
+    ({ key: program.id, name: systemNames[program.platform] ?? 'Компьютер', builder: null, program: programOf(program) }))]
+}
+
 // journal: 'loading' | 'ready' | 'failed' — без журнала нельзя обещать, что ошибок нет.
 export function studioHealth({ data, events, journal, now = Date.now() }) {
   const rows = builderRows(data.workers, data.expectedEngineRelease, now)

@@ -44,6 +44,12 @@ function record(level, event, fields = {}) {
   })).catch(() => {})
 }
 
+// Для «Диагностики»: какая программа и какой сборщик стоят на этом компьютере. Имени компьютера и папок в записи нет.
+async function reportComputer() {
+  const local = await builder.status().catch(() => null)
+  record('INFO', 'computer.seen', local?.release ? { engine_release: local.release } : {})
+}
+
 async function studioFetch(path, init) {
   const started = performance.now()
   const traceId = randomUUID()
@@ -716,6 +722,8 @@ if (!handleWindowsInstaller()) {
       record('ERROR', 'command_channel.failed', { error: { code: 'INTERNAL', operation: 'boot' } })
       console.error('Studio command channel failed')
     })
+    setTimeout(reportComputer, 20_000)
+    setInterval(reportComputer, 3 * 60 * 60 * 1000)
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) show() })
   }).catch(error => {
     record('ERROR', 'app.start_failed', { error: { code: 'INTERNAL', operation: 'boot' } })

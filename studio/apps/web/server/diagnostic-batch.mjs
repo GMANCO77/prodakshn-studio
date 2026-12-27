@@ -3,7 +3,7 @@ import { prepareDiagnosticEvent } from '../../../packages/observability/events.m
 import { isDiagnosticEventName } from '../../worker/diagnostics/logger.mjs'
 
 const desktop = new Set([
-  'app.started', 'app.start_failed', 'request.rejected', 'request.completed', 'request.failed', 'command_channel.ready',
+  'app.started', 'app.start_failed', 'computer.seen', 'request.rejected', 'request.completed', 'request.failed', 'command_channel.ready',
   'command_channel.failed', 'source_import.finished', 'source_import.failed', 'source_use.finished',
   'source_use.failed', 'claude.finished', 'claude.failed',
   ...['style_save', 'style_remove', 'style_return', 'client_create', 'client_rules', 'client_files', 'builder_start', 'builder_stop',
