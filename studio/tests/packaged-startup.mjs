@@ -105,7 +105,9 @@ const store = {
   }
 }
 
+let step
 async function until(description, check) {
+  step = description
   const deadline = Date.now() + 120_000
   while (Date.now() < deadline) {
     if (spawnError) throw spawnError
@@ -180,16 +182,23 @@ let endpoint
 function launch() {
   errors = ''
   child = spawn(binary, [
-    '--user-data-dir=' + profile, '--remote-debugging-port=0', '--enable-logging=stderr'
+    '--user-data-dir=' + profile, '--remote-debugging-port=0', '--enable-logging=stderr',
+    // Without this macOS may ask for the user's password and block the program until someone answers.
+    ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : [])
   ], { env: childEnvironment, stdio: ['ignore', 'ignore', 'pipe'] })
   child.stderr.setEncoding('utf8').on('data', text => { errors = (errors + text).slice(-12_000) })
   child.once('error', error => { spawnError = error })
 }
 // Closes the window as a person does and opens the program again with the same profile.
 async function reopen() {
-  const exited = once(child, 'exit', { signal: AbortSignal.timeout(15_000) })
   await action(() => { setTimeout(() => window.close(), 50) })
-  await exited
+  if (process.platform === 'darwin') {
+    // A Mac program keeps running without windows. SIGTERM makes Electron quit the normal way, as Cmd+Q does.
+    await until('window closed', async () => !await desktopTarget(errors))
+    child.kill()
+  }
+  step = 'program exits after its window is closed'
+  if (child.exitCode === null && child.signalCode === null) await once(child, 'exit', { signal: AbortSignal.timeout(15_000) })
   launch()
   endpoint = await until('web content ready again', () => desktopTarget(errors))
 }
@@ -352,13 +361,14 @@ try {
   console.log('Packaged client passed setup, login, remembered sign-in, source readiness, draft retry and project management checks.')
 } catch (error) {
   console.error(errors)
+  console.error('Stopped at: ' + step)
   throw error
 } finally {
   api.close()
   if (child.pid && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, 'exit', { signal: AbortSignal.timeout(5000) })
     child.kill()
-    await exited.catch(() => {})
+    await exited.catch(() => child.kill('SIGKILL'))
   }
   await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
 }
