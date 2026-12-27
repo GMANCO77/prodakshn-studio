@@ -2,13 +2,14 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { constants, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { createDiagnostics } from '../apps/worker/diagnostics/logger.mjs'
+import { createRedactor } from '../apps/worker/diagnostics/redact.mjs'
 import { heartbeatObserver } from '../apps/worker/diagnostics/heartbeat.mjs'
 import { captureProcessLogs } from '../apps/worker/diagnostics/process-logs.mjs'
 import { restartRequested, runWorker } from '../apps/worker/run.mjs'
@@ -685,4 +686,20 @@ test('heartbeats emit a single recovery and stay quiet while healthy', async t =
   assert.deepEqual(events.map(event => event.event), ['heartbeat.failed', 'heartbeat.recovered'])
   assert.equal(events[0].attributes.retry_delay_ms, 15000)
   assert.equal(events[1].attributes.consecutive_failures, 1)
+})
+
+test('a system error without a Node name keeps its macOS name in the journal', () => {
+  const { error } = createRedactor()
+  const number = constants.errno.EDEADLK
+  assert.equal(error(Object.assign(new Error('read'), { code: `Unknown system error -${number}` })).code, 'EDEADLK')
+  assert.equal(error(Object.assign(new Error('read'), { code: 'Unknown system error -9999' })).code, -9999)
+  assert.equal(error(Object.assign(new Error('read'), { code: 'Unknown system error /private/path' })).code, undefined)
+})
+
+test('the Mac service may download cloud files, and an installed one gets the same permission', async () => {
+  const agent = await readFile(new URL('../apps/worker/launch-agent.mjs', import.meta.url), 'utf8')
+  assert.match(agent, /<key>MaterializeDatalessFiles<\/key><true\/>/)
+  const update = await readFile(new URL('../../tools/Обновить сборщик.command', import.meta.url), 'utf8')
+  assert.match(update, /plutil -insert MaterializeDatalessFiles -bool true/)
+  assert.match(update, /^ {2}allow_cloud_files\n {2}launchctl kickstart/m)
 })

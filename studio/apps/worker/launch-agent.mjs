@@ -12,6 +12,8 @@ const root = resolve(dirname(entry), '../../..')
 const label = 'studio.prodakshn.worker'
 const file = join(homedir(), 'Library', 'LaunchAgents', label + '.plist')
 const log = join(homedir(), 'Library', 'Logs', 'prodakshn-studio-worker.log')
+// Видео на Google Диске часто лежит в облаке. Фоновой службе macOS по умолчанию не даёт его докачать (ошибка EDEADLK),
+// MaterializeDatalessFiles это разрешает: ей, FFmpeg и Remotion, которых она запускает.
 const xml = text => '<string>' + text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') + '</string>'
 const plist = '<?xml version="1.0" encoding="UTF-8"?>\n' +
   '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n' +
@@ -19,7 +21,7 @@ const plist = '<?xml version="1.0" encoding="UTF-8"?>\n' +
   [process.execPath, '--env-file=' + config, entry].map(xml).join('') + '</array>' +
   '<key>WorkingDirectory</key>' + xml(root) +
   '<key>EnvironmentVariables</key><dict><key>PATH</key>' + xml('/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin') + '</dict>' +
-  '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>10</integer>' +
+  '<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>MaterializeDatalessFiles</key><true/><key>ThrottleInterval</key><integer>10</integer>' +
   '<key>StandardOutPath</key>' + xml(log) + '<key>StandardErrorPath</key>' + xml(log) + '</dict></plist>\n'
 await mkdir(dirname(file), { recursive: true })
 await writeFile(file, plist, { flag: 'wx', mode: 0o600 })

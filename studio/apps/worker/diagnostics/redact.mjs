@@ -91,6 +91,9 @@ export function createRedactor(secrets = []) {
   function code(value) {
     if (typeof value === 'number' && Number.isSafeInteger(value)) return value
     if (typeof value !== 'string' || containsKnown(value)) return undefined
+    // Node не знает имён части ошибок macOS (например, EDEADLK) и пишет вместо кода «Unknown system error -11».
+    const number = /^Unknown system error -(\d{1,4})$/.exec(value)?.[1]
+    if (number) return Object.keys(constants.errno).find(name => constants.errno[name] === Number(number)) ?? -Number(number)
     return systemCodes.has(value) || errorCodes.test(value) ? value : undefined
   }
 
