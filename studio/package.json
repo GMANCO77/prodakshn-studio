@@ -17,5 +17,10 @@
     "desktop": "npm run build:desktop --workspace @studio/web && npm run start --workspace @studio/desktop",
     "package": "npm run build:desktop --workspace @studio/web && npm exec --workspace @studio/desktop -- electron-forge package",
     "make":"npm run build:desktop --workspace @studio/web && npm run make --workspace @studio/desktop"
+  },
+  "overrides": {
+    "extract-zip": {
+      "yauzl": "3.4.0"
+    }
   }
 }
