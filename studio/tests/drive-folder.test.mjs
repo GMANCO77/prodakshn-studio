@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { finalName, folderReady, saveToDriveFolder } from '../apps/worker/drive-folder.mjs'
+import { finalName, folderReady, readDriveId, saveToDriveFolder } from '../apps/worker/drive-folder.mjs'
 import { canExport, createTransport } from '../apps/worker/transport.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
 
@@ -72,6 +72,52 @@ test('a builder takes finals only with keys or a running Google Drive', async t 
   assert.equal(await make(async () => realId).publishDrive({}, job, file, size, signal), realId)
   assert.equal(events[0].attributes.operation, 'drive.folder')
   await assert.rejects(make(async () => null).publishDrive({}, job, file, size, signal), /не запущен/)
+})
+
+test('the Mac reads the Google Drive number from the file attribute', async () => {
+  const read = stdout => readDriveId('/Диск/Финалы', 'darwin', async path => { assert.equal(path, '/Диск/Финалы'); return { stdout } })
+  assert.equal(await read(realId + '\n'), realId)
+  assert.equal(await read('\n'), null)
+  assert.equal(await readDriveId('/x', 'darwin', async () => { throw new Error('No such xattr') }), null)
+  assert.equal(await readDriveId('/x', 'linux', async () => ({ stdout: realId })), null)
+})
+
+test('a builder with keys prefers the shared folder and uses the keys only when the folder fails', async t => {
+  const { media, file, size } = await area(t)
+  const env = Object.fromEntries(['CLIENT_ID', 'CLIENT_SECRET', 'REFRESH_TOKEN', 'FOLDER_ID'].map(key => ['STUDIO_DRIVE_' + key, 'x']))
+  const job = { id: 'job', attemptId: 'attempt', title: 'Рилс' }
+  const calls = []
+  const google = async (url, options) => {
+    const host = new URL(url).hostname
+    calls.push(host === 'oauth2.googleapis.com' ? 'oauth' : options.method)
+    if (host === 'oauth2.googleapis.com') return Response.json({ access_token: 'x' })
+    if (options.method === 'POST') return new Response(null, { headers: { location: 'https://www.googleapis.com/upload' } })
+    for await (const chunk of options.body) assert.ok(chunk.length)
+    return Response.json({ size, id: 'by-keys' })
+  }
+  const publish = (driveId, sign = signal, wait = async () => {}) =>
+    createTransport({ env, media }, { emit() {} }, google, { driveId, wait }).publishDrive({}, job, file, size, sign)
+  const finals = () => readdir(join(media, 'Финалы')).catch(() => [])
+
+  assert.equal(await publish(async () => realId), realId)
+  assert.deepEqual(calls, [])
+  assert.equal((await finals()).length, 1)
+
+  assert.equal(await publish(async () => null), 'by-keys')
+  assert.deepEqual(calls, ['oauth', 'POST', 'PUT'])
+  assert.equal((await finals()).length, 1)
+
+  calls.length = 0
+  let waited = 0
+  assert.equal(await publish(async path => path === media ? realId : 'local-123456789012', signal, async ms => { waited += ms }), 'by-keys')
+  assert.equal(waited, 10 * 60_000)
+  assert.equal((await finals()).length, 2)
+
+  calls.length = 0
+  const stopped = new AbortController()
+  await assert.rejects(publish(async path => { if (path !== media) stopped.abort(); return path === media ? realId : null }, stopped.signal,
+    async () => stopped.signal.throwIfAborted()))
+  assert.deepEqual(calls, [])
 })
 
 test('the server adds the project title only to finals, and a missing title does not block one', async () => {

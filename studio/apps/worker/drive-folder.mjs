@@ -1,16 +1,22 @@
-// Финал через папку Google Диска, без ключей: Google Диск для Windows сам отправляет файл и сообщает его номер.
-// Номер лежит в потоке user.drive.id рядом с файлом; пока файл не отправлен, он начинается с «local-».
+// Финал через папку Google Диска, без ключей: Google Диск на компьютере сам отправляет файл и сообщает его номер.
+// Номер лежит рядом с файлом: на Windows в потоке user.drive.id, на Mac в расширенном атрибуте.
+// Пока файл не отправлен, номер начинается с «local-».
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, readFile, rm, statfs } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
+import { promisify } from 'node:util'
 
 export const finalsFolder = 'Финалы'
 const sent = id => /^(?!local)[a-zA-Z0-9_-]{10,150}$/.test(id ?? '')
 const megabyte = 1024 ** 2
 
-export async function readDriveId(path, platform = process.platform) {
+const xattr = path => promisify(execFile)('/usr/bin/xattr', ['-p', 'com.google.drivefs.item-id#S', path], { timeout: 5000 })
+
+export async function readDriveId(path, platform = process.platform, readAttribute = xattr) {
+  if (platform === 'darwin') return readAttribute(path).then(({ stdout }) => stdout.trim() || null, () => null)
   if (platform !== 'win32') return null
   return readFile(path + ':user.drive.id', 'utf8').then(text => text.trim() || null, () => null)
 }
