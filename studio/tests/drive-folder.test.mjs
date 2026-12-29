@@ -43,7 +43,8 @@ test('the final waits for Google Drive and never replaces a file that is already
 
 test('an unsent final stays in the folder and the reason is clear', async t => {
   const { media, file, size } = await area(t)
-  await assert.rejects(saveToDriveFolder({ media, title: 'Рилс', file, size, signal, now, limitMs: 4000, driveId: async () => 'local-1', wait: async () => {} }), /ещё не отправил/)
+  let time = 0
+  await assert.rejects(saveToDriveFolder({ media, title: 'Рилс', file, size, signal, now, limitMs: 4000, driveId: async () => 'local-1', wait: async ms => { time += ms }, clock: () => time }), /ещё не отправил/)
   assert.deepEqual(await readdir(join(media, 'Финалы')), ['Рилс — 2026-12-24 09-05.mp4'])
   await assert.rejects(saveToDriveFolder({ media, title: 'Рилс', file, size: 1e18, signal, now, driveId: async () => realId, wait: async () => {} }), /не хватает места/)
 })
@@ -95,8 +96,9 @@ test('a builder with keys prefers the shared folder and uses the keys only when 
     for await (const chunk of options.body) assert.ok(chunk.length)
     return Response.json({ size, id: 'by-keys' })
   }
-  const publish = (driveId, sign = signal, wait = async () => {}) =>
-    createTransport({ env, media }, { emit() {} }, google, { driveId, wait }).publishDrive({}, job, file, size, sign)
+  let time = 0
+  const publish = (driveId, sign = signal, wait = async ms => { time += ms }) =>
+    createTransport({ env, media }, { emit() {} }, google, { driveId, wait, clock: () => time }).publishDrive({}, job, file, size, sign)
   const finals = () => readdir(join(media, 'Финалы')).catch(() => [])
 
   assert.equal(await publish(async () => realId), realId)
@@ -108,9 +110,12 @@ test('a builder with keys prefers the shared folder and uses the keys only when 
   assert.equal((await finals()).length, 1)
 
   calls.length = 0
-  let waited = 0
-  assert.equal(await publish(async path => path === media ? realId : 'local-123456789012', signal, async ms => { waited += ms }), 'by-keys')
-  assert.equal(waited, 10 * 60_000)
+  time = 0
+  // Номер каждый раз читается 5 секунд, но всё ожидание вместе — не дольше 10 минут и последней попытки.
+  const slow = async path => { if (path === media) return realId; time += 5000; return null }
+  assert.equal(await publish(slow), 'by-keys')
+  assert.ok(time >= 10 * 60_000 && time <= 10 * 60_000 + 7000, String(time))
+  assert.deepEqual(calls, ['oauth', 'POST', 'PUT'])
   assert.equal((await finals()).length, 2)
 
   calls.length = 0

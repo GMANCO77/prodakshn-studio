@@ -14,7 +14,7 @@ const hasKeys = env => driveSettings.every(key => Boolean(env[key]))
 // Финал уходит через папку «Финалы» запущенного Google Диска, а если она не сработала — по ключам Google, когда они есть.
 export const canExport = async (env, driveId = readDriveId) => hasKeys(env) || Boolean(env.STUDIO_MEDIA_ROOT) && folderReady(env.STUDIO_MEDIA_ROOT, driveId)
 
-export function createTransport(config, log, fetcher = fetch, { driveId = readDriveId, wait = delay } = {}) {
+export function createTransport(config, log, fetcher = fetch, { driveId = readDriveId, wait = delay, clock } = {}) {
   async function measured(operation, context, timeoutMs, run, { quiet = false, retryDelayMs, requestAttributes } = {}) {
     const start = performance.now()
     let status
@@ -91,7 +91,7 @@ export function createTransport(config, log, fetcher = fetch, { driveId = readDr
       // С ключами есть запасной путь, поэтому папку ждём недолго. Недоставленная копия остаётся в «Финалы».
       const limitMs = (keys ? 10 : 30) * 60_000
       try {
-        return await measured('drive.folder', context, limitMs, () => saveToDriveFolder({ media: config.media, title: job.title, file, size, signal, driveId, wait, limitMs }))
+        return await measured('drive.folder', context, limitMs, () => saveToDriveFolder({ media: config.media, title: job.title, file, size, signal, driveId, wait, limitMs, clock }))
       } catch (error) {
         if (!keys || signal.aborted) throw error
       }

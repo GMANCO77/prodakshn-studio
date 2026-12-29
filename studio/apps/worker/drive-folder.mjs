@@ -55,7 +55,7 @@ async function digest(path, signal) {
   return hash.digest('hex')
 }
 
-export async function saveToDriveFolder({ media, title, file, size, signal, wait, driveId = readDriveId, limitMs = 30 * 60_000, now }) {
+export async function saveToDriveFolder({ media, title, file, size, signal, wait, driveId = readDriveId, limitMs = 30 * 60_000, now, clock = () => performance.now() }) {
   const folder = join(media, finalsFolder)
   const { bavail, bsize } = await statfs(media)
   if (bavail * bsize < size + 20 * megabyte) throw new Error('На Google Диске не хватает места для финала: нужно ' + Math.ceil(size / megabyte) + ' МБ.')
@@ -65,11 +65,13 @@ export async function saveToDriveFolder({ media, title, file, size, signal, wait
     await rm(path, { force: true }).catch(() => {})
     throw new Error('Финал записался на Google Диск с ошибкой. Запусти сборку ещё раз.')
   }
-  for (let waited = 0; ; waited += 2000) {
+  // Считаем настоящее время: номер тоже может читаться по несколько секунд.
+  const deadline = clock() + limitMs
+  for (;;) {
     const id = await driveId(path)
     if (sent(id)) return id
     // Файл остаётся: он целый и уже лежит у человека в папке.
-    if (waited >= limitMs) throw new Error('Финал лежит в папке «' + finalsFolder + '», но Google Диск его ещё не отправил. Проверь интернет и Google Диск.')
+    if (clock() >= deadline) throw new Error('Финал лежит в папке «' + finalsFolder + '», но Google Диск его ещё не отправил. Проверь интернет и Google Диск.')
     await wait(2000, undefined, { signal })
   }
 }
