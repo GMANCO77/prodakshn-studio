@@ -152,7 +152,7 @@ test('smaller, larger and same-size corrupt files yield the existing status and 
 
 test('a directory and an escaping symlink are rejected before any stream is opened', async t => {
   for (const external of [false, true]) {
-    await t.test(external ? 'symlink outside the root' : 'directory masquerading as a file', async child => {
+    await t.test(external ? 'symlink outside the root' : 'directory masquerading as a file', { skip: external && process.platform === 'win32' && 'ссылки требуют прав администратора' }, async child => {
       const f = await fixture(child)
       if (external) {
         const outside = join(f.area, 'outside.mp4')
@@ -190,7 +190,7 @@ test('a changed descriptor identity is reported before reading or hashing source
   assert.deepEqual(f.reports.map(report => report.result), ['waiting'])
 })
 
-test('a real read detects mtime and inode changes without replacing the waiting status', async t => {
+test('a real read detects mtime and inode changes without replacing the waiting status', { skip: process.platform === 'win32' && 'Windows не даёт подменить открытый файл' }, async t => {
   const f = await fixture(t)
   await writeFile(f.file, data)
   const replacement = join(f.media, 'replacement.mp4')
@@ -449,8 +449,9 @@ test('a resolved root that is not a directory retains the original unavailable s
   await writeFile(fileRoot, 'file')
   await f.attempt({ root: fileRoot })
   const events = await f.events()
-  assert.equal(reason(events, 'MEDIA_ROOT_NOT_DIRECTORY', 'unavailable').error.code, 'ENOTDIR')
+  assert.equal(reason(events, 'MEDIA_ROOT_NOT_DIRECTORY', 'unavailable').error.code, process.platform === 'win32' ? 'ENOENT' : 'ENOTDIR')
   assert.equal(event(events, 'source.check.stage', 'root_stat').attributes.root_is_directory, false)
+  assert.deepEqual(f.reports.map(report => report.result), ['unavailable'])
 })
 
 test('source digest fields only accept hashes and still suppress known secrets', async t => {

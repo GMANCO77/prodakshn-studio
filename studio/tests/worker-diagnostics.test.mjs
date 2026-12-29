@@ -64,7 +64,8 @@ test('JSONL is versioned, ordered and correlated, with unique IDs and level filt
   const [name] = await files(directory)
   const path = join(directory, name)
   assert.ok((await readFile(path, 'utf8')).endsWith('\n'))
-  assert.equal((await stat(path)).mode & 0o777, 0o600)
+  // На Windows доступ задаёт папка профиля, битов прав у файла нет.
+  if (process.platform !== 'win32') assert.equal((await stat(path)).mode & 0o777, 0o600)
 })
 
 test('daily and size rotation preserve independent sessions and the oldest files are pruned by size', async t => {
@@ -98,13 +99,15 @@ test('startup retention removes expired owned logs and leaves foreign files and 
   const link = 'worker-2026-11-10-' + randomUUID() + '-00000001.jsonl'
   const foreign = join(directory, 'legacy-worker.log')
   await Promise.all([writeFile(join(directory, old), '{}\n'), writeFile(join(directory, fresh), '{}\n'), writeFile(foreign, 'foreign')])
-  await symlink(foreign, join(directory, link))
+  // Ссылки на Windows без прав администратора не создаются.
+  const links = process.platform !== 'win32'
+  if (links) await symlink(foreign, join(directory, link))
   const log = createDiagnostics({ directory, level: 'ERROR', clock: () => new Date('2026-12-10T12:00:00Z') })
   assert.equal(await log.close(), true)
   const remaining = await readdir(directory)
   assert.equal(remaining.includes(old), false)
   assert.equal(remaining.includes(fresh), true)
-  assert.equal(remaining.includes(link), true)
+  assert.equal(remaining.includes(link), links)
   assert.equal(await readFile(foreign, 'utf8'), 'foreign')
 })
 

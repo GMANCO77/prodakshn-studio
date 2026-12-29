@@ -9,6 +9,9 @@ import { createDiagnosticBundler } from '../apps/worker/diagnostics/diagnostic-b
 import { createDiagnostics } from '../apps/worker/diagnostics/logger.mjs'
 import { collectSystemHealth } from '../apps/worker/diagnostics/system-health.mjs'
 
+// Сборщик собирает эти сведения только на Mac: права файлов, unzip и службы macOS на Windows другие.
+const macTest = process.platform === 'win32' ? test.skip : test
+
 const ts = '2026-12-10T12:00:00.000Z'
 const clock = () => new Date(ts)
 const from = '2026-12-10T11:00:00Z'
@@ -62,7 +65,7 @@ function verifyArchive(result) {
   assert.ok(sizeBytes > 0 && sizeBytes <= manifest.limits.max_archive_bytes)
 }
 
-test('rotated IL-01 logger records produce a valid ZIP with verified hashes and related streams', async t => {
+macTest('rotated IL-01 logger records produce a valid ZIP with verified hashes and related streams', async t => {
   const { diagnosticsRoot, run, outputRoot } = await fixture(t)
   const producer = createDiagnostics({ directory: diagnosticsRoot, clock, maxFileBytes: 2048 })
   producer.setEngineRelease(engine)
@@ -88,7 +91,7 @@ test('rotated IL-01 logger records produce a valid ZIP with verified hashes and 
   assert.deepEqual(await readdir(outputRoot), ['result.zip'])
 })
 
-test('filters project, job, attempt and both inclusive UTC bounds', async t => {
+macTest('filters project, job, attempt and both inclusive UTC bounds', async t => {
   const { write, run } = await fixture(t)
   await write(event(1), event(2, { project_id: uuid(8) }), event(3, { job_id: uuid(9) }),
     event(4, { attempt_id: uuid(10) }), event(5, { timestamp: '2026-12-10T10:59:59.999Z' }),
@@ -101,7 +104,7 @@ test('filters project, job, attempt and both inclusive UTC bounds', async t => {
   await assert.rejects(run({ from: '2026-02-30T12:00:00Z' }), RangeError)
 })
 
-test('deduplicates UUIDs, preserves timestamps and sequences, and reports malformed JSONL', async t => {
+macTest('deduplicates UUIDs, preserves timestamps and sequences, and reports malformed JSONL', async t => {
   const { write, log, diagnosticsRoot, run } = await fixture(t)
   await write(event(3), event(1), event(2), event(5, { session_id: uuid(5) }))
   await writeFile(namedLog(diagnosticsRoot, 2), line(event(2)) + 'broken\n' +
@@ -120,7 +123,7 @@ test('deduplicates UUIDs, preserves timestamps and sequences, and reports malfor
   assert.deepEqual(await readFile(log), before)
 })
 
-test('reports absent logs and an unavailable requested snapshot without dummy files', async t => {
+macTest('reports absent logs and an unavailable requested snapshot without dummy files', async t => {
   const { diagnosticsRoot, run } = await fixture(t, { collectHealth: async () => { throw new Error('/Users/private/token') } })
   await rm(diagnosticsRoot, { recursive: true })
   const result = await run({ includeSystemHealth: true })
@@ -132,7 +135,7 @@ test('reports absent logs and an unavailable requested snapshot without dummy fi
   assert.doesNotMatch(zipRead(result.outputPath, 'SUMMARY.md').toString(), /Users|token/)
 })
 
-test('reports an empty selected scope independently from a missing worker source', async t => {
+macTest('reports an empty selected scope independently from a missing worker source', async t => {
   const { write, run } = await fixture(t)
   await write(event(1))
   const result = await run({ jobId: uuid(9) })
@@ -142,7 +145,7 @@ test('reports an empty selected scope independently from a missing worker source
   assert.ok(!zipNames(result.outputPath).includes('timeline.jsonl'))
 })
 
-test('an active journal publishes only complete lines captured for the export', async t => {
+macTest('an active journal publishes only complete lines captured for the export', async t => {
   const ready = Promise.withResolvers()
   const resume = Promise.withResolvers()
   const { write, log, run } = await fixture(t, { collectHealth: () => { ready.resolve(); return resume.promise } })
@@ -159,7 +162,7 @@ test('an active journal publishes only complete lines captured for the export', 
   assert.deepEqual(timeline((await run({ outputPath: 'second.zip' })).outputPath).map(row => row.sequence), [1, 2, 3])
 })
 
-test('strict size cap preserves WARN, ERROR and nearby events ahead of unrelated DEBUG', async t => {
+macTest('strict size cap preserves WARN, ERROR and nearby events ahead of unrelated DEBUG', async t => {
   const { write, run } = await fixture(t)
   await write(...Array.from({ length: 60 }, (_, i) => event(i + 10, { level: 'DEBUG', attempt_id: uuid(75),
     attributes: { line: 'frame=100 time=0:00:05 '.repeat(30) } })),
@@ -175,7 +178,7 @@ test('strict size cap preserves WARN, ERROR and nearby events ahead of unrelated
   assert.ok(rows.length < 63)
 })
 
-test('the requested snapshot runs the IL-05 API against synthetic providers only', async t => {
+macTest('the requested snapshot runs the IL-05 API against synthetic providers only', async t => {
   let calls = 0
   const collectHealth = options => {
     calls++
@@ -212,7 +215,7 @@ test('the requested snapshot runs the IL-05 API against synthetic providers only
   assert.doesNotMatch(JSON.stringify(health), /synthetic|fixture file/)
 })
 
-test('re-cleans messages, process output, fields and unknown labels before packaging', async t => {
+macTest('re-cleans messages, process output, fields and unknown labels before packaging', async t => {
   const { write, run, diagnosticsRoot } = await fixture(t)
   await write(event(1, { event: 'render.process.output', attributes: {
     process: 'python', stream: 'stderr', line: 'Authorization: Bearer signed-secret',
@@ -230,7 +233,7 @@ test('re-cleans messages, process output, fields and unknown labels before packa
   assert.equal(result.manifest.event_counts.matched, 2)
 })
 
-test('fences export paths and refuses existing outputs, symlinks and hard-linked logs', async t => {
+macTest('fences export paths and refuses existing outputs, symlinks and hard-linked logs', async t => {
   const { write, root, diagnosticsRoot, outputRoot, run } = await fixture(t)
   await write(event(1))
   const external = join(root, 'read-nothing.jsonl')
@@ -256,7 +259,7 @@ test('an inaccessible or unsafe destination fails before collection', async t =>
   await assert.rejects(run({ includeSystemHealth: true }), { code: 'ENOENT' })
 })
 
-test('cancellation before work and during a requested snapshot publishes nothing', async t => {
+macTest('cancellation before work and during a requested snapshot publishes nothing', async t => {
   const collecting = Promise.withResolvers()
   const { write, run, outputRoot } = await fixture(t, { collectHealth: ({ signal }) => {
     collecting.resolve()
@@ -274,7 +277,7 @@ test('cancellation before work and during a requested snapshot publishes nothing
   assert.deepEqual(await readdir(outputRoot), [])
 })
 
-test('a symlinked input root is recorded as unavailable and is never read', async t => {
+macTest('a symlinked input root is recorded as unavailable and is never read', async t => {
   const { root, diagnosticsRoot, outputRoot } = await fixture(t)
   const alias = join(root, 'alias')
   await symlink(diagnosticsRoot, alias)
@@ -285,7 +288,7 @@ test('a symlinked input root is recorded as unavailable and is never read', asyn
   assert.equal(result.manifest.missing_sources.find(item => item.id === 'worker-jsonl').reason, 'unsafe_directory')
 })
 
-test('oversized input lines cannot crowd out later well-formed records', async t => {
+macTest('oversized input lines cannot crowd out later well-formed records', async t => {
   const { log, run } = await fixture(t)
   await writeFile(log, 'x'.repeat(130_000) + '\n' + line(event(1)))
   const result = await run()
@@ -294,7 +297,7 @@ test('oversized input lines cannot crowd out later well-formed records', async t
   assert.deepEqual(timeline(result.outputPath).map(row => row.sequence), [1])
 })
 
-test('concurrent exports to the same target publish only one complete archive', async t => {
+macTest('concurrent exports to the same target publish only one complete archive', async t => {
   const { write, run, outputRoot } = await fixture(t)
   await write(event(1))
   const results = await Promise.allSettled([run(), run()])
@@ -305,7 +308,7 @@ test('concurrent exports to the same target publish only one complete archive', 
   assert.deepEqual(await readdir(outputRoot), ['result.zip'])
 })
 
-test('render measurements and process correlation survive secondary redaction', async t => {
+macTest('render measurements and process correlation survive secondary redaction', async t => {
   const { write, run } = await fixture(t)
   const asset = uuid(43)
   await write(event(1, { event: 'render.media.probed', asset_id: asset,

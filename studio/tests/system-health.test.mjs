@@ -8,6 +8,9 @@ import { test } from 'node:test'
 import { runHealthCommand } from '../apps/worker/diagnostics/system-health-command.mjs'
 import { collectSystemHealth } from '../apps/worker/diagnostics/system-health.mjs'
 
+// Сборщик собирает эти сведения только на Mac: права файлов, unzip и службы macOS на Windows другие.
+const macTest = process.platform === 'win32' ? test.skip : test
+
 const root = '/synthetic/PRIVATE_HOME/repo'
 const now = 1796932800000
 const sha = 'b'.repeat(40)
@@ -89,7 +92,7 @@ function check(snapshot, id) {
   return entry
 }
 
-test('normal Mac snapshot reports independent OS, VM, disk, dependencies and process checks', async () => {
+macTest('normal Mac snapshot reports independent OS, VM, disk, dependencies and process checks', async () => {
   const { input, calls, deps } = fixture()
   const snapshot = await collectSystemHealth({ ...input, workerPid: 42 }, deps)
   assert.equal(snapshot.schema_version, 1)
@@ -177,7 +180,7 @@ test('a global deadline stops stalled checks and returns partial data with a dis
   assert.equal(snapshot.system.kernel_version, '25.1.0')
 })
 
-test('directory denial after stat and missing log root remain local and avoid writing', async () => {
+macTest('directory denial after stat and missing log root remain local and avoid writing', async () => {
   const { input, deps } = fixture({ fs: {
     stat: async path => {
       if (path === '/synthetic/logs') throw osError('ENOENT')
@@ -242,7 +245,7 @@ test('a denied process probe does not imply the requested PID is missing', async
   assert.equal(check(snapshot, 'process').reason, 'executable_access_denied')
 })
 
-test('Mac pressure warnings and missing LaunchAgent are resolved states', async () => {
+macTest('Mac pressure warnings and missing LaunchAgent are resolved states', async () => {
   const { input, deps } = fixture({ command: (file, args, _, common) => {
     if (file.endsWith('sysctl')) return success('4\n')
     if (file.endsWith('launchctl')) return failed(113, 'Could not find service in current domain')
@@ -358,7 +361,7 @@ test('aborted subprocess is reaped by the native command runner', { timeout: 500
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
 })
 
-test('read-only Git probe preserves the index and separates staged, untracked and metadata evidence', async t => {
+macTest('read-only Git probe preserves the index and separates staged, untracked and metadata evidence', async t => {
   const dir = await temporary(t)
   const git = (...args) => execFileSync('git',
     ['-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, encoding: 'utf8' }).trim()

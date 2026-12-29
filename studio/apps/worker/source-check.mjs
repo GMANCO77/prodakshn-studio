@@ -219,9 +219,10 @@ async function inspectSource(root, asset, signal, { log, context, files: overrid
       }, { error, durationMs: now() - stageStart })
       throw error
     }
-    const result = transient.has(error?.code) ? 'waiting' : 'unavailable'
-    const reason = rootIsDirectory === false && step === 'source_realpath' && error?.code === 'ENOTDIR'
-      ? 'MEDIA_ROOT_NOT_DIRECTORY' : failureReason(error, step)
+    // Файл вместо общей папки: Mac отвечает ENOTDIR, Windows — ENOENT. Ждать такой исходник бесполезно.
+    const rootIsFile = rootIsDirectory === false && step === 'source_realpath' && ['ENOTDIR', 'ENOENT'].includes(error?.code)
+    const result = !rootIsFile && transient.has(error?.code) ? 'waiting' : 'unavailable'
+    const reason = rootIsFile ? 'MEDIA_ROOT_NOT_DIRECTORY' : failureReason(error, step)
     if (step !== 'source_read') {
       emit('DEBUG', 'source.check.stage', {
         source_step: step, outcome: 'failed', source_reason: reason
