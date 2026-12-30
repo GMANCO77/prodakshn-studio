@@ -43,6 +43,7 @@ export async function workshopOperation(name, task, record, buildId) {
     const result = await task()
     const attributes = { status: result === false || result == null ? 'cancelled' : 'ok' }
     if (Array.isArray(result)) attributes.count = result.length
+    if (result?.references) attributes.count = result.references.length
     if (result?.frames) {
       attributes.count = result.frames.length
       attributes.source_duration_ms = result.media.durationMs

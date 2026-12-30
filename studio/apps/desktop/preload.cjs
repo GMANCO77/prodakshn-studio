@@ -5,7 +5,8 @@ contextBridge.exposeInMainWorld('studioDesktop', {
   getAppInfo: () => ipcRenderer.invoke('studio:get-app-info'),
   workshop: {
     open: () => ipcRenderer.invoke('studio:workshop-open'),
-    analyze: () => ipcRenderer.invoke('studio:workshop-video'),
+    analyze: id => ipcRenderer.invoke('studio:workshop-video', id),
+    remove: (id, index) => ipcRenderer.invoke('studio:workshop-remove', id, index),
     cancelVideo: () => ipcRenderer.invoke('studio:workshop-cancel-video'),
     prepareAi: id => ipcRenderer.invoke('studio:workshop-ai-package', id),
     openClaude: id => ipcRenderer.invoke('studio:workshop-open-claude', id),

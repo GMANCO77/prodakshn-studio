@@ -24,7 +24,7 @@ import { probeDesktopSource } from './media-probe.mjs'
 import { desktopBuild } from './build-info.mjs'
 import { createLocalBuilder } from './builder.mjs'
 import { workshopOperation } from './workshop-operation.mjs'
-import { WorkshopError, exportWorkshopPrompt, exportWorkshopReport, prepareWorkshopTerminal, publicWorkshopPackage,
+import { maxReferences, workshopSet, analysisInput, WorkshopError, exportWorkshopPrompt, exportWorkshopReport, prepareWorkshopTerminal, publicWorkshopPackage,
   readWorkshopAnswer, readWorkshopPackage, requestWorkshopAnalysis } from './workshop.mjs'
 import { analyzeWorkshopVideo } from './workshop-video.mjs'
 import { buildHeader, diagnosticBuildId, networkFailure, requestFields, StudioTransportError, traceHeader } from './observability/request.mjs'
@@ -308,24 +308,51 @@ function decodeWorkshopJpeg(bytes, size) {
   if (decoded.width !== size.width || decoded.height !== size.height) return null
   return image.toJPEG(88)
 }
-bind('workshop-video', async () => {
+function setWorkshop(reference) {
+  clearWorkshop()
+  workshop = { reference, observations: null }
+  return publicWorkshopPackage(reference)
+}
+
+bind('workshop-remove', (id, index) => {
+  const ref = activeWorkshop(id).reference
+  const videos = ref.references ?? [ref]
+  if (!Number.isInteger(index) || !videos[index]) throw new WorkshopError('Выбери ролик из подборки.')
+  if (videos.length === 1) { clearWorkshop(); return null }
+  return setWorkshop(workshopSet(videos.filter((_, i) => i !== index)))
+})
+bind('workshop-video', async id => {
+  const previous = id ? activeWorkshop(id).reference : null
+  const videos = previous ? [...(previous.references ?? [previous])] : []
   const generation = workshopGeneration
   const { filePaths } = await dialog.showOpenDialog(window, {
-    title: 'Выбрать референс', properties: ['openFile'], filters: [{ name: 'Видео MP4', extensions: ['mp4'] }]
+    title: 'Выбрать ролики одного стиля', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Видео MP4', extensions: ['mp4'] }]
   })
   if (!filePaths[0] || workshopVideo || generation !== workshopGeneration) return null
+  if (videos.length + filePaths.length > maxReferences) {
+    throw new WorkshopError('В подборке может быть до ' + maxReferences + ' роликов. Уже выбрано: ' + videos.length + '.')
+  }
   const controller = new AbortController()
   workshopVideo = controller
   try {
-    const reference = await analyzeWorkshopVideo(filePaths[0], {
-      packaged: app.isPackaged, resources: process.resourcesPath,
-      ffmpegPath: app.isPackaged ? undefined : process.env.STUDIO_WORKSHOP_FFMPEG_PATH,
-      decodeJpeg: decodeWorkshopJpeg, signal: controller.signal,
-    })
-    if (!reference || controller.signal.aborted) return null
-    clearWorkshop()
-    workshop = { reference, observations: null }
-    return publicWorkshopPackage(reference)
+    // Extract serially on low-memory Macs. Commit the entire selection only on success.
+    for (const [index, file] of filePaths.entries()) {
+      try {
+        const ref = await analyzeWorkshopVideo(file, {
+          packaged: app.isPackaged, resources: process.resourcesPath,
+          ffmpegPath: app.isPackaged ? undefined : process.env.STUDIO_WORKSHOP_FFMPEG_PATH,
+          decodeJpeg: decodeWorkshopJpeg, signal: controller.signal,
+        })
+        if (!ref || controller.signal.aborted || generation !== workshopGeneration) return null
+        videos.push(ref)
+        workshopSet(videos)
+      } catch (error) {
+        if (controller.signal.aborted || generation !== workshopGeneration) return null
+        if (error instanceof WorkshopError) throw new WorkshopError('Выбранный MP4 №' + (index + 1) + '. ' + error.message, error.code)
+        throw error
+      }
+    }
+    return setWorkshop(workshopSet(videos))
   } finally {
     if (workshopVideo === controller) workshopVideo = undefined
   }
@@ -339,9 +366,7 @@ bind('workshop-open', async () => {
   if (!filePaths[0] || generation !== workshopGeneration) return null
   const reference = await readWorkshopPackage(filePaths[0], decodeWorkshopJpeg)
   if (generation !== workshopGeneration) return null
-  clearWorkshop()
-  workshop = { reference, observations: null }
-  return publicWorkshopPackage(reference)
+  return setWorkshop(reference)
 })
 bind('workshop-ai-package', async id => {
   const { filePaths } = await dialog.showOpenDialog(window, {
@@ -390,16 +415,19 @@ bind('workshop-load-claude-answer', async id => {
 bind('workshop-claude', async id => {
   const current = activeWorkshop(id)
   if (current.claude) throw new WorkshopError('Разбор уже выполняется.')
+  const input = analysisInput(current.reference)
+  const videos = input.references ?? [input]
   const { response } = await dialog.showMessageBox(window, {
     type: 'question', buttons: ['Отмена', 'Отправить кадры'], defaultId: 0, cancelId: 0,
-    message: 'Отправить кадры референса в Claude Code?',
-    detail: 'Anthropic получит ' + current.reference.frames.length + ' JPEG, таймкоды и чек-лист. Исходный MP4 и звук остаются на компьютере.'
+    message: input.references ? 'Сравнить ролики через Claude Code?' : 'Отправить кадры референса в Claude Code?',
+    detail: 'Anthropic получит кадры (JPEG по порядку роликов: ' + videos.map(ref => ref.frames.length).join(', ') +
+      '), таймкоды и чек-лист. Видео и звук остаются на компьютере.'
   })
   if (response !== 1 || activeWorkshop(id) !== current || current.claude) return null
   const controller = new AbortController()
   current.claude = controller
   try {
-    const observations = await requestWorkshopAnalysis(current.reference, { signal: controller.signal })
+    const observations = await requestWorkshopAnalysis(input, { signal: controller.signal })
     if (!observations || controller.signal.aborted || workshop !== current) return null
     current.observations = observations
     return observations
