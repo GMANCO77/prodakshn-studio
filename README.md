@@ -1,14 +1,18 @@
-# Продакшн Студио
+# Prodakshn Studio · Продакшн Студио
 
-**Согласование видео по таймкодам, монтаж по тексту и фоновый рендер.** Автор оставляет комментарий на нужной секунде, монтажёр готовит следующую версию, а сборщик создаёт превью и финальный файл. Каждую правку можно открыть рядом с версией, к которой она относится.
+Prodakshn Studio lets video teams review a cut with timestamped comments, edit footage from a transcript, and render previews and final videos in the background.
 
-[Запустить демо](#демо-за-пару-минут) · [Как устроена студия](docs/setup.md) · [Стили и графика](docs/styles.md) · [Выпуски](https://github.com/GMANCO77/prodakshn-studio/releases) · [English](docs/english.md)
+## What problem does it solve?
 
-![Демо студии. Третья версия вертикального ролика, правки на 00:00 и 00:01 и очередь проектов](docs/studio.png)
+When a reviewer says “trim this pause,” a new cut can make the timestamp misleading. Studio keeps the comment attached to the version they watched. The editor can jump to the pause in that cut and compare it with the next one.
 
-## Демо за пару минут
+![Studio showing a vertical video, timestamped comments on the current cut, and the project queue](docs/studio.png)
 
-Понадобятся Git, Node.js 22.16+ и npm. Команды подходят для PowerShell, macOS и Linux.
+<a id="демо-за-пару-минут"></a>
+
+## Quick start
+
+Try the web demo with Git, Node.js 22.16 or later, and npm. It runs locally with sample projects and a short silent clip. You don't need an account or API keys.
 
 ```sh
 git clone https://github.com/GMANCO77/prodakshn-studio.git
@@ -17,37 +21,29 @@ npm ci --ignore-scripts
 npm run ui:mock
 ```
 
-При первом запуске подготовка интерфейса может занять около минуты. Откройте [localhost:5199](http://localhost:5199/). Для первого знакомства выберите ролик про рост подписчиков, нажмите **«Открыть ролик»** и нажмите на комментарий с отметкой **00:01**. Добавьте комментарий, затем переключитесь между версиями. В разделе **«Стили и приёмы»** попробуйте поиск по слову «карта».
+Open [localhost:5199](http://localhost:5199/). The first launch can take about a minute. The interface is in Russian.
 
-Демо использует вымышленные проекты и короткую анимацию без звука. Оно работает в памяти, сбрасывается при перезапуске и не требует ключей. Используйте его локально. Для настоящих задач рендера нужны собственный сервер, медиапапка и сборщик.
+- Choose the video about subscriber growth (**рост подписчиков**) and click **Открыть ролик** (Open video).
+- Click the **00:01** comment. Play the clip to see which pause the reviewer wants to shorten.
+- Add a comment, then switch versions to see which feedback belongs to each cut.
 
-## Из чего состоит проект
+Restarting the demo resets your changes. To render your own footage, [set up a server, media folder, and worker](docs/setup.md).
 
-| Компонент | За что отвечает |
-| --- | --- |
-| [Веб-приложение](studio/apps/web) | Проекты, комментарии на таймлайне, ревизии и очередь заданий |
-| [Настольное приложение](studio/apps/desktop) | Работа с локальными файлами, черновиками и медиатекой на Windows и macOS |
-| [Сборщик](studio/apps/worker) | Проверка исходников, получение задач, отчёты о ходе рендера |
-| [Монтаж](tools/studio_render.py) и [графика](editor/src/studio) | Нарезка в FFmpeg, титры, композиции и экспорт через Remotion |
-| [Контракты](studio/packages) и [база данных](studio/supabase/migrations) | Проверка структуры монтажа, версии проектов и совместная работа |
+## Who uses it?
 
-## Проверка кода
+**Creators and reviewers** can point to a frame and explain what needs to change. **Editors** can track feedback across revisions and keep working while a render runs.
 
-Из папки `studio` после установки зависимостей:
+**Public examples of teams using Studio**  
+[ДОПИСАТЬ]
 
-```sh
-npm run build
-npm test
-```
+## Report a bug
 
-Для тестов рендера нужны Python, FFmpeg и FFprobe. Часть проверок зависит от операционной системы и дополнительных медиапакетов. Подробности установки и ограничения экспорта — в [руководстве](docs/setup.md).
+[Search existing issues](https://github.com/GMANCO77/prodakshn-studio/issues) or [open a bug report](https://github.com/GMANCO77/prodakshn-studio/issues/new). Include your operating system, Node.js version, steps to reproduce, what you expected, and what happened. If possible, reproduce the problem in the demo.
 
-## История проекта
+For security issues, [report privately](https://github.com/GMANCO77/prodakshn-studio/security/advisories/new) using the [security guide](SECURITY.md). Keep credentials and client footage out of reports.
 
-Studio выделена из закрытого рабочего репозитория. История сохраняет даты и авторство изменений Studio. Идентификаторы коммитов изменились при фильтрации. Пять [архивных версий](docs/history.md) представлены исходным кодом. Для запуска используйте ветку `main`.
+## Who maintains it?
 
-## Участие и лицензия
+[ДОПИСАТЬ]
 
-[Как предложить правку](CONTRIBUTING.md) · [Сообщить об ошибке](https://github.com/GMANCO77/prodakshn-studio/issues/new) · [Сообщить об уязвимости](SECURITY.md)
-
-Код проекта распространяется по [лицензии MIT](LICENSE). Для шрифтов, звуков интерфейса, стороннего кода и инструментов рендеринга действуют [условия их авторов](docs/credits.md).
+[Contributing](CONTRIBUTING.md) · [Setup and rendering](docs/setup.md) · [Video styles](docs/styles.md) · [Release history](docs/history.md) · [MIT license](LICENSE) · [Third-party notices](docs/credits.md)
