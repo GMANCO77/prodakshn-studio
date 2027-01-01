@@ -29,9 +29,13 @@ Open [localhost:5199](http://localhost:5199/). The first launch can take about a
 
 Restarting the demo resets your changes. To render your own footage, [set up a server, media folder, and worker](docs/setup.md).
 
-## Who uses it?
+## Who uses this and why it matters
 
-We use Studio to edit and review videos for our clients. So far, only our own team uses the software.
+We built Prodakshn Studio to edit and review videos for our clients. Our team is currently the only one using it. We also maintain the project together.
+
+You can try our review process in the [local demo](#quick-start). Open the clip about subscriber growth and select the [comment at 00:01](studio/apps/web/mock.config.mjs#L65-L67). The reviewer wants a shorter pause. Switch versions and you can see which cut prompted that request, even after the timing changes.
+
+Once the edit is ready, a [background worker](studio/apps/worker/run.mjs#L185-L217) renders the preview or final video while the editor keeps working.
 
 ## Report a bug
 
