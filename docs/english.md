@@ -15,7 +15,7 @@ npm ci --ignore-scripts
 npm run ui:mock
 ```
 
-Open [localhost:5199](http://localhost:5199/), click **Открыть ролик** on the first project, then click a timestamp to review a comment in context. Restart the server to reset the sample workspace.
+The first launch may take a minute. Open [localhost:5199](http://localhost:5199/), click **Открыть ролик** on the first project, then click a timestamp to review a comment in context. Restart the server to reset the sample workspace.
 
 ## Development
 
