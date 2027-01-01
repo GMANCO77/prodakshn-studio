@@ -55,6 +55,6 @@ test('lines are balanced and keep every word', () => {
   assert.ok(Math.min(...lines.map(line => line.length)) >= text.length / lines.length * 0.6)
 })
 
-test('every VOX technique has a still and a short clip', () => {
+test('every VOX technique has a still and a short clip', { skip: !existsSync(new URL('../apps/web/public/techniques/', import.meta.url)) && 'Optional preview clips' }, () => {
   for (const { code } of styleTechniques) for (const kind of ['.jpg', '.mp4']) assert.ok(existsSync(new URL('../apps/web/public/techniques/' + code + kind, import.meta.url)), code + kind)
 })

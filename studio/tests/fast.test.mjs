@@ -38,6 +38,12 @@ test('inserts stay on their words after the pauses are gone', () => {
   assert.ok(Math.abs(inserts.find(item => item.presetId === 'vox-f01').startMs - (at(2.3) - 100)) <= 15)
 })
 
+test('optional sticker pack contains every registered sticker', { skip: !existsSync(root + 'editor/public/looks/stickers/') && 'Optional sticker pack' }, () => {
+  for (const name of Object.keys(stickers)) {
+    assert.ok(existsSync(root + 'editor/public/looks/stickers/' + name + '.png'), name)
+  }
+})
+
 test('a picture is a ready sticker or an own file; unknown names list what exists', () => {
   const { inserts: [first, second] } = lay({ keep: [1], show: [{ phrase: 1, word: 'today', picture: 'eyes' }, { phrase: 1, word: 'remember', picture: 'brain' }] })
   assert.ok(first.sketch.elements[0].x < 50 && second.sketch.elements[0].x > 50, 'стороны чередуются')
@@ -46,7 +52,6 @@ test('a picture is a ready sticker or an own file; unknown names list what exist
   assert.equal(lay({ keep: [1], show: [{ phrase: 1, picture: id }] }).inserts[0].sketch.elements[0].asset, id)
   assert.throws(() => lay({ keep: [1], show: [{ phrase: 1, picture: 'cat' }] }), /cat.*boom/s)
   for (const name of Object.keys(stickers)) {
-    assert.ok(existsSync(root + 'editor/public/looks/stickers/' + name + '.png'), name)
     assert.ok(planText().includes(name))
   }
   assert.throws(() => sketchValue({ background: 'none', elements: [{ kind: 'sticker', name: 'cat', x: 1, y: 1, size: 30 }] }), /name/)

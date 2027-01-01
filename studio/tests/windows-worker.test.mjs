@@ -51,7 +51,7 @@ writeFileSync(process.env.STUDIO_RESTART_REQUEST, '')`)
   const lock = execFileSync(process.execPath, ['-e', "process.stdout.write(require('crypto').createHash('sha256').update('{}').digest('hex'))"], { encoding: 'utf8' })
   await writeFile(join(home, 'editor-lock.txt'), lock + ' ' + place)
   const start = (args, resolve) => execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', join(place, 'tools', 'windows-worker.ps1'),
-    '-Config', join(home, 'worker.env'), ...args], { encoding: 'utf8', timeout: 50_000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, text: stdout + stderr }))
+    '-Config', join(home, 'worker.env'), ...args], { env: { ...process.env, STUDIO_URL: 'https://studio.example.invalid' }, encoding: 'utf8', timeout: 50_000 }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, text: stdout + stderr }))
   return {
     place, home, git, put, commit,
     held: () => execFileSync('powershell.exe', ['-NoProfile', '-Command', "$m = $null; [Threading.Mutex]::TryOpenExisting('Local\\" + lockName + "', [ref]$m)"], { encoding: 'utf8' }).trim() === 'True',

@@ -27,21 +27,21 @@ const state = {
   sourceChecksEnabled: true,
   displayName: 'Автор',
   projects: [
-    { id: review, title: 'Анна — рост подписчиков ×3', brief: 'Стиль VOX. На 0:12 крупная цифра «×3». Титры снизу, без эмодзи.' },
-    { id: building, title: 'Кофейня «Зерно» — рилс на открытие', brief: '' },
+    { id: review, title: 'Ведущая — рост подписчиков ×3', brief: 'Стиль VOX. На 0:12 крупная цифра «×3». Титры снизу, без эмодзи.' },
+    { id: building, title: 'Кофейня «Пример» — рилс на открытие', brief: '' },
     { id: final, title: 'Подкаст: выпуск 14, нарезка', brief: 'Нарезка на три ролика по 45 секунд.' },
     { id: empty, title: 'Новый клиент — знакомство', brief: '' },
     { id: long, title: 'Большой разбор рынка недвижимости за последний квартал: ставки, спрос, новостройки и что делать покупателю', brief: '' }
   ],
   trash: [{ id: uid(6), title: 'Тест старого движка', archived_at: ago(3000) }],
   revisions: [
-    { id: rev(review, 3), project_id: review, author_name: 'Claude', created_at: ago(12), engineReleaseId: engine },
+    { id: rev(review, 3), project_id: review, author_name: 'Монтажёр', created_at: ago(12), engineReleaseId: engine },
     { id: rev(review, 2), project_id: review, author_name: 'Автор', created_at: ago(95), engineReleaseId: engine },
     { id: rev(review, 1), project_id: review, author_name: 'Редактор', created_at: ago(1440), engineReleaseId: engine },
-    { id: rev(building, 1), project_id: building, author_name: 'Claude', created_at: ago(4), engineReleaseId: engine },
-    { id: rev(final, 2), project_id: final, author_name: 'Claude', created_at: ago(300), engineReleaseId: engine },
+    { id: rev(building, 1), project_id: building, author_name: 'Монтажёр', created_at: ago(4), engineReleaseId: engine },
+    { id: rev(final, 2), project_id: final, author_name: 'Монтажёр', created_at: ago(300), engineReleaseId: engine },
     { id: rev(final, 1), project_id: final, author_name: 'Автор', created_at: ago(2880), engineReleaseId: engine },
-    { id: rev(long, 1), project_id: long, author_name: 'Claude', created_at: ago(60), engineReleaseId: engine }
+    { id: rev(long, 1), project_id: long, author_name: 'Монтажёр', created_at: ago(60), engineReleaseId: engine }
   ],
   sources: [{ project_id: building, status: 'ready', asset: { id: uid(900), path: 'Кофейня/открытие.mp4', size: 1, sha256: 'a'.repeat(64) },
     checks: [{ workerId: uid(801), status: 'waiting' }, { workerId: uid(802), status: 'ready' }] }],
@@ -57,11 +57,11 @@ const state = {
     { id: 'art-review-3', revision_id: rev(review, 3), profile: 'preview', duration_ms: 2800 },
     { id: 'art-review-2', revision_id: rev(review, 2), profile: 'preview', duration_ms: 2800 },
     { id: 'art-final-prev', revision_id: rev(final, 2), profile: 'preview', duration_ms: 2800 },
-    { id: 'art-final', revision_id: rev(final, 2), profile: 'final', drive_id: '1AbCdEfGhIjKlMnOpQrStUvWxYz' },
+    { id: 'art-final', revision_id: rev(final, 2), profile: 'final', drive_id: null },
     { id: 'art-long', revision_id: rev(long, 1), profile: 'preview', duration_ms: 2800 }
   ],
   comments: [
-    { id: 'c1', revision_id: rev(review, 3), time_ms: 700, author_name: 'Анна', created_at: ago(10),
+    { id: 'c1', revision_id: rev(review, 3), time_ms: 700, author_name: 'Ведущая', created_at: ago(10),
       text: 'Цифру можно крупнее и подержать на секунду дольше.' },
     { id: 'c2', revision_id: rev(review, 3), time_ms: 1900, author_name: 'Автор', created_at: ago(8),
       text: 'Тут пауза затянута, подрежь.' }
@@ -70,7 +70,7 @@ const state = {
   stylesEnabled: true
 }
 
-// The mock preview (presets/vox-big-number.mp4) is 2.8 s long, so the map fits in 2.8 s too:
+// The mock preview (demo/preview.mp4) is 2.8 s long, so the map fits in 2.8 s too:
 // two pieces of 1.2 s and 1.6 s, and the comments above sit inside the video.
 const saved = new Map() // versions made on the styles screen
 const revisionBody = id => saved.get(id) ?? ({
@@ -103,7 +103,7 @@ const readBody = req => new Promise(resolve => {
   req.on('end', () => { try { resolve(JSON.parse(text || '{}')) } catch { resolve({}) } })
 })
 
-let signedIn = false
+let signedIn = true
 async function handle(req, res, path) {
   const method = req.method
   if (path === 'login') { signedIn = true; return send(res, { accessToken: 'mock-access' }) } // any email and password
@@ -157,7 +157,7 @@ async function handle(req, res, path) {
       return send(res, { revisionId: id }, 201)
     } catch (error) { return send(res, { error: error.message }, 400) }
   }
-  if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './presets/vox-big-number.mp4' })
+  if (/^artifacts\/[^/]+\/play$/.test(path)) return send(res, { url: './demo/preview.mp4' })
   const revisionRoute = /^revisions\/([^/]+)$/.exec(path)
   if (revisionRoute && method === 'GET') return send(res, { revision: revisionBody(revisionRoute[1]) })
   const renderRoute = /^revisions\/([^/]+)\/render$/.exec(path)
@@ -241,7 +241,7 @@ export default {
   base: './',
   resolve: { dedupe: ['react', 'react-dom'] },
   esbuild: { jsx: 'automatic' },
-  server: { port: 5199, strictPort: true, fs: { allow: ['../../..'] } },
+  server: { port: 5199, strictPort: true, fs: { allow: ['.', '../../packages', '../../node_modules', 'node_modules'] } },
   plugins: [tailwindcss(), {
     name: 'mock-api',
     configureServer(server) {

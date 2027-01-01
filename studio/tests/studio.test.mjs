@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import { revision, mediaPath, StudioError } from '../packages/contracts/revision.mjs'
 import { dispatch } from '../apps/web/server/dispatch.mjs'
@@ -14,7 +13,7 @@ const draft = {
   cut: { segments: [{ start: 0, end: 2 }] }, captions: [], inserts: [], audioCues: []
 }
 
-test('the style library keeps all original VOX entries behind studio sign-in', async () => {
+test('the style library keeps all VOX techniques behind studio sign-in', async () => {
   const url = 'https://studio.example/api/v1/styles/library'
   const store = { user: async () => ({ id: sourceId }) }
   const anonymous = await dispatch(new Request(url), store)
@@ -27,14 +26,10 @@ test('the style library keeps all original VOX entries behind studio sign-in', a
   assert.equal(ids.length, 25)
   assert.equal(new Set(ids).size, 25)
   assert.deepEqual(ids, styleTechniques.map(item => item.code))
-  assert.equal(vox.demos.length, 7)
-  assert.ok(demo.storyboard)
-  // У каждого приёма — кадр, собранный движком студии (editor/scripts/studio-demos.mjs) и лежащий на сайте.
+  assert.deepEqual(vox.demos, [])
   for (const entry of vox.groups.flatMap(group => group.entries)) {
-    assert.equal(entry.frame, 'https://studio.example.invalid/techniques/' + entry.id + '.jpg')
-    assert.ok(existsSync(new URL('../apps/web/public/techniques/' + entry.id + '.jpg', import.meta.url)), entry.id)
+    assert.equal(entry.frame, null)
   }
-  // Ссылки на правила и код — на основную ветку, а не на старую ветку разработки.
   for (const href of [vox.rules, vox.library, vox.reference, vox.assets, demo.rules, demo.storyboard]) {
     assert.ok(href.startsWith('https://github.com/GMANCO77/prodakshn-studio/blob/main/'), href)
   }

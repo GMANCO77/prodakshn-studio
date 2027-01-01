@@ -6,7 +6,7 @@ import { LocalBuilder } from './LocalBuilder.jsx'
 import { soundOn, switchSound } from './sounds.mjs'
 import { Button, LensBar, LensLabel, LensMark, lensItem, Popover } from './glass.jsx'
 
-const labOrigin = 'https://library.example.invalid'
+const styleGuide = 'https://github.com/GMANCO77/prodakshn-studio/blob/main/docs/styles.md'
 
 // current: { view: 'home' | 'project' | 'trash' | 'presets' | 'clients' | 'usage' | 'diagnostics' | 'workshop', projectId, revisionId }
 // Everyday sections stand in the bar; rare ones and the account wait behind the name.
@@ -46,7 +46,7 @@ export function TopBar({ data, current, sync, money, onSettings, onSignOut, brid
           {link('trash', '#/trash', 'Корзина', trashCount > 0 && <span className="menu-count">{trashCount}</span>)}
           {data.usageEnabled && link('usage', '#/usage', 'Расходы и место', money && <span className="menu-count">{dollars(money.left)}</span>)}
           {data.diagnosticsEnabled && link('diagnostics', '#/diagnostics', 'Диагностика')}
-          <a target="_blank" rel="noreferrer" href={labOrigin}>Библиотека Production Lab</a>
+          <a target="_blank" rel="noreferrer" href={styleGuide}>Справочник стилей</a>
         </nav>
         <div className="menu-actions">
           {bridge && <button type="button" className="outline-button" onClick={onSettings}>Настройки</button>}

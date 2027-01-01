@@ -1,0 +1,28 @@
+// Анимации стиля vox. Описание приёмов — Стили/vox/приёмы.md. Вся графика — «на двойках» (MotionRate).
+export { AnalogLook, ChromaticAberration, Flicker, GateWeave, Grain, LightLeak, Vignette } from "./Analog";
+export { ArchiveLabel, ArchiveTreatment } from "./Archive";
+export { BarChart } from "./BarChart";
+export { CameraMove, FocusHunt, FocusZoom, Parallax, PhotoParallax } from "./Camera";
+export { Cutout } from "./Cutout";
+export { TalkingHeadWithInserts } from "./Inserts";
+export type { InsertSpec, PunchIn } from "./Inserts";
+export { Badge, Headline, Stamp, Tag, TornLabel, VOX_WEIGHT } from "./Labels";
+export { Doppler, MarkerArrow, MarkerCircle, MarkerSquiggle } from "./Marker";
+export type { Roughness } from "./Marker";
+export { MapLabel, MapPin, MapRoute, MapTraveler, PaperMap, RegionFill, useMap } from "./Map";
+export type { Place } from "./Map";
+export { MotionRate } from "./MotionRate";
+export { NameMark } from "./NameMark";
+export { SceneStack } from "./Scene";
+export type { SceneLayer } from "./Scene";
+export { SilhouetteFill } from "./Silhouette";
+export { InkText, LetterReveal, Odometer, RansomTitle } from "./Titles";
+export type { ScrapKind } from "./Titles";
+export { TimelineBar } from "./Timeline";
+export { AccentDisc, Halftone, PaperBackground } from "./Paper";
+export { MarkerHighlight, ScreenTreatment } from "./Screen";
+export { SketchPhoto } from "./Sketch";
+export { CloudLayer, PassThrough, PeakCut, TearReveal } from "./Transitions";
+export { useRealTime, useTime } from "./util";
+export { BigNumber, EventCrowd, MapJourney, PersonFact, PlaceCard, PressQuote, QuestionCard } from "./Templates";
+export type { Fact } from "./Templates";

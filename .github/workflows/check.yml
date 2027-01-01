@@ -1,0 +1,42 @@
+name: Studio
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: studio
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: studio/package-lock.json
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run build
+      - run: npm run build:desktop --workspace @studio/web
+      - run: node --test tests/studio.test.mjs tests/looks.test.mjs tests/fast.test.mjs tests/graphics-quality.test.mjs
+  renderer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editor/package-lock.json
+      - run: npm ci --prefix editor --ignore-scripts --no-audit
+      - run: node editor/node_modules/typescript/bin/tsc --noEmit -p editor

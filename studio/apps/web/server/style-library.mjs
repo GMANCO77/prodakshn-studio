@@ -1,30 +1,20 @@
 import { styleTechniques } from '../../../packages/contracts/style-techniques.mjs'
 
 const repository = 'https://github.com/GMANCO77/prodakshn-studio/blob/main/'
-const source = path => repository + encodeURI(path)
-// Кадр приёма в студии, собранный editor/scripts/studio-demos.mjs и лежащий на сайте студии (apps/web/public/techniques).
-const frame = code => 'https://studio.example.invalid/techniques/' + code + '.jpg'
+const guide = repository + 'docs/styles.md'
 
 const techniques = styleTechniques.map(({ code, title, component }) => ({
   id: code, title, component,
-  frame: frame(code)
+  frame: null
 }))
 
 export const styleLibrary = {
   vox: {
-    rules: source('Стили/vox/STYLE.md'),
-    library: source('Стили/vox/библиотека.md'),
-    reference: source('Стили/vox/приёмы.md'),
-    assets: source('Стили/vox/Ассеты/каталог.md'),
-    demos: [
-      'vox-templates-vertical.mp4',
-      'vox-templates.mp4',
-      'vox-kit-3-vertical.mp4',
-      'vox-kit-3.mp4',
-      'vox-kit.mp4',
-      'vox-demo-720p30.mp4',
-      'vox-kit-2.mp4'
-    ],
+    rules: guide,
+    library: guide,
+    reference: guide,
+    assets: guide,
+    demos: [],
     groups: [
       { title: 'Вставки', entries: techniques.filter(item => item.id.startsWith('V')) },
       { title: 'Переходы', entries: techniques.filter(item => item.id.startsWith('T')) },
@@ -33,12 +23,8 @@ export const styleLibrary = {
     ]
   },
   demo: {
-    rules: source('Стили/demo/STYLE.md'),
-    storyboard: source('docs/demo.md')
+    rules: guide,
+    storyboard: guide
   },
-  cases: [
-    { title: 'Demo', description: 'Первое пробное превью' },
-    { title: 'Demo v2', description: 'Пробный монтаж с превью' },
-    { title: 'Demo v3', description: 'Сториборд и замысел' }
-  ]
+  cases: []
 }

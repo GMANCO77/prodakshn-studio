@@ -1,6 +1,7 @@
 {
   "name": "@studio/desktop",
   "private": true,
+  "productName": "Продакшн Студио",
   "version": "0.20.0",
   "description": "Продакшн Студио desktop",
   "type": "module",

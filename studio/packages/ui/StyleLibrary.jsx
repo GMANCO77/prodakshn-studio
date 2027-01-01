@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { findTechnique } from '../contracts/style-techniques.mjs'
 import { Button, Field, More } from './glass.jsx'
 
@@ -6,32 +6,17 @@ function SourceLink({ href, children }) {
   return <a href={href} target="_blank" rel="noreferrer">{children} ↗</a>
 }
 
-// Кадр приёма; при наведении или касании показывает движение. Ролик грузится только тогда.
-function TechniqueClip({ id, title }) {
-  const video = useRef(null)
-  const base = import.meta.env.BASE_URL + 'techniques/' + id
-  const play = () => {
-    const player = video.current
-    if (!player || matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    player.currentTime = 0
-    player.play().catch(() => {})
-  }
-  // load() возвращает кадр-обложку: на первом кадре ролика приём обычно ещё не виден.
-  return <video ref={video} src={base + '.mp4'} poster={base + '.jpg'} muted playsInline preload="none" role="img" aria-label={'Пример приёма «' + title + '»'}
-    onPointerEnter={play} onClick={play} onPointerLeave={() => video.current?.load()} onEnded={() => video.current?.load()} />
-}
-
 function LibraryContent({ library, canApply, onApply }) {
   const [query, setQuery] = useState('')
   const search = query.trim().toLocaleLowerCase('ru-RU')
-  const { vox, demo, cases } = library
+  const { vox } = library
   const matches = vox.groups.map(group => ({
     ...group,
     entries: group.entries.filter(({ id, title, component }) =>
       [id, title, component].join(' ').toLocaleLowerCase('ru-RU').includes(search))
   }))
   return <div className="style-library-content">
-    <p>Карты, фото в рваных рамках и переходы в журнальном стиле. Для части приёмов нужны фото. Наведи на карточку, чтобы посмотреть движение.</p>
+    <p>Карты, фото в рваных рамках и переходы в журнальном стиле. Для части приёмов нужны фото.</p>
     <label className="style-search">Найти приём
       <Field type="search" className="w-full" value={query} onChange={setQuery}
         placeholder="Карта, переход или V08" />
@@ -43,7 +28,6 @@ function LibraryContent({ library, canApply, onApply }) {
         const technique = findTechnique('vox-' + entry.id.toLowerCase())
         const photos = technique?.fields.filter(field => field.type === 'image' && field.required).length
         return <article className="graphic-card" key={entry.id}>
-          <TechniqueClip id={entry.id} title={entry.title} />
           <h4>{entry.title}</h4>
           <p>{technique?.use}</p>
           {photos > 0 && <p className="needs-photo">{photos > 1 ? 'Нужны фото: ' + photos : 'Нужно фото'}</p>}
@@ -52,18 +36,7 @@ function LibraryContent({ library, canApply, onApply }) {
         </article>
       })}</div>
     </section>)}
-    <More label="Правила и исходники стилей" className="style-examples">
-      <ul className="style-sources">
-        <li><SourceLink href={vox.rules}>Правила монтажа VOX</SourceLink></li>
-        <li><SourceLink href={vox.library}>Библиотека VOX</SourceLink></li>
-        <li><SourceLink href={vox.reference}>Референсы и разборы</SourceLink></li>
-        <li><SourceLink href={vox.assets}>Исходные материалы</SourceLink></li>
-        <li><SourceLink href={demo.rules}>Правила Demo</SourceLink></li>
-        <li><SourceLink href={demo.storyboard}>Сториборд 1.4</SourceLink></li>
-      </ul>
-      <p>Видео-примеры — на общем Google Диске, «Стили (1)» → «vox (1)» → «Демо (1)»: {vox.demos.join(', ')}.</p>
-      <p>Примеры монтажа — «Клиенты (1)» → «test (1)» → «Экспорт (1)»: {cases.map(item => item.title).join(', ')}.</p>
-    </More>
+    <SourceLink href={vox.rules}>Как выбрать приём</SourceLink>
   </div>
 }
 

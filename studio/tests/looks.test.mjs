@@ -29,6 +29,9 @@ test('every ready style is valid, readable and has its font files next to the en
     assert.deepEqual(lookWarnings(look), [], name)
   }
   for (const font of Object.values(fonts)) for (const { file } of font.files) assert.ok(existsSync(new URL(file, editor)), file)
+})
+
+test('optional sound pack covers every cue', { skip: !existsSync(new URL('looks/sfx/', editor)) && 'Optional sound pack' }, () => {
   for (const sound of sounds) assert.ok(existsSync(new URL('looks/sfx/' + sound + '.m4a', editor)), sound)
 })
 

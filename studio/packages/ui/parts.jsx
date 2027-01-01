@@ -70,7 +70,7 @@ export function BuildBar({ percent }) {
 }
 
 export function Brand() {
-  return <div className="brand">Production <span>Studio</span></div>
+  return <div className="brand">Продакшн <span>Студио</span></div>
 }
 
 export function StatusBadge({ status }) {
