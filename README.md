@@ -31,10 +31,7 @@ Restarting the demo resets your changes. To render your own footage, [set up a s
 
 ## Who uses it?
 
-**Creators and reviewers** can point to a frame and explain what needs to change. **Editors** can track feedback across revisions and keep working while a render runs.
-
-**Public examples of teams using Studio**  
-[ДОПИСАТЬ]
+We use Studio to edit and review videos for our clients. So far, only our own team uses the software.
 
 ## Report a bug
 
@@ -44,6 +41,6 @@ For security issues, [report privately](https://github.com/GMANCO77/prodakshn-st
 
 ## Who maintains it?
 
-[ДОПИСАТЬ]
+[@GMANCO77](https://github.com/GMANCO77) and [@IWantQuattroporte](https://github.com/IWantQuattroporte) created Prodakshn Studio and maintain it together. For questions about the project, [open an issue](https://github.com/GMANCO77/prodakshn-studio/issues/new).
 
 [Contributing](CONTRIBUTING.md) · [Setup and rendering](docs/setup.md) · [Video styles](docs/styles.md) · [Release history](docs/history.md) · [MIT license](LICENSE) · [Third-party notices](docs/credits.md)
