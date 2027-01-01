@@ -31,11 +31,11 @@ Restarting the demo resets your changes. To render your own footage, [set up a s
 
 ## Who uses this and why it matters
 
-We built Prodakshn Studio to edit and review videos for our clients. Our team is currently the only one using it. We also maintain the project together.
+We use Studio to edit and review videos for two clients. On a recent video, the only feedback was to add a little more humor. We made that change in the next cut.
 
-You can try our review process in the [local demo](#quick-start). Open the clip about subscriber growth and select the [comment at 00:01](studio/apps/web/mock.config.mjs#L65-L67). The reviewer wants a shorter pause. Switch versions and you can see which cut prompted that request, even after the timing changes.
+Without Studio, we’d have to rebuild our libraries of sounds and video inserts, recreate our client list and editing rules, reconstruct our projects, and set up the render workers from scratch.
 
-Once the edit is ready, a [background worker](studio/apps/worker/run.mjs#L185-L217) renders the preview or final video while the editor keeps working.
+[@GMANCO77](https://github.com/GMANCO77) has led development [since November 2026](https://github.com/GMANCO77/prodakshn-studio/commit/06f720c50e5facc79a5063764a81849fe8679068). He writes the code and coordinates coding agents. [@IWantQuattroporte](https://github.com/IWantQuattroporte) studies where users struggle, compares Studio with other editing tools, and identifies missing features and ways to improve usability.
 
 ## Report a bug
 
